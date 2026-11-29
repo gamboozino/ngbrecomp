@@ -2189,6 +2189,43 @@ static Im opacity_piece(void)
     return a;
 }
 
+/* The touch controls' hide button (src/touch_pad.c): the switch's ball with an eye, an outline and its pupil; struck
+ * through, gapped round the stroke, while the controls hide when untouched. In the same ink and shadow. */
+static Im hide_piece(int struck)
+{
+    Im a = ball_black(SMALL_S, 1);
+    double q = 3.0 * SMALL_S / 2, m = TN / 4.0, w = 0.17 * q;
+    Cv eye = cv_new(TN / 2, TN / 2, 2), pupil = cv_new(TN / 2, TN / 2, 2);
+    cv_ellipse(&eye, m, m, 0.95 * q, 0.55 * q, 255);
+    cv_ellipse(&eye, m, m, 0.95 * q - 1.4 * w, 0.55 * q - w, 0);
+    cv_disc(&pupil, m, m, 0.27 * q, 255);
+    Mk mk = cv_mask(&eye), mp = cv_mask(&pupil), sh = mk_new(mk.w, mk.h);
+    for (int i = 0; i < mk.w * mk.h; i++)
+        mk.m[i] = fmaxf(mk.m[i], mp.m[i]);
+    if (struck) {   /* (top left to bottom right) */
+        Cv gap = cv_new(TN / 2, TN / 2, 2), bar = cv_new(TN / 2, TN / 2, 2);
+        double d = 0.8 * q, t = 0.5 * w, g = 1.6 * w, k = 0.70710678;
+        Pts pg = { .n = 0 }, pb = { .n = 0 };
+        pt(&pg, m - d + g * k, m - d - g * k); pt(&pg, m + d + g * k, m + d - g * k);
+        pt(&pg, m + d - g * k, m + d + g * k); pt(&pg, m - d - g * k, m - d + g * k);
+        pt(&pb, m - d + t * k, m - d - t * k); pt(&pb, m + d + t * k, m + d - t * k);
+        pt(&pb, m + d - t * k, m + d + t * k); pt(&pb, m - d - t * k, m - d + t * k);
+        cv_poly(&gap, &pg, 255);
+        cv_poly(&bar, &pb, 255);
+        Mk mg = cv_mask(&gap), mb = cv_mask(&bar);
+        for (int i = 0; i < mk.w * mk.h; i++)
+            mk.m[i] = fmaxf(mk.m[i] * (1 - mg.m[i]), mb.m[i]);
+    }
+    int off = SMALL_S / 8;
+    for (int y = off; y < mk.h; y++)
+        for (int x = off; x < mk.w; x++)
+            MV(sh, x, y) = MV(mk, x - off, y - off);
+    static const float black[3] = { 0, 0, 0 };
+    ink(a, sh, black, 0, 0, 0.6f);
+    ink(a, mk, k_ink, 0, 0, 1);
+    return a;
+}
+
 /* ---- Two pieces made from the HUD's own art (#285): the buttons that press two at once. The HUD's icons
  * (demo.afs: game.spr, read from the player's game files) are 32 pixels; as with the others, nothing here is an
  * enlarged icon: their shapes are drawn again as coverage at the piece's size, and the colours and the light are
@@ -3101,6 +3138,7 @@ static const char *const k_touch[] = {
     "trigger_l_lit", "trigger_r_lit", "back_lit", "start_lit", "click_l_lit", "click_r_lit", "nub_lit",
     "pad", "pad_lit", "dpad", "dpad_north_lit", "dpad_south_lit", "dpad_west_lit", "dpad_east_lit",
     "swap", "swap_lit", "opacity", "opacity_lit", "windjump", "windjump_lit", "ninpo", "ninpo_lit",
+    "hide", "hide_lit", "hide_on", "hide_on_lit",
 };
 #define TOUCH_N ((int)(sizeof k_touch / sizeof k_touch[0]))
 static NgbPic s_touch[TOUCH_N];
@@ -3158,11 +3196,13 @@ static void build_touch(void)
         s_touch[28 + l] = to_pic(dpad_arm(l));
         tmp_release();
     }
-    for (int k = 0; k < 4; k++) {   /* the layout switch, the opacity button, X+A and Ninpo: held as Back is */
-        Im base = k == 0 ? swap_piece() : k == 1 ? opacity_piece() : k == 2 ? windjump_piece() : ninpo_piece(), lit;
+    for (int k = 0; k < 6; k++) {   /* the layout switch, the opacity button, X+A, Ninpo and the hide button's two:
+                                     * held as Back is */
+        Im base = k == 0 ? swap_piece() : k == 1 ? opacity_piece() : k == 2 ? windjump_piece() :
+                  k == 3 ? ninpo_piece() : hide_piece(k == 5), lit;
         s_touch[33 + 2 * k] = to_pic(base);
         lit = im_copy(base);
-        double lim = BALL_R * (k < 2 ? SMALL_S : BALL_S);
+        double lim = BALL_R * (k < 2 || k > 3 ? SMALL_S : BALL_S);
         for (int y = 0; y < TN; y++)
             for (int x = 0; x < TN; x++) {
                 float *p = PX(lit, x, y);
@@ -3280,7 +3320,7 @@ static void dump_touch(const char *dir)
  * them from its first frame, before the game's textures are read, and does not make them again. version.txt,
  * written last, says which drawing of them they are; another (or none) and they are made and saved again. */
 
-#define TOUCH_ART_VERSION 8   /* raised whenever the pieces are drawn differently (and each release redraws them) */
+#define TOUCH_ART_VERSION 9   /* raised whenever the pieces are drawn differently (and each release redraws them) */
 
 unsigned char *stbi_load_from_memory(const unsigned char *buf, int len, int *x, int *y, int *comp, int req);
 void stbi_image_free(void *p);

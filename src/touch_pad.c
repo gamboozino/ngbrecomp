@@ -53,7 +53,7 @@ __attribute__((weak)) const NgbPic *ngb_gp_touch(const char *piece);
 
 enum Kind { BUTTON, STICK, DPAD };
 enum Id { LSTICK, RSTICK, DPAD_ID, BA, BB, BX, BY, LB, RB, LT, RT, BACK, START, LS, RS, SWAP, OPACITY, NINPO, WINDJUMP,
-           NCTRL };
+           HIDE, NCTRL };
 
 typedef struct {
     enum Kind kind;
@@ -93,6 +93,8 @@ static const Ctrl s_ctrl[NCTRL] = {
     /* two buttons in one touch (#285): Y+B above B and Y; X+A below X and A (above them is LT, guard) */
     [NINPO]    = { BUTTON, 1, 0.21f,  0.44f,  0.055f, "Y+B", "Y+B", 0xE6E6E6, "ninpo" },
     [WINDJUMP] = { BUTTON, 1, 0.30f,  0.86f,  0.055f, "X+A", "X+A", 0xE6E6E6, "windjump" },
+    [HIDE]     = { BUTTON, 0, 0.05f,  0.56f,  0.035f, "hide when idle", "3s", 0xE6E6E6, "hide" },   /* the controls
+                                                       hidden when untouched a while, or not: a tap each (#285) */
 };
 
 /* NINPO and WINDJUMP press two buttons (Ninpo, Y+B; X+A, the jump off a wall or an enemy) in the same frame,
@@ -112,19 +114,22 @@ static bool shown(int ctrl)
  * shows through it: the opacity button), the Black button beside it moved out of its way. Classic is the default
  * from then on. After 1.0.4 (#285, from the player's own drawing): the left stick further in again, Block a little
  * further in, the face buttons lower and further in, Black moved over beside White above them, and two buttons
- * that press two at once (Ninpo, Y+B; X+A) above the face buttons. */
+ * that press two at once (Ninpo, Y+B; X+A) above the face buttons. After 1.0.5 (#285, the player's drawing
+ * again): Black and White over to the left above the left stick, the face buttons a little further in, RT in
+ * from the corner as LT is, Ninpo above Y and to its left, further from it (Ninpo cancels most attacks: a near
+ * miss of Y was a Ninpo), X+A low, left of X and below the right stick. */
 static const struct { int edge; float x, y, r; } s_classic[NCTRL] = {
     [LSTICK]  = { 0, 0.43f, 0.72f, 0.17f },
     [RSTICK]  = { 1, 0.72f, 0.66f, 0.12f },
     [DPAD_ID] = { 0, 0.74f, 0.84f, 0.12f },
-    [BA]      = { 1, 0.33f, 0.83f, 0.075f },
-    [BB]      = { 1, 0.21f, 0.71f, 0.07f },
-    [BX]      = { 1, 0.45f, 0.71f, 0.075f },
-    [BY]      = { 1, 0.33f, 0.59f, 0.075f },
-    [LB]      = { 1, 0.45f, 0.27f, 0.05f },
-    [RB]      = { 1, 0.30f, 0.25f, 0.05f },
+    [BA]      = { 1, 0.36f, 0.83f, 0.075f },
+    [BB]      = { 1, 0.24f, 0.71f, 0.07f },
+    [BX]      = { 1, 0.48f, 0.71f, 0.075f },
+    [BY]      = { 1, 0.36f, 0.59f, 0.075f },
+    [LB]      = { 0, 0.30f, 0.42f, 0.05f },     /* (Black and White above the left stick) */
+    [RB]      = { 0, 0.44f, 0.42f, 0.05f },
     [LT]      = { 0, 0.24f, 0.15f, 0.10f },
-    [RT]      = { 1, 0.13f, 0.14f, 0.085f },
+    [RT]      = { 1, 0.24f, 0.14f, 0.085f },    /* (in from the corner as LT is) */
     [BACK]    = { 2, -0.085f, 0.89f, 0.055f },
     [START]   = { 2, 0.085f, 0.89f, 0.055f },
     [LS]      = { 0, 0.09f, 0.90f, 0.04f },
@@ -132,8 +137,10 @@ static const struct { int edge; float x, y, r; } s_classic[NCTRL] = {
     [SWAP]    = { 0, 0.05f, 0.41f, 0.035f },
     [OPACITY] = { 0, 0.05f, 0.52f, 0.035f },   /* (under the switch, clear of Block; a near miss of it not the
                                                  * switch, which lets go of all) */
-    [NINPO]    = { 1, 0.19f, 0.46f, 0.06f },    /* (above B and Y) */
-    [WINDJUMP] = { 1, 0.47f, 0.46f, 0.06f },    /* (above X and Y) */
+    [HIDE]    = { 0, 0.05f, 0.63f, 0.035f },    /* (under the opacity button) */
+    [NINPO]    = { 1, 0.42f, 0.36f, 0.06f },    /* (above Y and to its left, well clear of it) */
+    [WINDJUMP] = { 1, 0.67f, 0.87f, 0.06f },    /* (low, below the right stick, left of X: place_at keeps it
+                                                 * clear of Start on a less wide screen) */
 };
 int ngb_pc_setting(int which);                    /* src/ingame_menu.c (48: the touch layout) */
 void ngb_pc_set_setting(int which, int value);
@@ -141,6 +148,8 @@ void ngb_pc_set_setting(int which, int value);
 #pragma weak ngb_pc_set_setting
 static int s_layout = -1, s_layout_save;          /* 0 the default, 1 Classic (under s_lock); to be saved */
 static int s_opacity = -1, s_opacity_save;        /* the controls' opacity, percent (setting 49: under s_lock);
+                                                     * to be saved */
+static int s_autohide = -1, s_autohide_save;      /* 1: hidden when untouched a while (setting 50: under s_lock);
                                                      * to be saved */
 static unsigned s_serial = 1;
 /* (under s_lock, on the game's side: touch_init) the layout, read from the settings; the controls are drawn only
@@ -156,6 +165,10 @@ static void layout_known(void)
         s_opacity = v >= 30 && v <= 100 ? v : 100;
         s_serial++;
     }
+    if (s_autohide < 0) {
+        s_autohide = ngb_pc_setting && ngb_pc_setting(50) == 1;
+        s_serial++;
+    }
 }
 
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -165,6 +178,10 @@ static float s_stick[2][2];                   /* each stick's knob, -1..1 (y dow
 static int s_dpad;                            /* XBOX_GAMEPAD_DPAD_* bits */
 /* s_serial: +1 each change of what the picture shows (declared with the layout, above) */
 static int s_art_shown;                       /* the controls drawn (the last picture's; any thread reads it) */
+static uint64_t s_touch_ms;                   /* the last finger's down, move or up (SDL ticks; 0 none yet) */
+#define IDLE_HIDE_MS 3000                     /* untouched this long, nothing held: the controls hidden, when their
+                                               * button says so (#285: a clean picture in cutscenes); any touch
+                                               * shows them, and works */
 
 #define MAX_FINGERS 10
 static struct { SDL_FingerID id; int ctrl; bool used; } s_finger[MAX_FINGERS];
@@ -245,6 +262,15 @@ static Place place_at(const Ctrl *c, float aspect, int standin, int layout)
         float most = aspect / 2 - 0.12f;   /* (at 3:2 the right stick clear of X) */
         p.x = p.x < most ? p.x : most;
     }
+    if (c == &s_ctrl[WINDJUMP] && layout == 1) {   /* (clear of Start, which is in the middle) */
+        float most = aspect / 2 - 0.22f;
+        if (most < 0.50f) {   /* (4:3: no room there; above X and right of Ninpo) */
+            p.x = 0.56f;
+            p.y = 0.47f;
+        } else if (p.x > most) {
+            p.x = most;
+        }
+    }
     if (c == &s_ctrl[RT] && aspect < 1.7f && layout != 1)
         p.y = 0.26f;   /* RT under the health emblem on a less wide screen (16:10, 4:3), where the HUD comes in
                         * over its corner */
@@ -272,6 +298,9 @@ static int hit(float x, float y, bool buttons_only)
         float dx = x - at.x, dy = y - at.y, d;
         float reach = c->kind == STICK ? at.r * 1.7f : c->kind == DPAD ? at.r * 1.4f : at.r * 1.35f;
         d = sqrtf(dx * dx + dy * dy);
+        if (c->kind == BUTTON && d <= at.r)
+            return i;   /* (on a button itself: that button, though a stick's wider reach takes it in too; the
+                         * left stick's on a less wide screen in Classic took half the hide button) */
         if (d > reach)
             continue;
         d /= reach;
@@ -347,6 +376,7 @@ static int SDLCALL touch_watch(void *unused, SDL_Event *ev)
     if (ev->type == SDL_FINGERDOWN && !__atomic_load_n(&s_art_shown, __ATOMIC_ACQUIRE))
         return 0;   /* (no controls drawn yet: a tap on the intro presses nothing unseen) */
     pthread_mutex_lock(&s_lock);
+    s_touch_ms = SDL_GetTicks64();
     {   /* (the window's own shape: the presenter's may not have come, where it cannot draw the picture) */
         SDL_Window *w = SDL_GetWindowFromID(ev->tfinger.windowID);
         int ww = 0, wh = 0;
@@ -375,6 +405,10 @@ static int SDLCALL touch_watch(void *unused, SDL_Event *ev)
         if (c == OPACITY && f < MAX_FINGERS) {   /* a step less solid each tap, back to solid after the faintest */
             s_opacity = s_opacity <= 40 ? 100 : s_opacity - 20;
             s_opacity_save = 1;
+        }
+        if (c == HIDE && f < MAX_FINGERS) {   /* hidden when idle, or never */
+            s_autohide = !s_autohide;
+            s_autohide_save = 1;
         }
         if (c >= 0 && f < MAX_FINGERS) {
             xbox_InputTouchUsed();   /* (the pad's prompts, not the keyboard's) */
@@ -457,12 +491,15 @@ void ngb_touch_map(XBOX_INPUT_STATE *st)
     pthread_mutex_lock(&save_lock);
     pthread_mutex_lock(&s_lock);
     int save = s_layout_save ? s_layout : -1, opacity = s_opacity_save ? s_opacity : -1;
-    s_layout_save = s_opacity_save = 0;
+    int autohide = s_autohide_save ? s_autohide : -1;
+    s_layout_save = s_opacity_save = s_autohide_save = 0;
     pthread_mutex_unlock(&s_lock);
     if (save >= 0 && ngb_pc_set_setting)
         ngb_pc_set_setting(48, save);
     if (opacity >= 0 && ngb_pc_set_setting)
         ngb_pc_set_setting(49, opacity);
+    if (autohide >= 0 && ngb_pc_set_setting)
+        ngb_pc_set_setting(50, autohide);
     pthread_mutex_unlock(&save_lock);
     pthread_mutex_lock(&s_lock);
     WORD b = st->Gamepad.wButtons | (WORD)s_dpad;
@@ -499,6 +536,7 @@ static bool d_down[NCTRL];
 static float d_stick[2][2], d_aspect;
 static int d_layout;
 static float d_opacity = 1;       /* Touch Opacity: every piece's opacity times this */
+static int d_autohide;            /* the hide button's state: its picture */
 static int d_dpad;
 
 typedef struct { uint8_t *px; int w, h; } Sprite;   /* straight-alpha RGBA */
@@ -807,7 +845,8 @@ static void draw_button(const Ctrl *c, bool lit, float cx, float cy, float r, fl
 {
     if (s_art == ART_GAME) {
         char n[40];
-        snprintf(n, sizeof n, lit ? "%s_lit" : "%s", c->piece);
+        snprintf(n, sizeof n, lit ? "%s%s_lit" : "%s%s", c->piece,
+                 c == &s_ctrl[HIDE] && d_autohide ? "_on" : "");   /* (an eye; struck through: hidden when idle) */
         draw_piece(n, cx, cy, 2.5f * r, 2.5f * r, a);
     } else {   /* (the disc about the button's size) */
         draw_sprite(standin_button((int)(c - s_ctrl)), cx, cy, (lit ? 2.6f : 2.5f) * r, (lit ? 2.6f : 2.5f) * r, a);
@@ -826,6 +865,7 @@ static float s_bg_aspect;
 static enum Art s_bg_art;
 static int s_bg_layout = -1;
 static float s_bg_opacity = -1;
+static int s_bg_autohide = -1;
 
 static void draw_idle(void)
 {
@@ -868,7 +908,7 @@ static void draw_all(void)
     bool fresh = false;
     uint32_t *out = s_px;
     if (!s_bg || !s_cv || s_bg_w != s_w || s_bg_h != s_h || s_bg_aspect != d_aspect || s_bg_art != s_art ||
-        s_bg_layout != d_layout || s_bg_opacity != d_opacity) {
+        s_bg_layout != d_layout || s_bg_opacity != d_opacity || s_bg_autohide != d_autohide) {
         free(s_bg);
         free(s_cv);
         s_bg = malloc(sizeof(uint32_t) * px);
@@ -891,6 +931,7 @@ static void draw_all(void)
         s_bg_art = s_art;
         s_bg_layout = d_layout;
         s_bg_opacity = d_opacity;
+        s_bg_autohide = d_autohide;
         s_bg_gen++;
         fresh = true;
     } else if (s_cvrec.n >= 0) {
@@ -1034,6 +1075,18 @@ bool nv2a_overlay_picture(uint32_t win_w, uint32_t win_h, uint32_t *px, size_t m
         pthread_mutex_unlock(&s_lock);
         return false;
     }
+    {   /* idle: hidden (the picture kept; shown again as it was, or drawn again for a change meanwhile) */
+        uint64_t ms = SDL_GetTicks64();
+        bool held = false;
+        for (int f = 0; f < MAX_FINGERS; f++)
+            held |= s_finger[f].used;
+        if (!s_touch_ms || held)
+            s_touch_ms = ms;   /* (the first picture: shown for the time, then hidden) */
+        if (s_autohide == 1 && ms - s_touch_ms > IDLE_HIDE_MS) {
+            pthread_mutex_unlock(&s_lock);
+            return false;
+        }
+    }
     unsigned now = s_serial;
     bool changed = *serial != now;
     if (changed) {
@@ -1043,6 +1096,7 @@ bool nv2a_overlay_picture(uint32_t win_w, uint32_t win_h, uint32_t *px, size_t m
         d_aspect = s_aspect;
         d_layout = s_layout == 1;   /* (known: layout_known above) */
         d_opacity = (s_opacity < 0 ? 100 : s_opacity) / 100.0f;
+        d_autohide = s_autohide == 1;
     }
     pthread_mutex_unlock(&s_lock);
     *ow = (uint32_t)w;

@@ -162,6 +162,7 @@ void ngb_settings_load(NgbSettings *s)
     s->quick_menu_scale = 0;    /* the quick menu off unless chosen (Gameplay) */
     s->touch_opacity = 100;     /* (the touch controls as 1.0.2 drew them) */
     s->touch_layout = 1;        /* Classic (#285) */
+    s->touch_autohide = 0;      /* the touch controls always shown unless their hide button says (#285) */
     s->skip_intro = 0;
     s->show_launcher = 1;
 
@@ -231,6 +232,8 @@ void ngb_settings_load(NgbSettings *s)
             s->touch_layout = atoi(val) == 1;
         } else if (!strcmp(key, "touch_opacity")) {
             s->touch_opacity = ngb_touch_opacity_value(atoi(val));
+        } else if (!strcmp(key, "touch_autohide")) {
+            s->touch_autohide = atoi(val) == 1;
         } else if (!strcmp(key, "shuriken_icon")) {
             s->shuriken_icon = atoi(val) != 0;
         } else if (!strcmp(key, "hud_aspect")) {
@@ -344,6 +347,7 @@ void ngb_settings_save(const NgbSettings *s)
     fprintf(f, "shuriken_icon = %d\n", s->shuriken_icon);
     fprintf(f, "touch_layout = %d\n", s->touch_layout);
     fprintf(f, "touch_opacity = %d\n", ngb_touch_opacity_value(s->touch_opacity));
+    fprintf(f, "touch_autohide = %d\n", s->touch_autohide);
     fprintf(f, "text_language = %s\n", s->text_language == 2 ? "japanese" : s->text_language == 1 ? "english" : "auto");
     fprintf(f, "frame_interpolation = %d\n", s->frame_interp);
     fprintf(f, "audio_output = %d\n", s->audio_output);
