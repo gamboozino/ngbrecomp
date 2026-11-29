@@ -17,6 +17,7 @@
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QFileDialog>
+#include <QFileIconProvider>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -215,12 +216,34 @@ private:
         install(src);
     }
 
+    /* Icons and types from the name only. Qt's own ones ask the MIME database,
+     * which opens and reads every file in the folder on the GUI thread: on a
+     * network share full of games the dialog froze while its memory climbed (#273). */
+    class NameOnlyIcons : public QFileIconProvider
+    {
+    public:
+        using QFileIconProvider::icon;
+        QIcon icon(const QFileInfo &fi) const override
+        {
+            return QFileIconProvider::icon(fi.isRoot() ? Drive : fi.isDir() ? Folder : File);
+        }
+        QString type(const QFileInfo &fi) const override
+        {
+            if (fi.isDir())
+                return "Folder";
+            const QString s = fi.suffix();
+            return s.isEmpty() ? QString("File") : s.toUpper() + " File";
+        }
+    };
+
     /* A file dialog no bigger than the screen (Qt's own one, when the desktop
      * offers none, opens at a size that overflows a Steam Deck's). */
     QString ask(QFileDialog::FileMode mode, const QString &title, const QString &filter)
     {
+        NameOnlyIcons icons;   /* (outlives the dialog, which uses it) */
         QFileDialog dlg(this, title, startDir(), filter);
         dlg.setFileMode(mode);
+        dlg.setIconProvider(&icons);
         if (mode == QFileDialog::Directory)
             dlg.setOption(QFileDialog::ShowDirsOnly);
         dlg.setSidebarUrls(places());
