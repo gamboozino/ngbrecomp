@@ -1042,8 +1042,12 @@ int ngb_touch_shown(void)
 bool nv2a_overlay_picture(uint32_t win_w, uint32_t win_h, uint32_t *px, size_t max, uint32_t *ow, uint32_t *oh,
                           unsigned *serial)
 {
-    if (xbox_InputControllerPresent() || !win_w || !win_h)
+    if (xbox_InputControllerPresent() || !win_w || !win_h) {
+        pthread_mutex_lock(&s_lock);
+        s_touch_ms = 0;   /* (shown for the time again once the controller goes, not found idle at once) */
+        pthread_mutex_unlock(&s_lock);
         return false;
+    }
     /* (the window's own size; one of more pixels than the presenter's buffer holds at three quarters, or half) */
     static int half = -1;
     if (half < 0)
