@@ -37,7 +37,8 @@ runs on, in `xboxrecomp/` with this port's changes) is MIT licensed (`xboxrecomp
 
 | Library | License | Package |
 |---|---|---|
-| SDL2 | zlib | all |
+| SDL2 | zlib | Android |
+| SDL3, sdl2-compat (as SDL2) | zlib | Linux, Windows |
 | GLib, libintl, libiconv | LGPL-2.1-or-later | Linux, Windows (Windows: libintl, libiconv; Android uses its own small stand-in, `xboxrecomp/src/nv2a_vk/shim/glib-lite`) |
 | PCRE2 | BSD-3-Clause | Linux, Windows |
 | glslang | BSD-3-Clause and others (see its LICENSE) | all |

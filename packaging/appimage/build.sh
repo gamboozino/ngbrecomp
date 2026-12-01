@@ -9,8 +9,8 @@
 # <out-dir>/NinjaGaidenBlack-x86_64.AppImage.
 #
 # The recompiled code must already be generated (tools/pipeline.sh). The
-# AppImage holds the program and the libraries a system may lack (SDL2,
-# glib, libepoxy; libstdc++ linked in). It holds no game data:
+# AppImage holds the program and the libraries a system may lack (SDL3
+# with sdl2-compat, glib, libepoxy; libstdc++ linked in). It holds no game data:
 # the first launch asks for the player's disc image and installs the files
 # into ~/.local/share/NinjaGaidenBlack/game (see src/install.c).
 set -euo pipefail
@@ -63,6 +63,9 @@ for lib in $(ldd "$app/usr/bin/NinjaGaidenBlack" | awk "/=>/ {print \$3}"); do
     libSDL2-2.0.so*|libglib-2.0.so*|libpcre.so*|libepoxy.so*) cp -L "$lib" "$app/usr/lib/" ;;
     esac
 done
+# SDL3, which sdl2-compat (the libSDL2 above) opens at run time, so ldd does not list it;
+# found beside it through the run path set below.
+cp -L /usr/local/lib/libSDL3.so.0 "$app/usr/lib/"
 
 # The setup window: Qt and what it needs that a system may lack, and the
 # xcb and Wayland platform plugins (found through qt.conf beside it).
