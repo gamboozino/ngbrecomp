@@ -32,16 +32,26 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libglib2.0-dev libepoxy-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# SDL2, newer than 22.04's 2.0.20 (Steam Deck and current pads, PipeWire),
-# with every video/audio backend loaded at run time from the player's system.
-ARG SDL2_VERSION=2.32.10
-RUN wget -qO /tmp/sdl.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-${SDL2_VERSION}/SDL2-${SDL2_VERSION}.tar.gz \
-    && tar -xzf /tmp/sdl.tar.gz -C /tmp \
-    && cmake -S /tmp/SDL2-${SDL2_VERSION} -B /tmp/sdl-build -G Ninja \
+# SDL3 with sdl2-compat as the SDL2 the game links: SDL3's drivers know newer
+# pads SDL2's lack (the 2026 Steam Controller, #310). Every video/audio backend
+# is loaded at run time from the player's system. sdl2-compat loads
+# libSDL3.so.0 itself (dlopen), from beside it: build.sh copies both.
+ARG SDL3_VERSION=3.4.20
+ARG SDL2_COMPAT_VERSION=2.32.74
+RUN wget -qO /tmp/sdl3.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_VERSION}/SDL3-${SDL3_VERSION}.tar.gz \
+    && tar -xzf /tmp/sdl3.tar.gz -C /tmp \
+    && cmake -S /tmp/SDL3-${SDL3_VERSION} -B /tmp/sdl3-build -G Ninja \
          -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_INSTALL_PREFIX=/usr/local \
-         -DSDL_STATIC=OFF -DSDL_SHARED=ON -DSDL_TEST=OFF \
-    && cmake --build /tmp/sdl-build && cmake --install /tmp/sdl-build \
-    && rm -rf /tmp/sdl.tar.gz /tmp/SDL2-${SDL2_VERSION} /tmp/sdl-build
+         -DSDL_STATIC=OFF -DSDL_SHARED=ON -DSDL_TESTS=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_EXAMPLES=OFF \
+    && cmake --build /tmp/sdl3-build && cmake --install /tmp/sdl3-build \
+    && wget -qO /tmp/sdl2c.tar.gz https://github.com/libsdl-org/sdl2-compat/releases/download/release-${SDL2_COMPAT_VERSION}/sdl2-compat-${SDL2_COMPAT_VERSION}.tar.gz \
+    && tar -xzf /tmp/sdl2c.tar.gz -C /tmp \
+    && cmake -S /tmp/sdl2-compat-${SDL2_COMPAT_VERSION} -B /tmp/sdl2c-build -G Ninja \
+         -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_INSTALL_PREFIX=/usr/local \
+         -DCMAKE_PREFIX_PATH=/usr/local -DSDL2COMPAT_TESTS=OFF \
+    && cmake --build /tmp/sdl2c-build && cmake --install /tmp/sdl2c-build \
+    && rm -rf /tmp/sdl3.tar.gz /tmp/SDL3-${SDL3_VERSION} /tmp/sdl3-build \
+              /tmp/sdl2c.tar.gz /tmp/sdl2-compat-${SDL2_COMPAT_VERSION} /tmp/sdl2c-build
 
 # glslang with its C interface, static, without the optimizer (and so
 # without SPIRV-Tools): the renderer compiles its shaders at run time.

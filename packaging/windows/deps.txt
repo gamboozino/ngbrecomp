@@ -1,6 +1,7 @@
 # MSYS2 CLANG64 packages unpacked into the cross sysroot (repo.msys2.org/mingw/clang64).
 # The libraries the game links and the DLLs they bring along.
-mingw-w64-clang-x86_64-SDL2-2.32.10-1-any.pkg.tar.zst
+mingw-w64-clang-x86_64-sdl2-compat-2.32.74-5-any.pkg.tar.zst
+mingw-w64-clang-x86_64-sdl3-3.4.20-1-any.pkg.tar.zst
 mingw-w64-clang-x86_64-glib2-2.90.1-1-any.pkg.tar.zst
 mingw-w64-clang-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst
 mingw-w64-clang-x86_64-libiconv-1.19-1-any.pkg.tar.zst
