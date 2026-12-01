@@ -469,15 +469,16 @@ last, only when every piece was written; a missing or other `version.txt` makes 
 (the fallback while the art is not read); `NGB_PROMPT_DUMP=<dir>` writes every made prompt and touch piece
 there as PNGs.
 
-The icon (`src/app_icon.c`): the title logo's first letter with its glow, on a black rounded tile, read from
-`demo.afs` -> `demo.spr` (texture 2) in the game folder, so made from the player's files too. It is the
+The icon (`src/app_icon.c`): the README banner's first N with its glow (`tools/make_icon.py` makes
+`packaging/windows/ngb.ico`, the AppImage's `ngb.png` and Android's adaptive icon from it), the .ico built
+into the program too (CMake: `ngb_icon_data.c`) and read from its PNG entries. It is the
 window's icon (the settings screen's and the game's, `SDL_SetWindowIcon`). On Linux it is
 also written as `$XDG_DATA_HOME/icons/hicolor/<size>/apps/ninja-gaiden-black.png` (default
 `~/.local/share`; 256, 64, 48 and 32), again when `ninja-gaiden-black.version` beside the 256 one names
 another `ICON_VERSION`; no desktop entry is written. The windows' app id (Wayland) and WM_CLASS (X11) are
 `ninja-gaiden-black` (`ngb_app_id_setup`: `SDL_VIDEO_WAYLAND_WMCLASS`, `SDL_VIDEO_X11_WMCLASS`,
 `SDL_APP_ID`, a value the player set kept), the AppImage entry's `StartupWMClass`, so the compositor matches
-the window to that entry. The program file's own icon and the packages' stay the repository's.
+the window to that entry.
 `NGB_NO_ICON=1` (or `NGB_TEST_HIDDEN`) writes no icon files, `NGB_ICON_REFRESH=1` writes them again,
 `NGB_ICON_DUMP=<prefix>` writes `<prefix>_<size>.png` for 256 to 16.
 

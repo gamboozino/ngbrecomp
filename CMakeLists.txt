@@ -140,7 +140,18 @@ set_property(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/src/fps_text.c ${CMAKE_CURRENT_S
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
              ${CMAKE_CURRENT_SOURCE_DIR}/packaging/android/AndroidManifest.xml)
 
+# The program's icon built in (src/app_icon.c: the window's, and Linux's desktop files), from the .ico the Windows
+# program carries (tools/make_icon.py).
+set(NGB_ICON_FILE ${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/ngb.ico)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${NGB_ICON_FILE})
+file(READ ${NGB_ICON_FILE} NGB_ICON_HEX HEX)
+file(SIZE ${NGB_ICON_FILE} NGB_ICON_SIZE)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," NGB_ICON_HEX "${NGB_ICON_HEX}")
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/ngb_icon_data.c CONTENT
+     "#include <stdint.h>\nconst uint8_t ngb_icon_ico[] = {${NGB_ICON_HEX}};\nconst uint32_t ngb_icon_ico_size = ${NGB_ICON_SIZE};\n")
+
 add_library(ngb_gen OBJECT ${RECOMP_GEN_SOURCES}
+    ${CMAKE_BINARY_DIR}/ngb_icon_data.c
     # Hand-written replacements in the generated code's style.
     ${CMAKE_CURRENT_SOURCE_DIR}/src/movie_skip.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/costume_menu.c

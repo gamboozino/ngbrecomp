@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The AppImage's icon (packaging/appimage/ngb.png) as Android shapes it: the shuriken within the safe zone
-     over its own dark background -->
+<!-- The program's icon (tools/make_icon.py: the banner's N with its glow) as Android shapes it: within the safe
+     zone, on black -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/ic_launcher_bg" />
     <foreground android:drawable="@mipmap/ic_launcher_fg" />
