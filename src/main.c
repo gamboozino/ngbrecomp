@@ -1254,7 +1254,7 @@ int main(int argc, char **argv)
     printf("Game directory: %s\n", s_game_dir);
     { extern void ngb_quick_set_game_dir(const char *); ngb_quick_set_game_dir(s_game_dir); }
     { extern void ngb_hud_set_game_dir(const char *); ngb_hud_set_game_dir(s_game_dir); }   /* src/hud.c: Shuriken Icon */
-    { extern void ngb_app_icon_setup(const char *); ngb_app_icon_setup(s_game_dir); }   /* src/app_icon.c: the icon, from the game's logo */
+    { extern void ngb_app_icon_setup(const char *); ngb_app_icon_setup(s_game_dir); }   /* src/app_icon.c: the desktop's icon files */
     { extern void ngb_gp_touch_saved(const char *); ngb_gp_touch_saved(s_save_dir); }   /* src/game_prompts.c: touch pieces kept */
 
 #if defined(_WIN32)

@@ -170,8 +170,7 @@ program, with one option a line (`NAME=value`), for the options that have no men
 texture packs. Each one can also be set in the environment, which wins (and the one beside the saves wins over the
 one next to the program). The log says which files were read.
 
-**Icon:** the program's icon (the title logo's first letter) is made from your own game files, since it is game
-art and not in the release. It is the window's icon, and on Linux it is also written to
+**Icon:** the program's icon (the README banner's N) is the window's icon, and on Linux it is also written to
 `~/.local/share/icons/hicolor` as `ninja-gaiden-black`, so a menu entry naming that icon shows it.
 
 **Portable mode:** with a file named `portable.txt` next to `NinjaGaidenBlack.exe` (or the AppImage or Mac app),
