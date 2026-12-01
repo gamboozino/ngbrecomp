@@ -117,17 +117,19 @@ static bool shown(int ctrl)
  * that press two at once (Ninpo, Y+B; X+A) above the face buttons. After 1.0.5 (#285, the player's drawing
  * again): Black and White over to the left above the left stick, the face buttons a little further in, RT in
  * from the corner as LT is, Ninpo above Y and to its left, further from it (Ninpo cancels most attacks: a near
- * miss of Y was a Ninpo), X+A low, left of X and below the right stick. */
+ * miss of Y was a Ninpo), X+A low, left of X and below the right stick. After 1.0.6 (#285, a third drawing):
+ * Ninpo and X+A as large as the face buttons, Ninpo out to the right below RT; the right stick (only the camera
+ * out of a fight) further left, its ring smaller and its knob as it was; Black and White further out and up. */
 static const struct { int edge; float x, y, r; } s_classic[NCTRL] = {
     [LSTICK]  = { 0, 0.43f, 0.72f, 0.17f },
-    [RSTICK]  = { 1, 0.72f, 0.66f, 0.12f },
+    [RSTICK]  = { 1, 0.82f, 0.66f, 0.09f },     /* (its knob as large as before: CLASSIC_KNOB) */
     [DPAD_ID] = { 0, 0.74f, 0.84f, 0.12f },
     [BA]      = { 1, 0.36f, 0.83f, 0.075f },
     [BB]      = { 1, 0.24f, 0.71f, 0.07f },
     [BX]      = { 1, 0.48f, 0.71f, 0.075f },
     [BY]      = { 1, 0.36f, 0.59f, 0.075f },
-    [LB]      = { 0, 0.30f, 0.42f, 0.05f },     /* (Black and White above the left stick) */
-    [RB]      = { 0, 0.44f, 0.42f, 0.05f },
+    [LB]      = { 0, 0.17f, 0.35f, 0.05f },     /* (Black and White above the left stick) */
+    [RB]      = { 0, 0.30f, 0.35f, 0.05f },
     [LT]      = { 0, 0.24f, 0.15f, 0.10f },
     [RT]      = { 1, 0.24f, 0.14f, 0.085f },    /* (in from the corner as LT is) */
     [BACK]    = { 2, -0.085f, 0.89f, 0.055f },
@@ -138,10 +140,11 @@ static const struct { int edge; float x, y, r; } s_classic[NCTRL] = {
     [OPACITY] = { 0, 0.05f, 0.52f, 0.035f },   /* (under the switch, clear of Block; a near miss of it not the
                                                  * switch, which lets go of all) */
     [HIDE]    = { 0, 0.05f, 0.63f, 0.035f },    /* (under the opacity button) */
-    [NINPO]    = { 1, 0.42f, 0.36f, 0.06f },    /* (above Y and to its left, well clear of it) */
-    [WINDJUMP] = { 1, 0.67f, 0.87f, 0.06f },    /* (low, below the right stick, left of X: place_at keeps it
+    [NINPO]    = { 1, 0.26f, 0.42f, 0.075f },   /* (above B, below RT: clear of Y) */
+    [WINDJUMP] = { 1, 0.63f, 0.87f, 0.075f },    /* (low, below the right stick, left of X: place_at keeps it
                                                  * clear of Start on a less wide screen) */
 };
+#define CLASSIC_KNOB 0.12f                        /* the right stick's knob in Classic, its ring smaller (#285) */
 int ngb_pc_setting(int which);                    /* src/ingame_menu.c (48: the touch layout) */
 void ngb_pc_set_setting(int which, int value);
 #pragma weak ngb_pc_setting
@@ -262,8 +265,13 @@ static Place place_at(const Ctrl *c, float aspect, int standin, int layout)
         float most = aspect / 2 - 0.12f;   /* (at 3:2 the right stick clear of X) */
         p.x = p.x < most ? p.x : most;
     }
+    if (c == &s_ctrl[RSTICK] && layout == 1) {   /* (clear of the d-pad, which comes in on a less wide screen) */
+        Place d = place_at(&s_ctrl[DPAD_ID], aspect, standin, layout);
+        float most = aspect - (d.x + d.r + p.r + 0.03f);
+        p.x = p.x < most ? p.x : most;
+    }
     if (c == &s_ctrl[WINDJUMP] && layout == 1) {   /* (clear of Start, which is in the middle) */
-        float most = aspect / 2 - 0.22f;
+        float most = aspect / 2 - 0.25f;   /* (as large as a face button since #285: 16:10 met Start at 0.22) */
         if (most < 0.50f) {   /* (4:3: no room there; above X and right of Ninpo) */
             p.x = 0.56f;
             p.y = 0.47f;
@@ -953,13 +961,15 @@ static void draw_all(void)
         bool on = d_down[i];
         if (c->kind == STICK) {
             int s = i == RSTICK;
-            float nx = cx + d_stick[s][0] * r * 0.55f, ny = cy + d_stick[s][1] * r * 0.55f;
-            nx = roundf(nx - r / 2) + r / 2;   /* (moved by whole pixels: its picture at this size made once) */
-            ny = roundf(ny - r / 2) + r / 2;
-            draw_piece("nub", nx, ny, r, r, on ? 0.95f : IDLE + 0.2f);
+            float k = s && d_layout == 1 ? CLASSIC_KNOB * u : r;   /* (the knob's size) */
+            float go = k > r ? 0.4f : 0.55f;   /* (how far it moves: inside the smaller ring) */
+            float nx = cx + d_stick[s][0] * r * go, ny = cy + d_stick[s][1] * r * go;
+            nx = roundf(nx - k / 2) + k / 2;   /* (moved by whole pixels: its picture at this size made once) */
+            ny = roundf(ny - k / 2) + k / 2;
+            draw_piece("nub", nx, ny, k, k, on ? 0.95f : IDLE + 0.2f);
             if (on) {
                 draw_piece("pad_lit", cx, cy, 2 * r, 2 * r, 0.9f);
-                draw_piece("nub_lit", nx, ny, r, r, 0.9f);
+                draw_piece("nub_lit", nx, ny, k, k, 0.9f);
             }
         } else if (c->kind == DPAD && on) {
             static const struct { int bit; const char *lit; float dx, dy; } arms[] = {
