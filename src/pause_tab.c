@@ -5787,7 +5787,37 @@ extern int ngb_font_tex_n;
  * the seams of a menu's pieces and around its plates. Taking each edge in
  * by half a texel less half a pixel keeps every sample within the sprite,
  * and leaves the console's 1x as it was. A quad is four vertices of seven
- * dwords: x y z rhw colour u v. NGB_NO_EDGE_INSET=1 leaves them. */
+ * dwords: x y z rhw colour u v. NGB_NO_EDGE_INSET=1 leaves them.
+ * An axis-aligned quad is left to the renderer's QuadSnap (src/d3d/vk/backend.cpp), which clamps the
+ * coordinates to what the console's pixel centres sample without moving them: taken in here as well,
+ * the picture was stretched by a texel, its outer pixels cut off -- the left side of round letters
+ * flat, the HUD's frames cropped (#312). Only with NGB_D3D_NO_QUADSNAP=1, or a turned quad, are they
+ * taken in here. */
+
+static int quad_snapped(uint32_t verts)
+{
+    static int nosnap = -1;
+    if (nosnap < 0)
+        nosnap = getenv("NGB_D3D_NO_QUADSNAP") != NULL;
+    if (nosnap)
+        return 0;
+    float x0 = MEMF(verts), x1 = x0, y0 = MEMF(verts + 4), y1 = y0;
+    for (int v = 1; v < 4; v++) {
+        float x = MEMF(verts + v * 28), y = MEMF(verts + v * 28 + 4);
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+    }
+    if (x1 - x0 < 1.0f || y1 - y0 < 1.0f)
+        return 0;
+    for (int v = 0; v < 4; v++) {   /* every corner on the box, within a hundredth of a pixel, as QuadSnap */
+        float x = MEMF(verts + v * 28), y = MEMF(verts + v * 28 + 4);
+        if (!((fabsf(x - x0) <= 0.01f || fabsf(x - x1) <= 0.01f) && (fabsf(y - y0) <= 0.01f || fabsf(y - y1) <= 0.01f)))
+            return 0;
+    }
+    return 1;
+}
 
 static void edge_inset(uint32_t p, uint32_t verts)
 {
@@ -5795,7 +5825,7 @@ static void edge_inset(uint32_t p, uint32_t verts)
     if (off < 0)
         off = getenv("NGB_NO_EDGE_INSET") != NULL;
     int scale = ngb_pc_setting(0);
-    if (scale <= 1 || off)
+    if (scale <= 1 || off || quad_snapped(verts))
         return;
     uint32_t def = sprite_def(MEM32(p) & 0xFFFF);
     if (!def)
