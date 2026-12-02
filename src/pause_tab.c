@@ -3124,6 +3124,8 @@ static uint32_t *cp_dds(const uint8_t *f, size_t n, int *w, int *h)
         return NULL;
     uint32_t *px = calloc((size_t)*w * *h, sizeof *px);
     const uint8_t *d = f + 128;
+    if (!px)
+        return NULL;
     if (kind == 8) {                                   /* 256 entries of R, G, B, A, then an index a pixel */
         for (int i = 0; i < *w * *h; i++) {
             const uint8_t *e = d + 4 * d[1024 + i];
@@ -3177,7 +3179,7 @@ static uint32_t *cp_dds(const uint8_t *f, size_t n, int *w, int *h)
     #undef U32
 }
 
-/* The player's picture for costume slot i, ARGB at its own size (halved until it fits a 1024 texture); NULL none. */
+/* The player's picture for costume slot i, ARGB at its own size (halved until it fits 512 x 1024, twice the game's own); NULL none. */
 static uint32_t *cp_custom(int i, int *w, int *h)
 {
     const char *dir = getenv("NV2A_TEX_REPLACE");
@@ -3200,7 +3202,7 @@ static uint32_t *cp_custom(int i, int *w, int *h)
         uint8_t *rgba = stbi_load_from_memory(b, (int)n, w, h, &c, 4);
         if (rgba && *w > 0 && *h > 0) {
             px = malloc((size_t)*w * *h * sizeof *px);
-            for (int k = 0; k < *w * *h; k++)
+            for (int k = 0; px && k < *w * *h; k++)
                 px[k] = (uint32_t)rgba[4 * k + 3] << 24 | (uint32_t)rgba[4 * k] << 16 |
                         (uint32_t)rgba[4 * k + 1] << 8 | rgba[4 * k + 2];
         } else
@@ -3209,9 +3211,13 @@ static uint32_t *cp_custom(int i, int *w, int *h)
             stbi_image_free(rgba);
         free(b);
     }
-    while (px && (*w > 1024 || *h > 1024)) {          /* (a box filter, by halves) */
+    while (px && (*w > 512 || *h > 1024)) {           /* (a box filter, by halves; 512 x 1024 is twice the game's) */
         int nw = (*w + 1) / 2, nh = (*h + 1) / 2;
         uint32_t *half = malloc((size_t)nw * nh * sizeof *half);
+        if (!half) {
+            free(px);
+            return NULL;
+        }
         for (int y = 0; y < nh; y++)
             for (int x = 0; x < nw; x++) {
                 unsigned sum[4] = { 0 };
@@ -3247,9 +3253,11 @@ uint32_t ngb_extra_costume_picture(int n)
         while (tw < cw) tw <<= 1;
         while (th < ch) th <<= 1;
         px = calloc((size_t)tw * th, sizeof *px);
-        for (int y = 0; y < ch; y++)
+        for (int y = 0; px && y < ch; y++)
             memcpy(px + (size_t)y * tw, own + (size_t)y * cw, (size_t)cw * sizeof *px);
         free(own);
+        if (!px)
+            return 0;                                  /* (tried again the next time the menu opens) */
     } else {
         uint32_t ti = MEM32(def + 0x10), hdr = MEM32(0x8DBB28 + ti * 8), pal = MEM32(0x8DBB2C + ti * 8);
         int w, h;
@@ -3270,6 +3278,12 @@ uint32_t ngb_extra_costume_picture(int n)
         }
         px = calloc((size_t)tw * th, sizeof *px);
         uint8_t *m = calloc((size_t)tw * th, 1);
+        if (!px || !m) {
+            free(src);
+            free(px);
+            free(m);
+            return 0;
+        }
         for (int y = 0; y < ch; y++)                   /* the shape, dark, a little of its detail left */
             for (int x = 0; x < cw; x++) {
                 uint32_t c = src[(y0 + y) * w + x0 + x];
