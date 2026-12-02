@@ -537,6 +537,8 @@ static void promote_pad(int id)
             g_pad_id[0] = g_pad_id[s];            g_pad_id[s] = pid;
             g_controller_connected[0] = g_controller_connected[s];
             g_controller_connected[s] = conn;
+            /* (the same press from the device now on port 2, if its event comes after this: no swap back) */
+            __atomic_store_n(&g_pad0_down_ms, __atomic_load_n(&g_promote_ms, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
             fprintf(stderr, "[INPUT] pad %d -> 1: %s (type %d; the one before: %s, type %d)\n", s + 1,
                     SDL_GameControllerName(g_pads[0]), g_pad_type[0], c ? SDL_GameControllerName(c) : "none", type);
             break;

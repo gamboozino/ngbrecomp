@@ -111,8 +111,9 @@ static void costume_count_now(void)
  * Doku's curse is Ryu's model variant 1 (object 0 +0x277A, set through sub_00308630), which the saved game keeps
  * at 0x5896FC (sub_002FBF50 copies it there; sub_002FC190 gives it back to Ryu as each area starts) -- each
  * costume's model has it. A costume chosen with the right trigger or Shift held is worn cursed: the variant is
- * written into the saved game as the next area starts, and chosen without, it is cleared, with the exception of
- * chapter 15. As it is chosen Doku plays a pain sound (chr_doku.afs: doku.wva's 33rd line, doku_j.wva's 47th
+ * written into the saved game as the next area starts; with the left trigger or Ctrl it is cleared (not in chapter
+ * 15, where the story's own curse is on him: Doku's at the end of chapter 14), and with neither the save keeps what
+ * it has. As it is chosen Doku plays a pain sound (chr_doku.afs: doku.wva's 33rd line, doku_j.wva's 47th
  * with the Japanese voices, 0xDB9413 0). The game's choice chosen with the left trigger or Ctrl is the Legendary
  * Black Falcon itself, and at New Game Ryu plays a confirmation line (cmn.afs: ryu.wva's 72nd line, ryu_j.wva's
  * 77th). NGB_QUIET_CONFIRM=1 keeps them both quiet. */
@@ -281,9 +282,9 @@ void ngb_costume_menu_left(void)
     s_curse_costume = -1;
 }
 
-/* Chapter 15 (0xDB9AC6 counts them from 0: 0 in chapter 1, 1 in chapter 2; read from the save by the area start, 0 as the costume is
- * chosen): the story curses Ryu there; a costume chosen without the modifier leaves it, rather than
- * lift it as elsewhere. */
+/* Chapter 15 (0xDB9AC6 counts them from 0: 0 in chapter 1, 1 in chapter 2; read from the save by the area start, 0
+ * as the costume is chosen): Doku's curse at the end of chapter 14 is on Ryu for all of it; a costume chosen without
+ * the curse leaves it. */
 static int story_cursed_chapter(void)
 {
     return MEM8(0xDB9AC6) == 14;
