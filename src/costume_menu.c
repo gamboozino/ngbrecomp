@@ -94,8 +94,11 @@ static void costume_count_now(void)
  * costume's model has it. A costume chosen with the right trigger or Shift held is worn cursed: the variant is
  * written into the saved game as the next area starts, and chosen without, it is cleared, with the exception of
  * chapter 15. As it is chosen Doku plays a pain sound (chr_doku.afs: doku.wva's 33rd line, doku_j.wva's 47th
- * with the Japanese voices, 0xDB9413 0; NGB_QUIET_DOKU=1 keeps him quiet). */
+ * with the Japanese voices, 0xDB9413 0). The game's choice chosen with the left trigger or Ctrl is the Legendary
+ * Black Falcon itself, and at New Game Ryu plays a confirmation line (cmn.afs: ryu.wva's 72nd line, ryu_j.wva's
+ * 77th). NGB_QUIET_CONFIRM=1 keeps them both quiet. */
 int ngb_curse_modifier_held(void);             /* src/bindings.c */
+int ngb_falcon_modifier_held(void);            /* src/bindings.c */
 int ngb_game_file_path(const char *archive, char *out, size_t n);   /* src/quick_ui.c */
 void dsound_hle_play_pcm(const int16_t *pcm, uint32_t n, uint32_t rate, float gain);   /* src/audio/dsound_hle.cpp */
 
@@ -130,14 +133,12 @@ static void adpcm_decode(const uint8_t *b, uint32_t blocks, int16_t *out)
     }
 }
 
-/* Doku's line, from the player's copy (a mod's chr_doku.afs first); nothing if it cannot be read */
-static void doku_confirm(void)
+/* A voice line (line, from 0) of a .wva in a game archive, from the player's copy (a mod's first): nothing if it
+ * cannot be read */
+static void play_line(const char *archive, const char *want, uint32_t line)
 {
-    const int ja = MEM8(0xDB9413) == 0;
-    const char *want = ja ? "doku_j.wva" : "doku.wva";
-    const uint32_t line = ja ? 46 : 32;
     char path[4200];
-    FILE *f = ngb_game_file_path("chr_doku.afs", path, sizeof path) ? fopen(path, "rb") : NULL;
+    FILE *f = ngb_game_file_path(archive, path, sizeof path) ? fopen(path, "rb") : NULL;
     uint8_t h[8], *names = NULL, *w = NULL;
     uint32_t n = 0, off = 0, size = 0;
     if (!f || fread(h, 1, 8, f) != 8 || memcmp(h, "AFS", 4) || (n = le32(h + 4)) == 0 || n > 4096)
@@ -175,11 +176,24 @@ static void doku_confirm(void)
     }
 done:
     if (!size || !w)
-        fprintf(stderr, "[COSTUME] Doku's line not found (%s)\n", want);
+        fprintf(stderr, "[COSTUME] voice line not found (%s/%s)\n", archive, want);
     free(names);
     free(w);
     if (f)
         fclose(f);
+}
+
+/* The main menu's choice, kept in its object (0xC075C0 +0x90, src/main_menu.c): 0 New Game, 1 Load Game, 2 Missions */
+static int new_game(void) { return MEM32(0xC075C0 + 0x90) == 0; }
+
+/* The voices: 0xDB9413 0 the Japanese ones */
+static int japanese_voices(void) { return MEM8(0xDB9413) == 0; }
+
+/* NGB_QUIET_CONFIRM=1: no voice line as a costume is chosen */
+static int quiet(void)
+{
+    const char *q = getenv("NGB_QUIET_CONFIRM");
+    return q && *q && *q != '0';
 }
 
 /* A costume chosen (the menu's A, its own checks passed) */
@@ -195,10 +209,16 @@ static void costume_chosen(void)
         MEM8(ebx + 0x3D) = 3;
         SET_LO8(edx, 3);
         s_curse_pending = 0;
+    } else if (LO8(edx) == 0xFF && ngb_falcon_modifier_held()) {
+        /* chosen with the left trigger or Ctrl: the Legendary Black Falcon itself, costume 0, from the first chapter
+         * (the cursed one above wins when both are held) */
+        MEM8(ebx + 0x3D) = 0;
+        SET_LO8(edx, 0);
+        if (new_game() && !quiet())                     /* (New Game's, not a mission's: Ryu's line) */
+            play_line("cmn.afs", japanese_voices() ? "ryu_j.wva" : "ryu.wva", japanese_voices() ? 76 : 71);
     }
-    const char *quiet = getenv("NGB_QUIET_DOKU");
-    if (cursed && !(quiet && *quiet && *quiet != '0'))
-        doku_confirm();
+    if (cursed && !quiet())                           /* (Doku's line) */
+        play_line("chr_doku.afs", japanese_voices() ? "doku_j.wva" : "doku.wva", japanese_voices() ? 46 : 32);
 }
 
 /* Chapter 15 (0xDB9AC6 counts them from 1; read from the save by the area start, 0 as the costume is

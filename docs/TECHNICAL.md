@@ -290,12 +290,15 @@ texture packs' folder: `costume_shinobi` and `costume_future`, `.png` or `.dds` 
 the game's pictures' size (256x512, or that shape larger). Costume 3 is not offered: it is the default costume
 cursed, and any costume can be worn cursed -- chosen with the right trigger or Shift held (Doku's pain sound: chr_doku.afs,
 doku.wva's 33rd line, doku_j.wva's 47th with Japanese voices, 0xDB9413 0;
-`NGB_QUIET_DOKU=1` silences him), the saved game's model variant for Ryu (0x5896FC,
+`NGB_QUIET_CONFIRM=1` silences it and Ryu's below), the saved game's model variant for Ryu (0x5896FC,
 1 cursed) is set as the next area starts (`sub_002FC190`, which gives it to Ryu in a game under way; as a New Game
 or a mission starts, where it gives nothing, the recomp gives it there), and cleared when chosen without (except in chapter 15, 0xDB9AC6 15, where the story's own curse is
 on him and is left as the save has it); the story's curse then lifts it.
 The game's choice (the Legendary Black Falcon's picture) chosen cursed is costume 3, the game's own cursed Ryu (the
-game would otherwise put on the Shinobi Shozoku for the first chapter).
+game would otherwise put on the Shinobi Shozoku for the first chapter). Chosen with the left trigger or Ctrl it is
+costume 0, the Legendary Black Falcon itself, from the first chapter too (the curse wins when both are held), and at
+New Game (not a mission: the main menu's choice, 0xC075C0 +0x90) Ryu plays a confirmation line: cmn.afs, ryu.wva's
+72nd line, ryu_j.wva's 77th.
 Debugging aids there: `NGB_CHEATS=111` turns them on at start, `NGB_POKE=addr:bytes:value,...`
 writes guest memory every frame (only while the file `NGB_POKE_GATE` names exists, if set) and
 `NGB_MEMDUMP=<dir>` dumps the 64 MB of guest memory each time `<dir>/dump.now` appears.
