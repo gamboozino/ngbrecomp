@@ -281,10 +281,25 @@ code sets (0x7F1A94 + n); a cheat that writes sets them all. Unlocks also has Al
 Costumes (saved): the Costume Selection at New Game offers every costume, as after clearing
 the game, through the same flag function as All Difficulties (flags 1-4). The game has eight costumes (chr_ryu.afs, chr_ryua-g.afs) and its Costume Selection
 lists five (0 and 4-7, the table at 0x3E9D10), the locked ones as white shapes, as here too
-(`src/costume_menu.c`; until 0.9.73 the locked ones were left out, #246), and with All Costumes on costumes
-1-3 too, after the game's five:
-the game has no pictures of them, so each is its default costume's picture as a silhouette with
-the name across it (EXTRA 1-3, made at run time from the player's copy, `src/pause_tab.c`).
+(`src/costume_menu.c`; until 0.9.73 the locked ones were left out, #246). After the game's five come costumes 1
+(SHINOBI, NG2004's Shinobi Shozoku) and 2 (FUTURE, the Ninja of the Future), always listed: locked, as the game's
+own, until All Costumes is on or the game's four are all earned, with the game's unused first two shapes of
+cos_menu.spr (0x755-0x756); unlocked, the default costume's picture as a silhouette with the name across it (made
+at run time from the player's copy, `src/pause_tab.c`), or the player's own picture, without the name, from the
+texture packs' folder: `costume_shinobi` and `costume_future`, `.png` or `.dds` (DXT1/3/5, 32-bit, or 8-bit with a palette), drawn at
+the game's pictures' size (256x512; larger ones halved until they fit 512x1024). Costume 3 is not offered: it is the default costume
+cursed, and, once the extra costumes are unlocked (as above), any costume can be worn cursed -- chosen with the right trigger or Shift held (Doku's pain sound: chr_doku.afs,
+doku.wva's 33rd line, doku_j.wva's 47th with Japanese voices, 0xDB9413 0; read on a thread of its own and played at
+the game's Voice Volume, 0x44D460;
+`NGB_QUIET_CONFIRM=1` silences it and Ryu's below), the saved game's model variant for Ryu (0x5896FC,
+1 cursed) is set as the next area starts (from Load Game's Costume, only if the save loaded wears the costume chosen; `sub_002FC190`, which gives it to Ryu in a game under way; as a New Game
+or a mission starts, where it gives nothing, the recomp gives it there), and cleared when chosen without (except in chapter 15, 0xDB9AC6 14 as it counts from 0, where the story's own curse is
+on him and is left as the save has it); the story's curse then lifts it.
+The game's choice (the Legendary Black Falcon's picture) chosen cursed is costume 3, the game's own cursed Ryu (the
+game would otherwise put on the Shinobi Shozoku for the first chapter). Chosen with the left trigger or Ctrl (unlocked the same way) it is
+costume 0, the Legendary Black Falcon itself, from the first chapter too (the curse wins when both are held), and at
+New Game (not a mission: the main menu's choice, 0xC075C0 +0x90) Ryu plays a confirmation line: cmn.afs, ryu.wva's
+72nd line, ryu_j.wva's 77th.
 Debugging aids there: `NGB_CHEATS=111` turns them on at start, `NGB_POKE=addr:bytes:value,...`
 writes guest memory every frame (only while the file `NGB_POKE_GATE` names exists, if set) and
 `NGB_MEMDUMP=<dir>` dumps the 64 MB of guest memory each time `<dir>/dump.now` appears.

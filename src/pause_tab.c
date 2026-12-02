@@ -3066,68 +3066,248 @@ void ngb_sprite_range_dump(void)
 
 /* ---------- the extra costumes' pictures ---------- */
 
-/* The Costume Selection's pictures (src/costume_menu.c) for the costumes the game never offers, which
- * it has none of: its own default costume's picture (sprite 0x750) as a dark silhouette, the costume's
- * name across it in the game's letters. */
-#define CP_SPRITE (PT_SPRITE + 12)    /* + 0..2: costumes 1-3 */
+/* The Costume Selection's pictures (src/costume_menu.c) for the two costumes the game never offers (1, Shinobi
+ * Shozoku, and 2, the Ninja of the Future), which it has none of: its own default costume's picture (sprite 0x750)
+ * as a dark silhouette, the costume's name across it in the game's letters. A picture of the player's own, in the
+ * texture packs' folder (NV2A_TEX_REPLACE, <data>/textures: costume_shinobi / costume_future, .png or .dds), is
+ * shown instead, without the name; it is drawn at the game's pictures' size (256 x 512: that shape, or twice it). */
+#define CP_SPRITE (PT_SPRITE + 12)    /* + 0..1: costumes 1-2 */
 #define CP_TEX    (PT_TEX + 12)
-static GuestTex s_cp_tex[3];
-static uint32_t s_cp_entry[3], s_cp_def[3];
+static GuestTex s_cp_tex[2];
+static uint32_t s_cp_entry[2], s_cp_def[2];
 static int s_cp_failed;
+static const char *const s_cp_name[2] = { "SHINOBI", "FUTURE" };
+static const char *const s_cp_file[2] = { "costume_shinobi", "costume_future" };
+
+unsigned char *stbi_load_from_memory(const unsigned char *buf, int len, int *x, int *y, int *comp, int req);
+void stbi_image_free(void *p);
+
+static uint8_t *cp_file_bytes(const char *path, size_t *n)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return NULL;
+    uint8_t *b = NULL;
+    long len = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+    if (len > 0 && len < (64 << 20) && fseek(f, 0, SEEK_SET) == 0 && (b = malloc((size_t)len)) &&
+        fread(b, 1, (size_t)len, f) != (size_t)len) {
+        free(b);
+        b = NULL;
+    }
+    fclose(f);
+    *n = b ? (size_t)len : 0;
+    return b;
+}
+
+static uint32_t rgb565(unsigned c)
+{
+    unsigned r = c >> 11 & 31, g = c >> 5 & 63, b = c & 31;
+    return (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
+}
+
+/* A .dds's top level as ARGB: DXT1/3/5, plain 32-bit (BGRA or RGBA by its masks), or 8-bit with a palette (as the
+ * game's own pictures are). NULL: not one of those. */
+static uint32_t *cp_dds(const uint8_t *f, size_t n, int *w, int *h)
+{
+    #define U32(at) ((uint32_t)f[at] | (uint32_t)f[(at) + 1] << 8 | (uint32_t)f[(at) + 2] << 16 | (uint32_t)f[(at) + 3] << 24)
+    if (n < 128 || memcmp(f, "DDS ", 4) || U32(4) != 124)
+        return NULL;
+    *h = (int)U32(12);
+    *w = (int)U32(16);
+    uint32_t pf = U32(80), cc = U32(84);
+    int kind = (pf & 4) && cc == 0x31545844 ? 1 : (pf & 4) && cc == 0x33545844 ? 3 : (pf & 4) && cc == 0x35545844 ? 5
+             : (pf & 0x40) && U32(88) == 32 ? 32 : (pf & 0x20) && U32(88) == 8 ? 8 : 0;
+    if (!kind || *w <= 0 || *h <= 0 || *w > 8192 || *h > 8192)
+        return NULL;
+    size_t bw = (size_t)(*w + 3) / 4, bh = (size_t)(*h + 3) / 4, bs = kind == 1 ? 8 : 16;
+    if (n - 128 < (kind == 32 ? (size_t)*w * *h * 4 : kind == 8 ? 1024 + (size_t)*w * *h : bw * bh * bs))
+        return NULL;
+    uint32_t *px = calloc((size_t)*w * *h, sizeof *px);
+    const uint8_t *d = f + 128;
+    if (!px)
+        return NULL;
+    if (kind == 8) {                                   /* 256 entries of R, G, B, A, then an index a pixel */
+        for (int i = 0; i < *w * *h; i++) {
+            const uint8_t *e = d + 4 * d[1024 + i];
+            px[i] = (uint32_t)e[3] << 24 | (uint32_t)e[0] << 16 | (uint32_t)e[1] << 8 | e[2];
+        }
+        return px;
+    }
+    if (kind == 32) {
+        int rgba = U32(92) == 0x000000FF, alpha = pf & 1;
+        for (int i = 0; i < *w * *h; i++, d += 4) {
+            uint32_t a = alpha ? d[3] : 255, r = rgba ? d[0] : d[2], b = rgba ? d[2] : d[0];
+            px[i] = a << 24 | r << 16 | (uint32_t)d[1] << 8 | b;
+        }
+        return px;
+    }
+    for (size_t by = 0; by < bh; by++)
+        for (size_t bx = 0; bx < bw; bx++, d += bs) {
+            const uint8_t *c = kind == 1 ? d : d + 8;
+            unsigned c0 = c[0] | c[1] << 8, c1 = c[2] | c[3] << 8;
+            uint32_t pal[4] = { rgb565(c0), rgb565(c1) }, al[16];
+            int four = kind != 1 || c0 > c1;
+            for (int k = 0; k < 3; k++) {
+                unsigned a = pal[0] >> (8 * k) & 255, b = pal[1] >> (8 * k) & 255;
+                pal[2] |= (four ? (2 * a + b) / 3 : (a + b) / 2) << (8 * k);
+                pal[3] |= (four ? (a + 2 * b) / 3 : 0) << (8 * k);
+            }
+            for (int i = 0; i < 16; i++) {
+                unsigned idx = c[4 + i / 4] >> (2 * (i % 4)) & 3;
+                al[i] = kind == 1 ? (!four && idx == 3 ? 0 : 255)
+                      : kind == 3 ? (d[i / 2] >> (4 * (i & 1)) & 15) * 17 : 255;
+                al[i] = al[i] << 24 | pal[idx];
+            }
+            if (kind == 5) {
+                unsigned a[8] = { d[0], d[1] };
+                for (int k = 2; k < 8; k++)
+                    a[k] = a[0] > a[1] ? ((8 - k) * a[0] + (k - 1) * a[1]) / 7
+                         : k < 6 ? ((6 - k) * a[0] + (k - 1) * a[1]) / 5 : k == 6 ? 0 : 255;
+                uint64_t bits = 0;
+                for (int k = 0; k < 6; k++)
+                    bits |= (uint64_t)d[2 + k] << (8 * k);
+                for (int i = 0; i < 16; i++)
+                    al[i] = (al[i] & 0xFFFFFF) | a[bits >> (3 * i) & 7] << 24;
+            }
+            for (int i = 0; i < 16; i++) {
+                size_t x = bx * 4 + i % 4, y = by * 4 + i / 4;
+                if ((int)x < *w && (int)y < *h)
+                    px[y * *w + x] = al[i];
+            }
+        }
+    return px;
+    #undef U32
+}
+
+/* The player's picture for costume slot i, ARGB at its own size (halved until it fits 512 x 1024, twice the game's own); NULL none. */
+static uint32_t *cp_custom(int i, int *w, int *h)
+{
+    const char *dir = getenv("NV2A_TEX_REPLACE");
+    char path[4200];
+    size_t n;
+    uint8_t *b;
+    uint32_t *px = NULL;
+    if (!dir || !*dir)
+        return NULL;
+    snprintf(path, sizeof path, "%s/%s.dds", dir, s_cp_file[i]);
+    if ((b = cp_file_bytes(path, &n))) {
+        px = cp_dds(b, n, w, h);
+        if (!px)
+            fprintf(stderr, "[COSTUME] %s: not DXT1/3/5, 32-bit nor 8-bit with a palette\n", path);
+        free(b);
+    }
+    snprintf(path, sizeof path, "%s/%s.png", dir, s_cp_file[i]);
+    if (!px && (b = cp_file_bytes(path, &n))) {
+        int c;
+        uint8_t *rgba = stbi_load_from_memory(b, (int)n, w, h, &c, 4);
+        if (rgba && *w > 0 && *h > 0) {
+            px = malloc((size_t)*w * *h * sizeof *px);
+            for (int k = 0; px && k < *w * *h; k++)
+                px[k] = (uint32_t)rgba[4 * k + 3] << 24 | (uint32_t)rgba[4 * k] << 16 |
+                        (uint32_t)rgba[4 * k + 1] << 8 | rgba[4 * k + 2];
+        } else
+            fprintf(stderr, "[COSTUME] %s: not a picture\n", path);
+        if (rgba)
+            stbi_image_free(rgba);
+        free(b);
+    }
+    while (px && (*w > 512 || *h > 1024)) {           /* (a box filter, by halves; 512 x 1024 is twice the game's) */
+        int nw = (*w + 1) / 2, nh = (*h + 1) / 2;
+        uint32_t *half = malloc((size_t)nw * nh * sizeof *half);
+        if (!half) {
+            free(px);
+            return NULL;
+        }
+        for (int y = 0; y < nh; y++)
+            for (int x = 0; x < nw; x++) {
+                unsigned sum[4] = { 0 };
+                for (int k = 0; k < 4; k++) {
+                    int sx = 2 * x + (k & 1), sy = 2 * y + (k >> 1);
+                    uint32_t c = px[(sy < *h ? sy : *h - 1) * *w + (sx < *w ? sx : *w - 1)];
+                    for (int ch = 0; ch < 4; ch++)
+                        sum[ch] += c >> (8 * ch) & 255;
+                }
+                half[y * nw + x] = (sum[3] / 4) << 24 | (sum[2] / 4) << 16 | (sum[1] / 4) << 8 | sum[0] / 4;
+            }
+        free(px);
+        px = half;
+        *w = nw;
+        *h = nh;
+    }
+    return px;
+}
 
 uint32_t ngb_extra_costume_picture(int n)
 {
     int i = n - 1;
-    if (i < 0 || i > 2 || s_cp_failed)
+    if (i < 0 || i > 1 || s_cp_failed)
         return 0;
     if (s_cp_def[i])
         return CP_SPRITE + i;
     uint32_t def = sprite_def(0x750);
     if (!def || (!s_font_body.data && !stbtt_InitFont(&s_font_body, ngb_font_body, 0)))
         return 0;                                      /* not loaded yet: later */
-    uint32_t ti = MEM32(def + 0x10), hdr = MEM32(0x8DBB28 + ti * 8), pal = MEM32(0x8DBB2C + ti * 8);
-    int w, h;
-    uint32_t *src = hdr ? read_texture(hdr, pal, &w, &h) : NULL;
-    if (!src) {
-        s_cp_failed = 1;
-        return 0;
-    }
-    int x0 = (int)lroundf(MEMF(def) * w), y0 = (int)lroundf(MEMF(def + 4) * h);
-    int cw = (int)lroundf((MEMF(def + 8) - MEMF(def)) * w), ch = (int)lroundf((MEMF(def + 12) - MEMF(def + 4)) * h);
-    int tw = 1, th = 1;
-    while (tw < cw) tw <<= 1;
-    while (th < ch) th <<= 1;
-    if (cw <= 8 || ch <= 8 || tw > 1024 || th > 1024 || x0 < 0 || y0 < 0 || x0 + cw > w || y0 + ch > h) {
+    int cw, ch, tw = 1, th = 1;
+    uint32_t *px = NULL, *own = cp_custom(i, &cw, &ch);
+    if (own) {
+        while (tw < cw) tw <<= 1;
+        while (th < ch) th <<= 1;
+        px = calloc((size_t)tw * th, sizeof *px);
+        for (int y = 0; px && y < ch; y++)
+            memcpy(px + (size_t)y * tw, own + (size_t)y * cw, (size_t)cw * sizeof *px);
+        free(own);
+        if (!px)
+            return 0;                                  /* (tried again the next time the menu opens) */
+    } else {
+        uint32_t ti = MEM32(def + 0x10), hdr = MEM32(0x8DBB28 + ti * 8), pal = MEM32(0x8DBB2C + ti * 8);
+        int w, h;
+        uint32_t *src = hdr ? read_texture(hdr, pal, &w, &h) : NULL;
+        if (!src) {
+            s_cp_failed = 1;
+            return 0;
+        }
+        int x0 = (int)lroundf(MEMF(def) * w), y0 = (int)lroundf(MEMF(def + 4) * h);
+        cw = (int)lroundf((MEMF(def + 8) - MEMF(def)) * w);
+        ch = (int)lroundf((MEMF(def + 12) - MEMF(def + 4)) * h);
+        while (tw < cw) tw <<= 1;
+        while (th < ch) th <<= 1;
+        if (cw <= 8 || ch <= 8 || tw > 1024 || th > 1024 || x0 < 0 || y0 < 0 || x0 + cw > w || y0 + ch > h) {
+            free(src);
+            s_cp_failed = 1;
+            return 0;
+        }
+        px = calloc((size_t)tw * th, sizeof *px);
+        uint8_t *m = calloc((size_t)tw * th, 1);
+        if (!px || !m) {
+            free(src);
+            free(px);
+            free(m);
+            return 0;
+        }
+        for (int y = 0; y < ch; y++)                   /* the shape, dark, a little of its detail left */
+            for (int x = 0; x < cw; x++) {
+                uint32_t c = src[(y0 + y) * w + x0 + x];
+                float l = luma(c) / 255.0f;
+                px[y * tw + x] = (c & 0xFF000000u) | (mix(0x1C1C2A, 0x7A7896, l) & 0xFFFFFF);
+            }
         free(src);
-        s_cp_failed = 1;
-        return 0;
+        int game = s_game_font;
+        s_game_font = game_font_ready();
+        const char *name = s_cp_name[i];
+        float size = ch * 0.085f, tx = text_width(&s_font_body, name, size, 1.0f);
+        draw_text(m, tw, th, &s_font_body, name, size, 1.0f, (cw - tx) / 2, ch * 0.56f);
+        s_game_font = game;
+        for (int y = 2; y < th; y++)                   /* the dark edge under, then the letters */
+            for (int x = 2; x < tw; x++) {
+                float a = m[(y - 2) * tw + x - 2] / 255.0f;
+                if (a > 0)
+                    px[y * tw + x] = 0xFF000000u | (mix(px[y * tw + x], 0x000000, a * 0.8f) & 0xFFFFFF);
+            }
+        for (int i2 = 0; i2 < tw * th; i2++)
+            if (m[i2])
+                px[i2] = 0xFF000000u | (mix(px[i2], 0xF0F0F0, m[i2] / 255.0f) & 0xFFFFFF);
+        free(m);
     }
-    uint32_t *px = calloc((size_t)tw * th, sizeof *px);
-    uint8_t *m = calloc((size_t)tw * th, 1);
-    for (int y = 0; y < ch; y++)                       /* the shape, dark, a little of its detail left */
-        for (int x = 0; x < cw; x++) {
-            uint32_t c = src[(y0 + y) * w + x0 + x];
-            float l = luma(c) / 255.0f;
-            px[y * tw + x] = (c & 0xFF000000u) | (mix(0x1C1C2A, 0x7A7896, l) & 0xFFFFFF);
-        }
-    free(src);
-    int game = s_game_font;
-    s_game_font = game_font_ready();
-    char name[16];
-    snprintf(name, sizeof name, "EXTRA %d", n);
-    float size = ch * 0.085f, tx = text_width(&s_font_body, name, size, 1.0f);
-    draw_text(m, tw, th, &s_font_body, name, size, 1.0f, (cw - tx) / 2, ch * 0.56f);
-    s_game_font = game;
-    for (int y = 2; y < th; y++)                       /* the dark edge under, then the letters */
-        for (int x = 2; x < tw; x++) {
-            float a = m[(y - 2) * tw + x - 2] / 255.0f;
-            if (a > 0)
-                px[y * tw + x] = 0xFF000000u | (mix(px[y * tw + x], 0x000000, a * 0.8f) & 0xFFFFFF);
-        }
-    for (int i2 = 0; i2 < tw * th; i2++)
-        if (m[i2])
-            px[i2] = 0xFF000000u | (mix(px[i2], 0xF0F0F0, m[i2] / 255.0f) & 0xFFFFFF);
-    free(m);
     int ok = make_texture(&s_cp_tex[i], tw, th, 0x2A);
     if (ok)
         upload(&s_cp_tex[i], px);
@@ -4645,7 +4825,7 @@ loc_0021A960: ;
         eax = s_ov_def;
         esp += 4; return;
     }
-    if ((eax & 0xFFFF) >= CP_SPRITE && (eax & 0xFFFF) < CP_SPRITE + 3 && s_cp_def[(eax & 0xFFFF) - CP_SPRITE]) {
+    if ((eax & 0xFFFF) >= CP_SPRITE && (eax & 0xFFFF) < CP_SPRITE + 2 && s_cp_def[(eax & 0xFFFF) - CP_SPRITE]) {
         eax = s_cp_def[(eax & 0xFFFF) - CP_SPRITE];      /* Settings: an extra costume's picture */
         esp += 4; return;
     }
@@ -6077,7 +6257,7 @@ loc_002216CD: ;
         ecx = s_ov_entry;
         goto pt_entry;
     }
-    if (ecx >= CP_TEX && ecx < CP_TEX + 3 && s_cp_entry[ecx - CP_TEX]) {   /* Settings: an extra costume's */
+    if (ecx >= CP_TEX && ecx < CP_TEX + 2 && s_cp_entry[ecx - CP_TEX]) {   /* Settings: an extra costume's */
         ecx = s_cp_entry[ecx - CP_TEX];
         goto pt_entry;
     }

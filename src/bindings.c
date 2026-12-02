@@ -1056,6 +1056,37 @@ static void menu_held_drop(XBOX_INPUT_STATE *st, DWORD port)
     if (*h & 8) g->wButtons &= ~XBOX_GAMEPAD_BACK;
 }
 
+/* The triggers held, by controller (src/costume_menu.c: a costume chosen with the right one, or Shift, is worn
+ * cursed; the game's choice chosen with the left one, or Ctrl, is the Legendary Black Falcon itself). The keyboard's
+ * own pad (port 4, src/keyboard.c, whose Q and E are the triggers there) is left out: its keys are read as they are. */
+static uint8_t s_menu_lt, s_menu_rt;
+static void menu_triggers_note(const XBOX_INPUT_STATE *st, DWORD port)
+{
+    if (port >= 4)
+        return;
+    const uint8_t bit = (uint8_t)(1u << port);
+    if (st->Gamepad.bAnalogButtons[XBOX_BUTTON_RTRIGGER] > 40)
+        s_menu_rt |= bit;
+    else
+        s_menu_rt &= (uint8_t)~bit;
+    if (st->Gamepad.bAnalogButtons[XBOX_BUTTON_LTRIGGER] > 40)
+        s_menu_lt |= bit;
+    else
+        s_menu_lt &= (uint8_t)~bit;
+}
+
+int ngb_curse_modifier_held(void)
+{
+    const Uint8 *k = SDL_GetKeyboardState(NULL);
+    return s_menu_rt || (k && (k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT]));
+}
+
+int ngb_falcon_modifier_held(void)
+{
+    const Uint8 *k = SDL_GetKeyboardState(NULL);
+    return s_menu_lt || (k && (k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_RCTRL]));
+}
+
 void xbox_pad_remap(XBOX_INPUT_STATE *st, DWORD port)
 {
     if (ngb_quick_frozen()) {
@@ -1064,6 +1095,7 @@ void xbox_pad_remap(XBOX_INPUT_STATE *st, DWORD port)
         return;
     }
     ensure();
+    menu_triggers_note(st, port);   /* (the pad as it is, before any rebinding) */
     int menu = ngb_menu_up_controls();
     {   /* NGB_MENU_UP_LOG=1: when the pad changes between the menus (as it is) and play (as bound) */
         static int last = -1;

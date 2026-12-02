@@ -187,6 +187,8 @@ float g_listener_vel[3] = {};
 uint8_t g_bin_headroom[32] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
                               1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0};
 uint32_t g_ds = 0;
+std::vector<float> g_oneshot;  // dsound_hle_play_pcm's sound, at 48 kHz; g_oneshot_pos: how much has played
+size_t g_oneshot_pos = 0;
 bool g_started = false;
 FILE* g_wav = nullptr;
 uint32_t g_wav_frames = 0;
@@ -838,6 +840,12 @@ void Render(float* out, uint32_t frames) {
         }();
         for (auto& [obj, v] : g_voices)
             if (v.playing && (!only || (only == 3) == v.is3d)) MixVoice(v, lanes.data(), send.data(), frames, mode);
+        // a sound of the recomp's own (dsound_hle_play_pcm), on the front pair
+        for (uint32_t i = 0; i < frames && g_oneshot_pos < g_oneshot.size(); i++) {
+            const float v = g_oneshot[g_oneshot_pos++];
+            lanes[size_t(i) * kLanes + kBinFrontLeft] += v;
+            lanes[size_t(i) * kLanes + kBinFrontRight] += v;
+        }
         static const bool reverb = !(std::getenv("NGB_DSOUND_REVERB") && *std::getenv("NGB_DSOUND_REVERB") == '0');
         if (reverb) g_reverb.Run(send.data(), lanes.data(), frames);
     }
@@ -1122,6 +1130,22 @@ extern "C" void dsound_hle_set_positional(int mode) {
     g_positional = std::clamp(mode, 0, 3);
 }
 // before the title's DirectSoundCreate: Audio Output (0 auto, 1 stereo, 2 5.1)
+// A sound of the recomp's own, mono 16-bit at rate, at gain (src/costume_menu.c: a voice line as the cursed costume
+// is chosen); it replaces one still playing.
+extern "C" void dsound_hle_play_pcm(const int16_t* pcm, uint32_t n, uint32_t rate, float gain) {
+    if (!pcm || !n || !rate) return;
+    std::vector<float> out(size_t(uint64_t(n) * kRate / rate));
+    for (size_t i = 0; i < out.size(); i++) {
+        const double at = double(i) * rate / kRate;
+        const size_t k = size_t(at);
+        const float t = float(at - double(k)), a = pcm[std::min<size_t>(k, n - 1)], b = pcm[std::min<size_t>(k + 1, n - 1)];
+        out[i] = (a + (b - a) * t) / 32768.0f * gain;
+    }
+    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    g_oneshot.swap(out);
+    g_oneshot_pos = 0;
+}
+
 extern "C" void dsound_hle_set_output(int choice) { g_output_choice = std::clamp(choice, 0, 2); }
 // the program's HRTF tables (DirectSoundUseFullHRTF's), for Positional Audio
 extern "C" void dsound_hle_set_hrtf_tables(uint32_t index, uint32_t filters) {
