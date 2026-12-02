@@ -1071,7 +1071,11 @@ static void menu_triggers_note(const XBOX_INPUT_STATE *st, DWORD port)
     s_menu_lt = st->Gamepad.bAnalogButtons[XBOX_BUTTON_LTRIGGER] > 40;
     s_menu_at = SDL_GetTicks64();
 }
-static int menu_trigger_fresh(void) { return SDL_GetTicks64() - s_menu_at < 500; }
+static int menu_trigger_fresh(void)
+{
+    const uint64_t now = SDL_GetTicks64(), at = s_menu_at;
+    return at <= now && now - at < 500;   /* (read after now: just stored by the input thread) */
+}
 
 int ngb_curse_modifier_held(void)
 {
