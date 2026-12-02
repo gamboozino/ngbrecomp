@@ -1056,35 +1056,33 @@ static void menu_held_drop(XBOX_INPUT_STATE *st, DWORD port)
     if (*h & 8) g->wButtons &= ~XBOX_GAMEPAD_BACK;
 }
 
-/* The triggers held, by controller (src/costume_menu.c: a costume chosen with the right one, or Shift, is worn
- * cursed; the game's choice chosen with the left one, or Ctrl, is the Legendary Black Falcon itself). The keyboard's
- * own pad (port 4, src/keyboard.c, whose Q and E are the triggers there) is left out: its keys are read as they are. */
+/* The triggers held on player 1's controller (src/costume_menu.c: a costume chosen with the right one, or Shift,
+ * is worn cursed; with the left one, or Ctrl, without it, and the game's choice is the Legendary Black Falcon
+ * itself). Only port 0, the one the game reads, and only as last read in the past half second: a controller that
+ * went away, or a second device whose trigger rests half down, does not leave it held. The keyboard's own pad
+ * (port 4, src/keyboard.c, whose Q and E are the triggers there) is left out: its keys are read as they are. */
 static uint8_t s_menu_lt, s_menu_rt;
+static uint64_t s_menu_at;
 static void menu_triggers_note(const XBOX_INPUT_STATE *st, DWORD port)
 {
-    if (port >= 4)
+    if (port != 0)
         return;
-    const uint8_t bit = (uint8_t)(1u << port);
-    if (st->Gamepad.bAnalogButtons[XBOX_BUTTON_RTRIGGER] > 40)
-        s_menu_rt |= bit;
-    else
-        s_menu_rt &= (uint8_t)~bit;
-    if (st->Gamepad.bAnalogButtons[XBOX_BUTTON_LTRIGGER] > 40)
-        s_menu_lt |= bit;
-    else
-        s_menu_lt &= (uint8_t)~bit;
+    s_menu_rt = st->Gamepad.bAnalogButtons[XBOX_BUTTON_RTRIGGER] > 40;
+    s_menu_lt = st->Gamepad.bAnalogButtons[XBOX_BUTTON_LTRIGGER] > 40;
+    s_menu_at = SDL_GetTicks64();
 }
+static int menu_trigger_fresh(void) { return SDL_GetTicks64() - s_menu_at < 500; }
 
 int ngb_curse_modifier_held(void)
 {
     const Uint8 *k = SDL_GetKeyboardState(NULL);
-    return s_menu_rt || (k && (k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT]));
+    return (s_menu_rt && menu_trigger_fresh()) || (k && (k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT]));
 }
 
 int ngb_falcon_modifier_held(void)
 {
     const Uint8 *k = SDL_GetKeyboardState(NULL);
-    return s_menu_lt || (k && (k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_RCTRL]));
+    return (s_menu_lt && menu_trigger_fresh()) || (k && (k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_RCTRL]));
 }
 
 void xbox_pad_remap(XBOX_INPUT_STATE *st, DWORD port)

@@ -180,6 +180,9 @@ void sub_0017A010(void)
         extern void ngb_main_menu_seen(void);          /* src/ingame_menu.c */
         ngb_recomp_menu_tick();                        /* back from RECOMP SETTINGS */
         ngb_main_menu_seen();                          /* (after Return to Main Menu) */
+        extern void ngb_costume_menu_left(void);       /* src/costume_menu.c: a costume pick backed out of */
+        if (ebx == 0xC07600)                           /* (the main menu's own list, not another of eight) */
+            ngb_costume_menu_left();
         extern void ngb_version_seen(void);            /* src/fps_text.c: the version in the corner (#207) */
         ngb_version_seen();
     }

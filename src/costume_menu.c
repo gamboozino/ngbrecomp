@@ -28,7 +28,7 @@
 
 #define GAME_TABLE 0x3E9D0C       /* the game's five */
 #define EXTRAS 2
-#define EXTRA_FLAG 0x100          /* an extra costume's "flag": unlocked as extras_unlocked() says */
+#define EXTRA_FLAG 0x100          /* an extra costume's "flag" (| which): unlocked as extra_unlocked() says */
 
 int ngb_pc_setting(int which);                 /* src/ingame_menu.c: 16 All Costumes */
 uint32_t ngb_extra_costume_picture(int n);     /* src/pause_tab.c: costume n's picture, sprite id; 0 none */
@@ -55,10 +55,27 @@ static int all_earned(void)
     return 1;
 }
 
-static int extras_unlocked(void)
+/* The game's story cleared on a difficulty (0x589755: 0 Ninja Dog, 1 Normal, 2 Hard, 3 Very Hard, 4 Master Ninja), as
+ * sub_001DADC0 records it at the end: 0xDB9868 + the difficulty, 1 until then, 0 once cleared. Any clear sets flag 7
+ * (Hard unlocked, 0xDB9472), a Very Hard or Master Ninja one flag 9 (0xDB9474), both of the system data. */
+static int cleared_any(void) { return MEM8(0xDB9472) != 0; }
+static int cleared_very_hard(void) { return MEM8(0xDB9474) != 0; }
+/* (its clear time too, 0xDB9870 + 4 x the difficulty, also written by sub_001DADC0: the byte is set back to 1 by
+ * the Ranking's upload, sub_00301F40) */
+static int cleared_master_ninja(void) { return MEM8(0xDB9868 + 4) == 0 || MEM32(0xDB9870 + 4 * 4) != 0; }
+
+/* What unlocks what, as Ninja Gaiden (2004) gave them (#316, #264), All Costumes all of them, and the game's own four
+ * all earned both extras as before (#253): the Shinobi Shozoku (extra 0) and the Legendary Black Falcon from the
+ * first chapter with any clear, the Ninja of the Future (extra 1) with Master Ninja's, the curse (the Fiend Curse of
+ * the 2004 game) with Very Hard's. */
+static int extra_unlocked(int i)
 {
-    return ngb_pc_setting(16) || all_earned();
+    if (ngb_pc_setting(16) || all_earned())
+        return 1;
+    return i == 0 ? cleared_any() : cleared_master_ninja();
 }
+static int curse_unlocked(void) { return ngb_pc_setting(16) || cleared_very_hard(); }
+static int falcon_unlocked(void) { return ngb_pc_setting(16) || cleared_any(); }
 
 /* In place of the game's flag check (sub_001DB520, ecx the flag, eax the answer): an extra costume's, answered
  * here; 0 for the game's own, which the caller then asks the game. */
@@ -66,7 +83,7 @@ static int extra_flag(void)
 {
     if (!(ecx & EXTRA_FLAG))
         return 0;
-    eax = (uint32_t)extras_unlocked();
+    eax = (uint32_t)extra_unlocked((int)(ecx & 1));
     return 1;
 }
 
@@ -76,10 +93,10 @@ static int extra_flag(void)
 static void costume_count_now(void)
 {
     uint32_t t = table();
-    const int open = extras_unlocked();
     memcpy((void *)XBOX_PTR(t), (void *)XBOX_PTR(GAME_TABLE), 12 * 5);
     s_n = 5;
     for (int i = 0; i < EXTRAS; i++) {
+        const int open = extra_unlocked(i);
         uint32_t id = open ? ngb_extra_costume_picture(1 + i) : 0;
         uint32_t e = t + 12 * s_n;
         MEM32(e) = id ? id : open ? 0x755u + (uint32_t)i : 0x750u + (uint32_t)i;
@@ -161,14 +178,14 @@ static void play_line_now(const char *archive, const char *want, uint32_t line, 
     free(ents);
     if (!size || size > (8u << 20) || !(w = malloc(size)) || fseek(f, (long)off, SEEK_SET) || fread(w, 1, size, f) != size)
         goto done;
-    if (le32(w) <= line || 8 + 4 * line > size)
+    if (size < 8 || 8 + 4 * (uint64_t)line > size || le32(w) <= line)
         goto done;
     uint32_t at = le32(w + 4 + 4 * line) & 0x7FFFFFFF;   /* (its top bit a mark) */
     if ((uint64_t)at + 0x30 > size)
         goto done;
     uint32_t bytes = le32(w + at), tag = w[at + 4] | w[at + 5] << 8, ch = w[at + 6] | w[at + 7] << 8;
     uint32_t rate = le32(w + at + 8);
-    if (tag != 0x69 || ch != 1 || !rate || (uint64_t)at + 0x30 + bytes > size)
+    if (tag != 0x69 || ch != 1 || rate < 4000 || rate > 96000 || (uint64_t)at + 0x30 + bytes > size)
         goto done;
     uint32_t blocks = bytes / 36;
     int16_t *pcm = malloc((size_t)blocks * 64 * sizeof *pcm);
@@ -225,15 +242,16 @@ static int quiet(void)
     return q && *q && *q != '0';
 }
 
-/* A costume chosen (the menu's A, its own checks passed) */
+/* A costume chosen (the menu's A, its own checks passed). With the right trigger (Shift) held it is worn cursed;
+ * with the left (Ctrl) without the curse, and the game's choice is then the Legendary Black Falcon itself. Without
+ * either the saved game keeps the curse as it has it (the story's own too). */
 static void costume_chosen(void)
 {
-    /* (both picks unlocked as the extra costumes are: the game's four all earned, or All Costumes) */
-    const int open = extras_unlocked();
-    const int cursed = open && ngb_curse_modifier_held();   /* (costume 3 below is cursed with variant 0: Doku all the same) */
-    s_curse_pending = !open ? -1 : cursed ? 1 : 0;   /* (locked: the curse left to the game) */
+    const int curse = curse_unlocked(), rt = ngb_curse_modifier_held(), lt = ngb_falcon_modifier_held();
+    const int cursed = curse && rt;   /* (costume 3 below is cursed with variant 0: Doku all the same) */
+    s_curse_pending = cursed ? 1 : curse && lt ? 0 : -1;
     s_curse_costume = -1;
-    fprintf(stderr, "[COSTUME] costume %u chosen%s\n", LO8(edx), cursed ? ", cursed" : "");
+    fprintf(stderr, "[COSTUME] costume %u chosen%s\n", LO8(edx), cursed ? ", cursed" : s_curse_pending == 0 ? ", not cursed" : "");
     if (cursed && LO8(edx) == 0xFF) {
         /* The game's choice (the Legendary Black Falcon's picture: the game picks the costume by the chapter, the
          * Shinobi Shozoku for a New Game's first) cursed: the game's own cursed Ryu, costume 3, its model cursed
@@ -241,7 +259,7 @@ static void costume_chosen(void)
         MEM8(ebx + 0x3D) = 3;
         SET_LO8(edx, 3);
         s_curse_pending = 0;
-    } else if (LO8(edx) == 0xFF && open && ngb_falcon_modifier_held()) {
+    } else if (LO8(edx) == 0xFF && lt && falcon_unlocked()) {
         /* chosen with the left trigger or Ctrl: the Legendary Black Falcon itself, costume 0, from the first chapter
          * (the cursed one above wins when both are held) */
         MEM8(ebx + 0x3D) = 0;
@@ -253,6 +271,14 @@ static void costume_chosen(void)
         s_curse_costume = LO8(edx);                   /* (Load Game's Costume: for one save of the list) */
     if (cursed && !quiet())                           /* (Doku's line) */
         play_line("chr_doku.afs", japanese_voices() ? "doku_j.wva" : "doku.wva", japanese_voices() ? 46 : 32);
+}
+
+/* Back on the main menu (src/main_menu.c): a pick not taken into a game by then is dropped (chosen, then backed
+ * out of), so a save loaded later is not given it */
+void ngb_costume_menu_left(void)
+{
+    s_curse_pending = -1;
+    s_curse_costume = -1;
 }
 
 /* Chapter 15 (0xDB9AC6 counts them from 0: 0 in chapter 1, 1 in chapter 2; read from the save by the area start, 0 as the costume is
@@ -274,6 +300,21 @@ static void give_variant(uint32_t model, int v)
     PUSH32(esp, 0);   /* (the return address the callee's ret takes) */
     sub_00308630();
     ebx = s_ebx; esi = s_esi; edi = s_edi; g_ebp = s_ebp; esp = s_esp; g_seh_ebp = s_seh;
+}
+
+/* As the game checks before it gives the variant (sub_002FC190): the model's entry in the list at 0xC05E2C (0xB0
+ * bytes each, in use when its first byte is set, the model at +4; 0xC05E34 of them in use) not busy (+0xC 0); none,
+ * ready */
+static int model_ready(uint32_t model)
+{
+    uint32_t e = MEM32(0xC05E2C), n = MEM32(0xC05E34);
+    for (int guard = 0; n && e && guard < 4096; guard++, e += 0xB0)
+        if (MEM8(e)) {
+            if (MEM32(e + 4) == model)
+                return MEM16(e + 0xC) == 0;
+            n--;
+        }
+    return 1;
 }
 
 static void fc190_orig(void);
@@ -303,7 +344,7 @@ void sub_002FC190(void)
     if (want < 0)
         return;
     const uint32_t model = MEM32(0x4B752C);   /* object 0 (Ryu) +0x26DC */
-    if (!started && model && MEM16(0x4B75CA) != (uint16_t)want)
+    if (!started && model && model_ready(model) && MEM16(0x4B75CA) != (uint16_t)want)
         give_variant(model, want);
 }
 

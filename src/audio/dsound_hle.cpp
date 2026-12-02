@@ -1133,7 +1133,7 @@ extern "C" void dsound_hle_set_positional(int mode) {
 // A sound of the recomp's own, mono 16-bit at rate, at gain (src/costume_menu.c: a voice line as the cursed costume
 // is chosen); it replaces one still playing.
 extern "C" void dsound_hle_play_pcm(const int16_t* pcm, uint32_t n, uint32_t rate, float gain) {
-    if (!pcm || !n || !rate) return;
+    if (!pcm || !n || rate < 4000 || rate > 96000 || n > (1u << 24)) return;   // (a voice line: a few seconds)
     std::vector<float> out(size_t(uint64_t(n) * kRate / rate));
     for (size_t i = 0; i < out.size(); i++) {
         const double at = double(i) * rate / kRate;
