@@ -264,6 +264,15 @@ void ngb_pc_set_setting(int which, int value)
         ngb_settings_save(&s_running);
 }
 
+/* The in-game OPTIONS' text language, kept for the next start (src/cheats.c, #318). */
+void ngb_text_language_chosen(int japanese)
+{
+    ngb_pc_setting(0);
+    s_running.text_language = japanese ? 2 : 1;
+    if (!getenv("NGB_NO_SETTINGS"))
+        ngb_settings_save(&s_running);
+}
+
 /* The Cheats open to use: asked once ("Do you want to use cheats?", src/pause_tab.c), or one already on -- a cheat
  * (NGB_CHEATS too), or an unlock saved before the question was there -- so nothing is taken from a player who used
  * them; that kept as the answer (turning the last one off hid the tab under the player's cursor). */
