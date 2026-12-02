@@ -33,6 +33,33 @@
     if (v_ == (const char *)1) v_ = getenv(name); v_; }))
 
 
+/* The in-game OPTIONS' "Text and Subtitles" (#318). The game takes its text language from the dashboard's at every
+ * boot (sub_001DA830: 0 Japanese, 1 English, into 0x00DB9890, which OPTIONS changes too), so a choice made there
+ * was English again at the next start. Here a change after the boot's own value is kept as settings.ini's
+ * text_language, which the next boot hands the game as the dashboard's (src/main.c). */
+static void text_language_tick(void)
+{
+    extern uint32_t xbox_XcLanguage;   /* (ULONG: 32 bits everywhere) */
+    extern void ngb_text_language_chosen(int japanese);
+    static int armed, last;
+    uint32_t v = *(volatile uint32_t *)XBOX_PTR(0x00DB9890u);
+    int boot = xbox_XcLanguage == 2 ? 0 : 1;
+    if (v > 1)
+        return;
+    if (!armed) {   /* (0 before the boot sets it: only once it holds the boot's value) */
+        if ((int)v == boot) {
+            armed = 1;
+            last = boot;
+        }
+        return;
+    }
+    if ((int)v != last) {
+        last = (int)v;
+        fprintf(stderr, "[LANG] text language chosen: %s\n", v ? "English" : "Japanese");
+        ngb_text_language_chosen(v == 0);
+    }
+}
+
 static void memdump_tick(void)
 {
     static const char *dir = (const char *)1;
@@ -1542,6 +1569,7 @@ void ngb_frame_tick(void)
     ngb_aspect_frame_end();
     ngb_aspect_tick();
     cheat_tick();
+    text_language_tick();
     memdump_tick();
     poke_tick();
 #ifndef _WIN32
