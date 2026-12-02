@@ -291,6 +291,7 @@ DWORD xbox_InputGetCapabilities(DWORD dwPort, DWORD dwFlags, XBOX_INPUT_CAPABILI
 
 static SDL_GameController *g_pads[XBOX_MAX_CONTROLLERS];
 static SDL_Joystick *g_vpad;   /* RECOMP_PAD_HOST's test pad: the only one taken while it is there */
+static SDL_Joystick *g_vpad_idle;   /* RECOMP_PAD_HOST_IDLE=1: an idle pad found before it (#314's mouse) */
 /* Each slot's joystick instance and SDL controller type, cached on the window's thread (open_controllers),
  * for xbox_InputPadPlayStation; -1 an empty slot. */
 static volatile int g_pad_id[XBOX_MAX_CONTROLLERS] = { -1, -1, -1, -1 };
@@ -321,7 +322,8 @@ static void open_controllers(void)
         int s, have = 0;
         if (!SDL_IsGameController(i))
             continue;
-        if (g_vpad && SDL_JoystickGetDeviceInstanceID(i) != SDL_JoystickInstanceID(g_vpad))
+        if (g_vpad && SDL_JoystickGetDeviceInstanceID(i) != SDL_JoystickInstanceID(g_vpad) &&
+            !(g_vpad_idle && SDL_JoystickGetDeviceInstanceID(i) == SDL_JoystickInstanceID(g_vpad_idle)))
             continue;
 #ifdef __ANDROID__
         /* Fingerprint sensors on many phones (uinput-fpc, uinput-goodix) say they are game controllers: taken as
@@ -483,6 +485,16 @@ static void vpad_attach(void)
     d.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
     d.naxes = SDL_CONTROLLER_AXIS_MAX;
     d.nbuttons = 15;
+    const char *idle = getenv("RECOMP_PAD_HOST_IDLE");
+    if (idle && *idle && *idle != '0') {
+        d.name = "Idle pad";
+        int k = SDL_JoystickAttachVirtualEx(&d);
+        g_vpad_idle = k < 0 ? NULL : SDL_JoystickOpen(k);
+        if (g_vpad_idle) {   /* (triggers at rest, or they read half down) */
+            SDL_JoystickSetVirtualAxis(g_vpad_idle, SDL_CONTROLLER_AXIS_TRIGGERLEFT, -32768);
+            SDL_JoystickSetVirtualAxis(g_vpad_idle, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, -32768);
+        }
+    }
     d.name = "Test pad";
     int i = SDL_JoystickAttachVirtualEx(&d);
     g_vpad = i < 0 ? NULL : SDL_JoystickOpen(i);
@@ -493,12 +505,46 @@ static void vpad_attach(void)
     fprintf(stderr, "  PAD: host test pad from %s%s\n", p, g_vpad ? "" : " (not attached)");
 }
 
+/* The joystick instance whose button was last pressed, to move into port 1 (-1 none): the game reads only the
+ * first port, and a pad found after other devices SDL takes for controllers (an Android tablet's Bluetooth mouse
+ * and keyboard, #314) or a second pad picked up instead of the first would do nothing. Set by pad_event_watch,
+ * done after the pump (see there). */
+static volatile int g_promote = -1;
+
+static void promote_pad(int id)
+{
+    SDL_LockMutex(g_pad_lock);
+    for (int s = 1; s < XBOX_MAX_CONTROLLERS; s++)
+        if (g_pads[s] && g_pad_id[s] == id) {
+            SDL_GameController *c = g_pads[0];
+            int pid = g_pad_id[0], type = g_pad_type[0];
+            BOOL conn = g_controller_connected[0];
+            /* A device SDL does not know (a keyboard's arrows as a D-pad) does not take the port from a known pad */
+            if (c && g_pad_type[s] == SDL_CONTROLLER_TYPE_UNKNOWN && type != SDL_CONTROLLER_TYPE_UNKNOWN)
+                break;
+            if (c)
+                SDL_GameControllerRumble(c, 0, 0, 0);   /* (only port 1 is driven: it would hum on) */
+            /* (the type before the id: xbox_InputPadPlayStation reads them unlocked) */
+            g_pad_type[0] = g_pad_type[s];        g_pad_type[s] = type;
+            g_pads[0] = g_pads[s];                g_pads[s] = c;
+            g_pad_id[0] = g_pad_id[s];            g_pad_id[s] = pid;
+            g_controller_connected[0] = g_controller_connected[s];
+            g_controller_connected[s] = conn;
+            fprintf(stderr, "[INPUT] pad %d -> 1: %s\n", s + 1, SDL_GameControllerName(g_pads[0]));
+            break;
+        }
+    SDL_UnlockMutex(g_pad_lock);
+}
+
 /* The window's thread, after it pumped SDL's events (outside its locks). */
 void xbox_InputHotplugPoll(void)
 {
+    int id;
     vpad_poll();
     if (g_pad_lock && __atomic_exchange_n(&g_hotplug, 0, __ATOMIC_ACQ_REL))
         open_controllers();
+    if (g_pad_lock && (id = __atomic_exchange_n(&g_promote, -1, __ATOMIC_ACQ_REL)) >= 0)
+        promote_pad(id);
 }
 
 /* A Nintendo pad's face buttons by their labels (1: the game's A is the one marked A) or by their places (0: the
@@ -551,6 +597,8 @@ static int SDLCALL pad_event_watch(void *unused, SDL_Event *ev)
     case SDL_CONTROLLERBUTTONDOWN:
         set_kbm(0);
         __atomic_store_n(&g_pad_last, (int)ev->cbutton.which, __ATOMIC_RELEASE);
+        if (g_pad_id[0] != (int)ev->cbutton.which)
+            __atomic_store_n(&g_promote, (int)ev->cbutton.which, __ATOMIC_RELEASE);
         break;
     case SDL_CONTROLLERAXISMOTION:
         if (abs(ev->caxis.value) > 12000) {
