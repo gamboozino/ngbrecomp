@@ -1,31 +1,37 @@
 /*
- * costume_menu.c -- the Costume Selection with the costumes the game never offers.
+ * costume_menu.c -- the Costume Selection with the costumes the game never offers, and the cursed look.
  *
  * The game has eight costumes (chr_ryu.afs, chr_ryua-g.afs: 0-7) but its Costume Selection (New Game's,
  * and Load Game's Costume) offers five: the game's choice and 4-7, from a table of 12-byte entries at
  * 0x3E9D0C -- the picture's sprite id (the locked one id + 5), the flag that unlocks it
- * (sub_001DB520) and the costume. With All Costumes on (src/cheats.c) the list here is that one and
- * 1, 2 and 3 after it, each with a picture of ours (src/pause_tab.c: the game's own default picture as
- * a dark silhouette with the costume's name, as the game has none) and always unlocked; otherwise it
- * is the game's. The functions below are the lifted ones (src/manual_functions.json) with each change
- * marked "Costumes:"; the picture carousel's round list of eleven entry pointers (five, then six more
- * to wrap) is worked out from the row instead.
+ * (sub_001DB520) and the costume. The list here is that one and NG2004's Shinobi Shozoku (1) and Ninja of the
+ * Future (2) after it. Those two are locked as the game's own are (a white shape, not chosen) until All Costumes
+ * is on (src/cheats.c) or the game's four are all earned; their shapes are the game's own unused first two of
+ * cos_menu.spr (0x755, the game's choice's, and 0x756), and their pictures ours (src/pause_tab.c: the default
+ * picture as a dark silhouette with the costume's name, or the player's own). Costume 3 is left out: it is the
+ * default costume with the curse Doku lays on Ryu, which every costume has (below).
+ *
+ * The functions below are the lifted ones (src/manual_functions.json) with each change marked "Costumes:"; the
+ * picture carousel's round list of eleven entry pointers (five, then six more to wrap) is worked out from the row
+ * instead.
  */
 #define RECOMP_GENERATED_CODE
 #include "recomp_funcs.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "xbox_memory_layout.h"   /* xbox_HeapAlloc */
 
 #define GAME_TABLE 0x3E9D0C       /* the game's five */
-#define EXTRAS 3
+#define EXTRAS 2
+#define EXTRA_FLAG 0x100          /* an extra costume's "flag": unlocked as extras_unlocked() says */
 
 int ngb_pc_setting(int which);                 /* src/ingame_menu.c: 16 All Costumes */
 uint32_t ngb_extra_costume_picture(int n);     /* src/pause_tab.c: costume n's picture, sprite id; 0 none */
 
-static uint32_t s_table;          /* ours: the game's five, then 1-3 */
+static uint32_t s_table;          /* ours: the game's five, then 1-2 */
 static int s_n = 5;               /* how many are offered (set as the menu opens) */
 
 static uint32_t table(void)
@@ -33,18 +39,12 @@ static uint32_t table(void)
     if (!s_table) {
         s_table = xbox_HeapAlloc(12 * (5 + EXTRAS), 4);
         memcpy((void *)XBOX_PTR(s_table), (void *)XBOX_PTR(GAME_TABLE), 12 * 5);
-        for (int i = 0; i < EXTRAS; i++) {
-            uint32_t e = s_table + 12 * (5 + i);
-            MEM32(e) = 0;             /* the picture: when made */
-            MEM32(e + 4) = 0;         /* always unlocked (flag 0 is the game's choice's) */
-            MEM32(e + 8) = (uint32_t)(1 + i);
-        }
     }
     return s_table;
 }
 
-/* The game's own four costumes all earned (its flags 1-4, bytes of the system data: sub_001DB520): the three
- * it never offers come after them then without the cheat too (#253): nothing in the game unlocks them. */
+/* The game's own four costumes all earned (its flags 1-4, bytes of the system data: sub_001DB520): the two
+ * it never offers are unlocked then without the cheat too (#253): nothing in the game unlocks them. */
 static int all_earned(void)
 {
     for (int i = 0; i < 4; i++)
@@ -53,30 +53,201 @@ static int all_earned(void)
     return 1;
 }
 
+static int extras_unlocked(void)
+{
+    return ngb_pc_setting(16) || all_earned();
+}
+
+/* In place of the game's flag check (sub_001DB520, ecx the flag, eax the answer): an extra costume's, answered
+ * here; 0 for the game's own, which the caller then asks the game. */
+static int extra_flag(void)
+{
+    if (!(ecx & EXTRA_FLAG))
+        return 0;
+    eax = (uint32_t)extras_unlocked();
+    return 1;
+}
+
 /* As the menu opens, the list: the game's five, the locked ones as the game shows them (white shapes,
- * not chosen: its own checks of the flag, #246), and with All Costumes on the extra costumes after
- * them (or once the game's four are all earned), while their pictures can be made. */
+ * not chosen: its own checks of the flag, #246), then the extra costumes. Locked, an extra's sprite is its
+ * shape - 5, as the game draws a locked entry's; unlocked, our picture (the shape itself until it is made). */
 static void costume_count_now(void)
 {
     uint32_t t = table();
-    s_n = 0;
-    for (int i = 0; i < 5; i++) {
-        memcpy((void *)XBOX_PTR(t + 12 * s_n), (void *)XBOX_PTR(GAME_TABLE + 12 * i), 12);
-        s_n++;
-    }
-    if (!ngb_pc_setting(16) && !all_earned())
-        return;
+    const int open = extras_unlocked();
+    memcpy((void *)XBOX_PTR(t), (void *)XBOX_PTR(GAME_TABLE), 12 * 5);
+    s_n = 5;
     for (int i = 0; i < EXTRAS; i++) {
-        uint32_t id = ngb_extra_costume_picture(1 + i);
-        if (!id)
-            break;
+        uint32_t id = open ? ngb_extra_costume_picture(1 + i) : 0;
         uint32_t e = t + 12 * s_n;
-        MEM32(e) = id;
-        MEM32(e + 4) = 0;         /* always unlocked (flag 0 is the game's choice's) */
+        MEM32(e) = id ? id : open ? 0x755u + (uint32_t)i : 0x750u + (uint32_t)i;
+        MEM32(e + 4) = EXTRA_FLAG | (uint32_t)i;
         MEM32(e + 8) = (uint32_t)(1 + i);
         s_n++;
     }
 }
+
+/* ---------- the cursed look ----------
+ *
+ * Doku's curse is Ryu's model variant 1 (object 0 +0x277A, set through sub_00308630), which the saved game keeps
+ * at 0x5896FC (sub_002FBF50 copies it there; sub_002FC190 gives it back to Ryu as each area starts) -- each
+ * costume's model has it. A costume chosen with the right trigger or Shift held is worn cursed: the variant is
+ * written into the saved game as the next area starts, and chosen without, it is cleared, with the exception of
+ * chapter 15. As it is chosen Doku plays a pain sound (chr_doku.afs: doku.wva's 33rd line, doku_j.wva's 47th
+ * with the Japanese voices, 0xDB9413 0; NGB_QUIET_DOKU=1 keeps him quiet). */
+int ngb_curse_modifier_held(void);             /* src/bindings.c */
+int ngb_game_file_path(const char *archive, char *out, size_t n);   /* src/quick_ui.c */
+void dsound_hle_play_pcm(const int16_t *pcm, uint32_t n, uint32_t rate, float gain);   /* src/audio/dsound_hle.cpp */
+
+static int s_curse_pending = -1;  /* the variant for the next area start; -1 none */
+
+static uint32_t le32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+
+/* Xbox ADPCM (IMA, mono 36-byte blocks of 64 frames) to 16-bit */
+static void adpcm_decode(const uint8_t *b, uint32_t blocks, int16_t *out)
+{
+    static const int ix[16] = { -1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8 };
+    static const int st[89] = { 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55,
+        60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494,
+        544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024,
+        3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289,
+        16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767 };
+    for (uint32_t k = 0; k < blocks; k++, b += 36) {
+        int pred = (int16_t)(b[0] | b[1] << 8), idx = b[2] > 88 ? 88 : b[2];
+        int16_t *o = out + k * 64;
+        o[0] = (int16_t)pred;
+        for (int j = 0; j < 63; j++) {
+            int n = b[4 + j / 2] >> ((j & 1) * 4) & 15, step = st[idx], diff = step >> 3;
+            if (n & 1) diff += step >> 2;
+            if (n & 2) diff += step >> 1;
+            if (n & 4) diff += step;
+            pred = n & 8 ? pred - diff : pred + diff;
+            pred = pred < -32768 ? -32768 : pred > 32767 ? 32767 : pred;
+            idx += ix[n];
+            idx = idx < 0 ? 0 : idx > 88 ? 88 : idx;
+            o[1 + j] = (int16_t)pred;
+        }
+    }
+}
+
+/* Doku's line, from the player's copy (a mod's chr_doku.afs first); nothing if it cannot be read */
+static void doku_confirm(void)
+{
+    const int ja = MEM8(0xDB9413) == 0;
+    const char *want = ja ? "doku_j.wva" : "doku.wva";
+    const uint32_t line = ja ? 46 : 32;
+    char path[4200];
+    FILE *f = ngb_game_file_path("chr_doku.afs", path, sizeof path) ? fopen(path, "rb") : NULL;
+    uint8_t h[8], *names = NULL, *w = NULL;
+    uint32_t n = 0, off = 0, size = 0;
+    if (!f || fread(h, 1, 8, f) != 8 || memcmp(h, "AFS", 4) || (n = le32(h + 4)) == 0 || n > 4096)
+        goto done;
+    uint8_t *ents = malloc((n + 1) * 8);
+    if (!ents || fread(ents, 8, n + 1, f) != n + 1) {
+        free(ents);
+        goto done;
+    }
+    names = malloc(48 * n);
+    if (names && !fseek(f, (long)le32(ents + 8 * n), SEEK_SET) && fread(names, 48, n, f) == n)
+        for (uint32_t i = 0; i < n; i++)
+            if (!strncmp((const char *)names + 48 * i, want, 32)) {
+                off = le32(ents + 8 * i);
+                size = le32(ents + 8 * i + 4);
+            }
+    free(ents);
+    if (!size || size > (8u << 20) || !(w = malloc(size)) || fseek(f, (long)off, SEEK_SET) || fread(w, 1, size, f) != size)
+        goto done;
+    if (le32(w) <= line || 8 + 4 * line > size)
+        goto done;
+    uint32_t at = le32(w + 4 + 4 * line) & 0x7FFFFFFF;   /* (its top bit a mark) */
+    if ((uint64_t)at + 0x30 > size)
+        goto done;
+    uint32_t bytes = le32(w + at), tag = w[at + 4] | w[at + 5] << 8, ch = w[at + 6] | w[at + 7] << 8;
+    uint32_t rate = le32(w + at + 8);
+    if (tag != 0x69 || ch != 1 || !rate || (uint64_t)at + 0x30 + bytes > size)
+        goto done;
+    uint32_t blocks = bytes / 36;
+    int16_t *pcm = malloc((size_t)blocks * 64 * sizeof *pcm);
+    if (pcm) {
+        adpcm_decode(w + at + 0x30, blocks, pcm);   /* (the data 0x30 on: the header, the size first) */
+        dsound_hle_play_pcm(pcm, blocks * 64, rate, 0.3f);
+        free(pcm);
+    }
+done:
+    if (!size || !w)
+        fprintf(stderr, "[COSTUME] Doku's line not found (%s)\n", want);
+    free(names);
+    free(w);
+    if (f)
+        fclose(f);
+}
+
+/* A costume chosen (the menu's A, its own checks passed) */
+static void costume_chosen(void)
+{
+    const int cursed = ngb_curse_modifier_held();   /* (costume 3 below is cursed with variant 0: Doku all the same) */
+    s_curse_pending = cursed ? 1 : 0;
+    fprintf(stderr, "[COSTUME] costume %u chosen%s\n", LO8(edx), s_curse_pending ? ", cursed" : "");
+    if (s_curse_pending && LO8(edx) == 0xFF) {
+        /* The game's choice (the Legendary Black Falcon's picture: the game picks the costume by the chapter, the
+         * Shinobi Shozoku for a New Game's first) cursed: the game's own cursed Ryu, costume 3, its model cursed
+         * already -- worn from the first chapter too. */
+        MEM8(ebx + 0x3D) = 3;
+        SET_LO8(edx, 3);
+        s_curse_pending = 0;
+    }
+    const char *quiet = getenv("NGB_QUIET_DOKU");
+    if (cursed && !(quiet && *quiet && *quiet != '0'))
+        doku_confirm();
+}
+
+/* Chapter 15 (0xDB9AC6 counts them from 1; read from the save by the area start, 0 as the costume is
+ * chosen): the story curses Ryu there; a costume chosen without the modifier leaves it, rather than
+ * lift it as elsewhere. */
+static int story_cursed_chapter(void)
+{
+    return MEM8(0xDB9AC6) == 15;
+}
+
+static void give_variant(uint32_t model, int v)
+{
+    const uint32_t s_ebx = ebx, s_esi = esi, s_edi = edi, s_ebp = g_ebp, s_esp = esp, s_seh = g_seh_ebp;
+    MEM16(0x4B75CA) = (uint16_t)v;
+    PUSH32(esp, 0);
+    PUSH32(esp, 1);
+    PUSH32(esp, (uint32_t)v);
+    PUSH32(esp, model);
+    PUSH32(esp, 0);   /* (the return address the callee's ret takes) */
+    sub_00308630();
+    ebx = s_ebx; esi = s_esi; edi = s_edi; g_ebp = s_ebp; esp = s_esp; g_seh_ebp = s_seh;
+}
+
+static void fc190_orig(void);
+
+/* sub_002FC190, as each area starts: the saved game's copy of Ryu (his sword, 0x5895BA..., and his variant,
+ * 0x5896FC) given to him, his variant through sub_00308630 -- in a game under way only (0x589753, the saved game's
+ * "started" flag: not as a New Game or a mission starts). The variant chosen is put in the saved game first, so the
+ * game itself gives it; where it gives nothing, it is given here, as the game would (Ryu is made by then). */
+void sub_002FC190(void)
+{
+    int want = s_curse_pending;
+    s_curse_pending = -1;
+    if (want == 0 && story_cursed_chapter())
+        want = -1;                             /* (the story's curse kept) */
+    if (want >= 0 && MEM16(0x5896FC) != (uint16_t)want) {
+        MEM16(0x5896FC) = (uint16_t)want;
+        for (uint32_t a = 0x7F1A94; a < 0x7F1A94 + 24; a++)
+            MEM8(a) = 1;                       /* (the game's checksums taken anew, as after a cheat's write) */
+    }
+    const int started = MEM8(0x589753);
+    fc190_orig();
+    if (want < 0)
+        return;
+    const uint32_t model = MEM32(0x4B752C);   /* object 0 (Ryu) +0x26DC */
+    if (!started && model && MEM16(0x4B75CA) != (uint16_t)want)
+        give_variant(model, want);
+}
+
 
 /**
  * sub_001773F0
@@ -458,7 +629,9 @@ loc_0017768B: ;
     MEMF(esp + 0x2C) = xmm3.f[0]; /* movss */
     MEMF(esp + 0x34) = xmm2.f[0]; /* movss */
     MEM32(esp + 0x38) = 0xFFFFFFFFu;
-    PUSH32(esp, 0x001776EEu); RECOMP_ABI_CALL(0x001DB520u, sub_001DB520); /* call 0x001DB520 */
+    if (!extra_flag()) {                      /* Costumes: an extra's, ours */
+        PUSH32(esp, 0x001776EEu); RECOMP_ABI_CALL(0x001DB520u, sub_001DB520); /* call 0x001DB520 */
+    }
 
 loc_001776EE: ;
     _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
@@ -554,7 +727,9 @@ loc_001778C0: ;
 loc_001778C8: ;
     ecx = eax + eax * 2;
     ecx = MEM32(ecx * 4 + table() + 4);       /* Costumes: ours */
-    PUSH32(esp, 0x001778D7u); RECOMP_ABI_CALL(0x001DB520u, sub_001DB520); /* call 0x001DB520 */
+    if (!extra_flag()) {                      /* Costumes: an extra's, ours */
+        PUSH32(esp, 0x001778D7u); RECOMP_ABI_CALL(0x001DB520u, sub_001DB520); /* call 0x001DB520 */
+    }
 
 loc_001778D7: ;
     _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(1) & 0xFFFFFFFFu;
@@ -681,7 +856,9 @@ loc_001779AE: ;
 loc_001779B5: ;
     eax = eax + eax * 2;
     ecx = MEM32(eax * 4 + table() + 4);       /* Costumes: ours */
-    PUSH32(esp, 0x001779C4u); RECOMP_ABI_CALL(0x001DB520u, sub_001DB520); /* call 0x001DB520 */
+    if (!extra_flag()) {                      /* Costumes: an extra's, ours */
+        PUSH32(esp, 0x001779C4u); RECOMP_ABI_CALL(0x001DB520u, sub_001DB520); /* call 0x001DB520 */
+    }
 
 loc_001779C4: ;
     _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(1) & 0xFFFFFFFFu;
@@ -757,6 +934,7 @@ loc_00177A06: ;
     PUSH32(esp, 0x40);
     PUSH32(esp, 5);
     MEM8(ebx + 0x3D) = LO8(edx);
+    costume_chosen();                         /* Costumes: cursed or not */
     g_ebp = ebp; /* frame stays current across calls */
     g_seh_ebp = ebp;
     PUSH32(esp, 0x00177A1Cu); RECOMP_ABI_CALL(0x001E3400u, sub_001E3400); /* call 0x001E3400 */
@@ -1196,3 +1374,170 @@ void sub_002EC9A0(void)
     costume_swords();
     ngb_cheats_area_started();
 }
+
+/**
+ * sub_002FC190 (the game's, below its wrapper)
+ * Original: 0x002FC190 - 0x002FC317 (391 bytes, 91 insns)
+ * CC: cdecl, 0 params, returns int_or_void
+ * Frame: fpo_leaf
+ */
+static void fc190_orig(void)
+{
+    RECOMP_ENTRY(0x002FC190u);
+    int _flags = 0; /* fallback flag var */
+    uint32_t _fa = 0, _fb = 0;
+    int32_t _fas = 0, _fbs = 0;
+    (void)_fa; (void)_fb; (void)_fas; (void)_fbs;
+
+loc_002FC190: ;
+    SET_LO8(eax, MEM8(0x589753));
+    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(0) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 0 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_002FC316; /* je: equal / zero */
+
+loc_002FC19D: ;
+    SET_LO8(eax, MEM8(esp + 4));
+    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(0) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 0 (8-bit) */
+    PUSH32(esp, ebx);
+    PUSH32(esp, esi);
+    PUSH32(esp, edi);
+    if (CMP_EQ(_fa, _fb)) goto loc_002FC1F7; /* je: equal / zero */
+
+loc_002FC1A8: ;
+    eax = MEM32(0x572F80);
+    ecx = MEM32(0x572F84);
+    edx = MEM32(0x572F88);
+    MEM32(0x4B5710) = eax;
+    eax = MEM32(0x572F8C);
+    MEM32(0x4B571C) = eax;
+    SET_LO16(eax, MEM16(0x5896F0));
+    _fa = (uint32_t)(LO16(eax)) & 0xFFFFu; _fb = (uint32_t)(0xFFFF) & 0xFFFFu;
+    _fas = (int32_t)(int16_t)(_fa); _fbs = (int32_t)(int16_t)(_fb); /* cmp LO16(eax), 0xFFFF (16-bit) */
+    MEM32(0x4B5714) = ecx;
+    ecx = 0x10;
+    esi = 0x572F40;
+    edi = 0x4B4E50;
+    MEM32(0x4B5718) = edx;
+    if (!g_df) { uint8_t *_d = (uint8_t*)XBOX_PTR(edi), *_s = (uint8_t*)XBOX_PTR(esi); uint32_t _n = ecx * 4;
+      if (_d + _n <= _s || _s + _n <= _d) memcpy(_d, _s, _n);
+      else { uint32_t _i; for (_i = 0; _i < ecx; _i++) MEM32(edi + _i*4) = MEM32(esi + _i*4); }
+      esi += ecx * 4; edi += ecx * 4; }
+    else { uint32_t _i; for (_i = 0; _i < ecx; _i++) MEM32(edi - _i*4) = MEM32(esi - _i*4); esi -= ecx * 4; edi -= ecx * 4; }
+    ecx = 0; /* rep movsd */
+    if (CMP_EQ(_fa, _fb)) goto loc_002FC1F7; /* je: equal / zero */
+
+loc_002FC1F1: ;
+    MEM16(0x4B75D2) = LO16(eax);
+
+loc_002FC1F7: ;
+    SET_LO16(ecx, MEM16(0x58958A));
+    SET_LO16(edx, MEM16(0x589588));
+    MEM16(0x58A566) = LO16(ecx);
+    MEM16(0x58A564) = LO16(edx);
+    eax = 0; /* xor self */
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
+    goto loc_002FC220;
+
+    /* nop */
+    edi = edi;
+
+loc_002FC220: ;
+    SET_LO16(ecx, MEM16(eax + 0x58959C));
+    SET_LO16(edx, MEM16(eax + 0x58958C));
+    MEM16(eax + 0x58A534) = LO16(ecx);
+    MEM16(eax + 0x58A524) = LO16(edx);
+    _fb = (uint32_t)(2) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
+    eax = eax + 2;
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0x10) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0x10 (32-bit) */
+    if (CMP_L(_fas, _fbs)) goto loc_002FC220; /* jl: less (signed <) */
+
+loc_002FC244: ;
+    SET_LO16(eax, MEM16(0x5895AE));
+    SET_LO16(ecx, MEM16(0x5895AC));
+    edx = MEM32(0x5895BA);
+    SET_LO16(esi, MEM16(0x5896FC));
+    _fa = (uint32_t)(MEM16(0x4B75CA)) & 0xFFFFu; _fb = (uint32_t)(LO16(esi)) & 0xFFFFu;
+    _fas = (int32_t)(int16_t)(_fa); _fbs = (int32_t)(int16_t)(_fb); /* cmp MEM16(0x4B75CA), LO16(esi) (16-bit) */
+    MEM16(0x58A56E) = LO16(eax);
+    eax = MEM32(0x5895BE);
+    MEM16(0x58A56C) = LO16(ecx);
+    ecx = MEM32(0x5895C2);
+    MEM32(0x58A570) = edx;
+    edx = MEM32(0x5895C6);
+    MEM32(0x58A574) = eax;
+    MEM32(0x58A578) = ecx;
+    MEM32(0x58A57C) = edx;
+    ebx = 1;
+    if (CMP_EQ(_fa, _fb)) goto loc_002FC2E9; /* je: equal / zero */
+
+loc_002FC2A1: ;
+    ecx = MEM32(0xC05E34);
+    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, 0 (32-bit) */
+    eax = MEM32(0xC05E2C);
+    edx = MEM32(0x4B752C);
+    if (CMP_EQ(_fa, _fb)) goto loc_002FC2D5; /* je: equal / zero */
+
+loc_002FC2B6: ;
+    _fa = (uint32_t)(MEM8(eax)) & 0xFFu; _fb = (uint32_t)(0) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp MEM8(eax), 0 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_002FC2C3; /* je: equal / zero */
+
+loc_002FC2BB: ;
+    edi = MEM32(eax + 4);
+    ecx--;
+    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x7FFFFFFFu); /* dec result/SF/OF; CF unchanged */
+    _fa = (uint32_t)(edi) & 0xFFFFFFFFu; _fb = (uint32_t)(edx) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp edi, edx (32-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_002FC2CE; /* je: equal / zero */
+
+loc_002FC2C3: ;
+    _fb = (uint32_t)(0xB0) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
+    eax = eax + 0xB0;
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
+    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, 0 (32-bit) */
+    if (CMP_NE(_fa, _fb)) goto loc_002FC2B6; /* jne: not equal / not zero */
+
+loc_002FC2CC: ;
+    goto loc_002FC2D5;
+
+loc_002FC2CE: ;
+    _fa = (uint32_t)(MEM16(eax + 0xC)) & 0xFFFFu; _fb = (uint32_t)(0) & 0xFFFFu;
+    _fas = (int32_t)(int16_t)(_fa); _fbs = (int32_t)(int16_t)(_fb); /* cmp MEM16(eax + 0xC), 0 (16-bit) */
+    if (CMP_NE(_fa, _fb)) goto loc_002FC2E9; /* jne: not equal / not zero */
+
+loc_002FC2D5: ;
+    PUSH32(esp, 0);
+    PUSH32(esp, ebx);
+    PUSH32(esp, esi);
+    PUSH32(esp, edx);
+    MEM16(0x4B75CA) = LO16(esi);
+    PUSH32(esp, 0x002FC2E6u); RECOMP_ABI_CALL(0x00308630u, sub_00308630); /* call 0x00308630 */
+
+loc_002FC2E6: ;
+    _fb = (uint32_t)(0x10) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
+    esp = esp + 0x10;
+    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
+
+loc_002FC2E9: ;
+    POP32(esp, edi);
+    POP32(esp, esi);
+    MEM8(0x7F1A9C) = LO8(ebx);
+    MEM8(0x7F1AA2) = LO8(ebx);
+    MEM8(0x7F1AA3) = LO8(ebx);
+    MEM8(0x7F1AA4) = LO8(ebx);
+    MEM8(0x7F1AA5) = LO8(ebx);
+    MEM8(0x7F1AA6) = LO8(ebx);
+    MEM8(0x7F1AA7) = LO8(ebx);
+    POP32(esp, ebx);
+
+loc_002FC316: ;
+    esp += 4; return; /* ret */
+
+}
+
