@@ -22,6 +22,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <SDL_thread.h>
+
 #include "xbox_memory_layout.h"   /* xbox_HeapAlloc */
 
 #define GAME_TABLE 0x3E9D0C       /* the game's five */
@@ -103,6 +105,7 @@ int ngb_game_file_path(const char *archive, char *out, size_t n);   /* src/quick
 void dsound_hle_play_pcm(const int16_t *pcm, uint32_t n, uint32_t rate, float gain);   /* src/audio/dsound_hle.cpp */
 
 static int s_curse_pending = -1;  /* the variant for the next area start; -1 none */
+static int s_curse_costume = -1;  /* ... chosen in Load Game's Costume: only for a save wearing it (0x589760); -1 any */
 
 static uint32_t le32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 
@@ -133,9 +136,9 @@ static void adpcm_decode(const uint8_t *b, uint32_t blocks, int16_t *out)
     }
 }
 
-/* A voice line (line, from 0) of a .wva in a game archive, from the player's copy (a mod's first): nothing if it
- * cannot be read */
-static void play_line(const char *archive, const char *want, uint32_t line)
+/* A voice line (line, from 0) of a .wva in a game archive, from the player's copy (a mod's first), at gain: nothing
+ * if it cannot be read */
+static void play_line_now(const char *archive, const char *want, uint32_t line, float gain)
 {
     char path[4200];
     FILE *f = ngb_game_file_path(archive, path, sizeof path) ? fopen(path, "rb") : NULL;
@@ -171,7 +174,7 @@ static void play_line(const char *archive, const char *want, uint32_t line)
     int16_t *pcm = malloc((size_t)blocks * 64 * sizeof *pcm);
     if (pcm) {
         adpcm_decode(w + at + 0x30, blocks, pcm);   /* (the data 0x30 on: the header, the size first) */
-        dsound_hle_play_pcm(pcm, blocks * 64, rate, 0.3f);
+        dsound_hle_play_pcm(pcm, blocks * 64, rate, gain);
         free(pcm);
     }
 done:
@@ -181,6 +184,32 @@ done:
     free(w);
     if (f)
         fclose(f);
+}
+
+/* ... read and decoded on a thread of its own, so the menu does not wait on the disc; at the game's Voice Volume
+ * (OPTIONS, Audio Settings: 0x44D460, 0-100; 0.3 at its default 60) */
+struct line_job { const char *archive, *want; uint32_t line; float gain; };
+static int line_thread(void *p)
+{
+    struct line_job *j = p;
+    play_line_now(j->archive, j->want, j->line, j->gain);
+    free(j);
+    return 0;
+}
+static void play_line(const char *archive, const char *want, uint32_t line)
+{
+    uint32_t v = MEM32(0x44D460);
+    struct line_job *j = malloc(sizeof *j);
+    if (!j || !v)
+        goto none;
+    *j = (struct line_job){ archive, want, line, 0.5f * (float)(v > 100 ? 100 : v) / 100.0f };
+    SDL_Thread *t = SDL_CreateThread(line_thread, "costume-voice", j);
+    if (t) {
+        SDL_DetachThread(t);
+        return;
+    }
+none:
+    free(j);
 }
 
 /* The main menu's choice, kept in its object (0xC075C0 +0x90, src/main_menu.c): 0 New Game, 1 Load Game, 2 Missions */
@@ -199,17 +228,20 @@ static int quiet(void)
 /* A costume chosen (the menu's A, its own checks passed) */
 static void costume_chosen(void)
 {
-    const int cursed = ngb_curse_modifier_held();   /* (costume 3 below is cursed with variant 0: Doku all the same) */
-    s_curse_pending = cursed ? 1 : 0;
-    fprintf(stderr, "[COSTUME] costume %u chosen%s\n", LO8(edx), s_curse_pending ? ", cursed" : "");
-    if (s_curse_pending && LO8(edx) == 0xFF) {
+    /* (both picks unlocked as the extra costumes are: the game's four all earned, or All Costumes) */
+    const int open = extras_unlocked();
+    const int cursed = open && ngb_curse_modifier_held();   /* (costume 3 below is cursed with variant 0: Doku all the same) */
+    s_curse_pending = !open ? -1 : cursed ? 1 : 0;   /* (locked: the curse left to the game) */
+    s_curse_costume = -1;
+    fprintf(stderr, "[COSTUME] costume %u chosen%s\n", LO8(edx), cursed ? ", cursed" : "");
+    if (cursed && LO8(edx) == 0xFF) {
         /* The game's choice (the Legendary Black Falcon's picture: the game picks the costume by the chapter, the
          * Shinobi Shozoku for a New Game's first) cursed: the game's own cursed Ryu, costume 3, its model cursed
          * already -- worn from the first chapter too. */
         MEM8(ebx + 0x3D) = 3;
         SET_LO8(edx, 3);
         s_curse_pending = 0;
-    } else if (LO8(edx) == 0xFF && ngb_falcon_modifier_held()) {
+    } else if (LO8(edx) == 0xFF && open && ngb_falcon_modifier_held()) {
         /* chosen with the left trigger or Ctrl: the Legendary Black Falcon itself, costume 0, from the first chapter
          * (the cursed one above wins when both are held) */
         MEM8(ebx + 0x3D) = 0;
@@ -217,16 +249,18 @@ static void costume_chosen(void)
         if (new_game() && !quiet())                     /* (New Game's, not a mission's: Ryu's line) */
             play_line("cmn.afs", japanese_voices() ? "ryu_j.wva" : "ryu.wva", japanese_voices() ? 76 : 71);
     }
+    if (LO8(edx) != 0xFF && MEM32(0xC075C0 + 0x90) == 1)
+        s_curse_costume = LO8(edx);                   /* (Load Game's Costume: for one save of the list) */
     if (cursed && !quiet())                           /* (Doku's line) */
         play_line("chr_doku.afs", japanese_voices() ? "doku_j.wva" : "doku.wva", japanese_voices() ? 46 : 32);
 }
 
-/* Chapter 15 (0xDB9AC6 counts them from 1; read from the save by the area start, 0 as the costume is
+/* Chapter 15 (0xDB9AC6 counts them from 0: 0 in chapter 1, 1 in chapter 2; read from the save by the area start, 0 as the costume is
  * chosen): the story curses Ryu there; a costume chosen without the modifier leaves it, rather than
  * lift it as elsewhere. */
 static int story_cursed_chapter(void)
 {
-    return MEM8(0xDB9AC6) == 15;
+    return MEM8(0xDB9AC6) == 14;
 }
 
 static void give_variant(uint32_t model, int v)
@@ -252,6 +286,11 @@ void sub_002FC190(void)
 {
     int want = s_curse_pending;
     s_curse_pending = -1;
+    if (want >= 0 && s_curse_costume >= 0 && MEM8(0x589760) != (uint8_t)s_curse_costume)
+        want = -1;                             /* (chosen for a save other than the one loaded) */
+    if (s_curse_costume >= 0)
+        fprintf(stderr, "[COSTUME] area start: worn %u, chosen %d, variant %d\n", MEM8(0x589760), s_curse_costume, want);
+    s_curse_costume = -1;
     if (want == 0 && story_cursed_chapter())
         want = -1;                             /* (the story's curse kept) */
     if (want >= 0 && MEM16(0x5896FC) != (uint16_t)want) {
