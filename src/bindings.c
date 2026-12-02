@@ -1056,6 +1056,23 @@ static void menu_held_drop(XBOX_INPUT_STATE *st, DWORD port)
     if (*h & 8) g->wButtons &= ~XBOX_GAMEPAD_BACK;
 }
 
+/* The right trigger held, by port (src/costume_menu.c: the cursed costume, chosen with it or Shift). */
+static uint8_t s_menu_rt;
+static void menu_rt_note(const XBOX_INPUT_STATE *st, DWORD port)
+{
+    const uint8_t bit = (uint8_t)(1u << (port < 5 ? port : 4));
+    if (st->Gamepad.bAnalogButtons[XBOX_BUTTON_RTRIGGER] > 40)
+        s_menu_rt |= bit;
+    else
+        s_menu_rt &= (uint8_t)~bit;
+}
+
+int ngb_curse_modifier_held(void)
+{
+    const Uint8 *k = SDL_GetKeyboardState(NULL);
+    return s_menu_rt || (k && (k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT]));
+}
+
 void xbox_pad_remap(XBOX_INPUT_STATE *st, DWORD port)
 {
     if (ngb_quick_frozen()) {
@@ -1064,6 +1081,7 @@ void xbox_pad_remap(XBOX_INPUT_STATE *st, DWORD port)
         return;
     }
     ensure();
+    menu_rt_note(st, port);   /* (the pad as it is, before any rebinding) */
     int menu = ngb_menu_up_controls();
     {   /* NGB_MENU_UP_LOG=1: when the pad changes between the menus (as it is) and play (as bound) */
         static int last = -1;
