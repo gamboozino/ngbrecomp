@@ -12,6 +12,7 @@
  * one is checked against it: a different release or a modified disc would
  * run this code against data it was not built for.
  */
+#include <ctype.h>
 #include <errno.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -1157,6 +1158,29 @@ static void location_file(const char *save_dir, char *p, size_t n)
     snprintf(p, n, "%s/game-location.txt", save_dir);
 }
 
+/* In portable mode a folder inside the program's own is kept relative to it ("game", "./disc"), so the whole
+ * folder can move to another drive or letter (#317). */
+static int portable_relative(const char *dir, char *out, size_t n)
+{
+    char base[4096];
+    size_t len;
+    if (!getenv("NGB_PORTABLE") || !ngb_portable_base(base, sizeof base) || !(len = strlen(base)))
+        return 0;
+    for (size_t i = 0; i < len; i++) {
+        char a = base[i] == '\\' ? '/' : base[i], b = dir[i] == '\\' ? '/' : dir[i];
+#if defined(_WIN32)
+        a = (char)tolower((unsigned char)a);
+        b = (char)tolower((unsigned char)b);
+#endif
+        if (!b || a != b)
+            return 0;
+    }
+    if (dir[len] != '/' && dir[len] != '\\')
+        return 0;
+    snprintf(out, n, "./%s", dir + len + 1);
+    return 1;
+}
+
 static int remembered_game(const char *save_dir, char *out, size_t n)
 {
     char p[4200], line[4096];
@@ -1169,9 +1193,22 @@ static int remembered_game(const char *save_dir, char *out, size_t n)
         line[0] = 0;
     fclose(f);
     line[strcspn(line, "\r\n")] = 0;
+    int relative = !strncmp(line, "./", 2);
+    if (relative) {   /* (portable_relative's) */
+        char base[4096], rel[4096];
+        if (!ngb_portable_base(base, sizeof base))
+            return 0;
+        snprintf(rel, sizeof rel, "%s", line + 2);
+        snprintf(line, sizeof line, "%s/%s", base, rel);
+    }
     if (!line[0] || !has_xbe(line))
         return 0;   /* moved or deleted: asked for again */
     snprintf(out, n, "%s", line);
+    char rel[4096];
+    if (!relative && portable_relative(line, rel, sizeof rel) && (f = fopen(p, "w"))) {
+        fprintf(f, "%s\n", rel);   /* (kept before portable_relative: from now on as it would be written) */
+        fclose(f);
+    }
     return 1;
 }
 
@@ -1183,6 +1220,9 @@ static void remember_game(const char *save_dir, const char *installed, const cha
     if (!strcmp(dir, installed))
         return;   /* installed: found there anyway */
     location_file(save_dir, p, sizeof p);
+    char rel[4096];
+    if (portable_relative(dir, rel, sizeof rel))
+        dir = rel;
     if ((f = fopen(p, "w"))) {
         fprintf(f, "%s\n", dir);
         fclose(f);
