@@ -510,9 +510,16 @@ static void vpad_attach(void)
  * and keyboard, #314) or a second pad picked up instead of the first would do nothing. Set by pad_event_watch,
  * done after the pump (see there). */
 static volatile int g_promote = -1;
+/* the times (SDL's, ms) of the last button down on port 1's device and on the one asking to take it */
+static volatile uint32_t g_pad0_down_ms, g_promote_ms;
 
 static void promote_pad(int id)
 {
+    /* One press seen from two devices (a pad both as itself and through a virtual one): port 1's device pressed at
+     * the same moment, so no swap -- they would trade the port on every press */
+    uint32_t a = __atomic_load_n(&g_pad0_down_ms, __ATOMIC_ACQUIRE), b = __atomic_load_n(&g_promote_ms, __ATOMIC_ACQUIRE);
+    if (a && (a > b ? a - b : b - a) < 50)
+        return;
     SDL_LockMutex(g_pad_lock);
     for (int s = 1; s < XBOX_MAX_CONTROLLERS; s++)
         if (g_pads[s] && g_pad_id[s] == id) {
@@ -530,7 +537,8 @@ static void promote_pad(int id)
             g_pad_id[0] = g_pad_id[s];            g_pad_id[s] = pid;
             g_controller_connected[0] = g_controller_connected[s];
             g_controller_connected[s] = conn;
-            fprintf(stderr, "[INPUT] pad %d -> 1: %s\n", s + 1, SDL_GameControllerName(g_pads[0]));
+            fprintf(stderr, "[INPUT] pad %d -> 1: %s (type %d; the one before: %s, type %d)\n", s + 1,
+                    SDL_GameControllerName(g_pads[0]), g_pad_type[0], c ? SDL_GameControllerName(c) : "none", type);
             break;
         }
     SDL_UnlockMutex(g_pad_lock);
@@ -597,8 +605,11 @@ static int SDLCALL pad_event_watch(void *unused, SDL_Event *ev)
     case SDL_CONTROLLERBUTTONDOWN:
         set_kbm(0);
         __atomic_store_n(&g_pad_last, (int)ev->cbutton.which, __ATOMIC_RELEASE);
-        if (g_pad_id[0] != (int)ev->cbutton.which)
+        if (g_pad_id[0] != (int)ev->cbutton.which) {
+            __atomic_store_n(&g_promote_ms, ev->cbutton.timestamp, __ATOMIC_RELEASE);
             __atomic_store_n(&g_promote, (int)ev->cbutton.which, __ATOMIC_RELEASE);
+        } else
+            __atomic_store_n(&g_pad0_down_ms, ev->cbutton.timestamp, __ATOMIC_RELEASE);
         break;
     case SDL_CONTROLLERAXISMOTION:
         if (abs(ev->caxis.value) > 12000) {
