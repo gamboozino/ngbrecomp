@@ -237,6 +237,42 @@ static void xbox_write_partition_table(const WCHAR *path)
     CloseHandle(h);
 }
 
+/* Partitions 1-5 sized to the geometry the table above describes, so a title that asks the device how big it is
+ * gets an answer consistent with the table it read; made when a title first opens the device, not at the start:
+ * Ninja Gaiden Black only ever opens 5 (Z:), and the five came to 5 GB, all of it used on a drive with no sparse
+ * files (exFAT, FAT32: a portable copy on a USB stick, #317). Marked sparse first where the drive has them. */
+static const ULONGLONG s_part_sectors[6] = {
+    0,             /* 0: whole disk (the table)       */
+    0x00465400ull, /* 1: E: game and saves            */
+    0x000FA000ull, /* 2: C: system                    */
+    0x00177000ull, /* 3: X: cache                     */
+    0x00177000ull, /* 4: Y: cache                     */
+    0x00177000ull, /* 5: Z: cache                     */
+};
+static volatile LONG s_part_made[6];
+
+static void xbox_partition_image(const WCHAR *path, int p)
+{
+    HANDLE h;
+    DWORD ret;
+    LARGE_INTEGER end, size;
+
+    if (p < 1 || p > 5 || s_part_made[p])
+        return;
+    h = CreateFileW(path, GENERIC_WRITE | GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                    OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return;
+    end.QuadPart = (LONGLONG)(s_part_sectors[p] * 512ull);
+    if (!GetFileSizeEx(h, &size) || size.QuadPart < end.QuadPart) {   /* (only grown: a formatted one stays) */
+        DeviceIoControl(h, FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &ret, NULL);
+        if (SetFilePointerEx(h, end, NULL, FILE_BEGIN))
+            SetEndOfFile(h);
+    }
+    CloseHandle(h);
+    InterlockedExchange(&s_part_made[p], 1);
+}
+
 /*
  * Map a partition device onto an image file.
  *
@@ -275,6 +311,7 @@ static BOOL xbox_partition_device_path(const char *xbox_path, WCHAR *out, DWORD 
         return FALSE;
 
     swprintf_s(out, n, L"%s\\Partition%c.img", s_save_dir, (WCHAR)digit);
+    xbox_partition_image(out, digit - '0');
     return TRUE;
 }
 
@@ -335,39 +372,6 @@ void xbox_path_init(const char* game_dir, const char* save_dir)
         }
         swprintf_s(image, MAX_PATH, L"%s\\%s", s_save_dir, XBOX_DISK_IMAGE_NAME);
         xbox_write_partition_table(image);
-        /* The other partition devices, sized to the same geometry the table
-         * above describes, so a title that asks the device how big it is gets
-         * an answer consistent with the table it just read. Marked sparse
-         * first: the cache partitions are 750 MB each and none of that is
-         * touched until something writes to it. */
-        {
-            static const ULONGLONG part_sectors[6] = {
-                0,             /* 0: whole disk, sized below      */
-                0x00465400ull, /* 1: E: game and saves            */
-                0x000FA000ull, /* 2: C: system                    */
-                0x00177000ull, /* 3: X: cache                     */
-                0x00177000ull, /* 4: Y: cache                     */
-                0x00177000ull, /* 5: Z: cache                     */
-            };
-            for (int p = 1; p <= 5; p++) {
-                HANDLE h;
-                DWORD ret;
-                LARGE_INTEGER end;
-
-                swprintf_s(image, MAX_PATH, L"%s\\Partition%d.img",
-                           s_save_dir, p);
-                h = CreateFileW(image, GENERIC_WRITE, FILE_SHARE_READ, NULL,
-                                OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-                if (h == INVALID_HANDLE_VALUE)
-                    continue;
-                DeviceIoControl(h, FSCTL_SET_SPARSE, NULL, 0, NULL, 0,
-                                &ret, NULL);
-                end.QuadPart = (LONGLONG)(part_sectors[p] * 512ull);
-                if (SetFilePointerEx(h, end, NULL, FILE_BEGIN))
-                    SetEndOfFile(h);
-                CloseHandle(h);
-            }
-        }
     }
 
     s_initialized = TRUE;
@@ -743,6 +747,32 @@ static void xbox_write_partition_table_posix(const char *path)
 
 /* "\\Device\\Harddisk0\\PartitionN" with nothing below it is the device
  * itself, served from PartitionN.img; anything under it is a file path. */
+/* Partitions 1-5 sized to the table's geometry when a title first opens one (see the Windows half, #317).
+ * ftruncate leaves them sparse where the file system can; only ever grown, so a formatted one survives. */
+static const unsigned long long s_part_sectors_posix[6] = {
+    0, 0x00465400ull, 0x000FA000ull, 0x00177000ull, 0x00177000ull, 0x00177000ull,
+};
+static int s_part_made_posix[6];
+
+static void xbox_partition_image_posix(const char *path, int p)
+{
+    struct stat st;
+    int fd;
+    off_t want;
+
+    if (p < 1 || p > 5 || __atomic_load_n(&s_part_made_posix[p], __ATOMIC_ACQUIRE))
+        return;
+    want = (off_t)(s_part_sectors_posix[p] * 512ull);
+    fd = open(path, O_RDWR | O_CREAT, 0644);
+    if (fd < 0)
+        return;
+    if (fstat(fd, &st) == 0 && st.st_size < want)
+        if (ftruncate(fd, want) != 0)
+            xbox_log(XBOX_LOG_WARN, XBOX_LOG_PATH, "size %s: %s", path, strerror(errno));
+    close(fd);
+    __atomic_store_n(&s_part_made_posix[p], 1, __ATOMIC_RELEASE);
+}
+
 static BOOL xbox_partition_device_path_posix(const char *xbox_path, char *out,
                                              DWORD n)
 {
@@ -763,6 +793,7 @@ static BOOL xbox_partition_device_path_posix(const char *xbox_path, char *out,
     if (*rest != '\0')
         return FALSE;
     snprintf(out, n, "%s/Partition%c.img", s_save_dir, digit);
+    xbox_partition_image_posix(out, digit - '0');
     return TRUE;
 }
 
@@ -848,10 +879,6 @@ void xbox_path_init(const char* game_dir, const char* save_dir)
     {
         static const char *subs[] = { "TitleData", "UserData", "Cache",
                                       "SystemData" };
-        static const unsigned long long part_sectors[6] = {
-            0, 0x00465400ull, 0x000FA000ull,
-            0x00177000ull, 0x00177000ull, 0x00177000ull,
-        };
         char path[MAX_PATH];
 
         mkdir_p(s_save_dir);
@@ -861,24 +888,6 @@ void xbox_path_init(const char* game_dir, const char* save_dir)
         }
         snprintf(path, sizeof(path), "%s/%s", s_save_dir, XBOX_DISK_IMAGE_NAME_A);
         xbox_write_partition_table_posix(path);
-        /* ftruncate leaves the images sparse: 750 MB cache partitions cost
-         * nothing until written. Only ever grows them, so a formatted
-         * partition from an earlier run survives. */
-        for (int p = 1; p <= 5; p++) {
-            struct stat st;
-            int fd;
-            off_t want = (off_t)(part_sectors[p] * 512ull);
-
-            snprintf(path, sizeof(path), "%s/Partition%d.img", s_save_dir, p);
-            fd = open(path, O_RDWR | O_CREAT, 0644);
-            if (fd < 0)
-                continue;
-            if (fstat(fd, &st) == 0 && st.st_size < want)
-                if (ftruncate(fd, want) != 0)
-                    xbox_log(XBOX_LOG_WARN, XBOX_LOG_PATH, "size %s: %s",
-                             path, strerror(errno));
-            close(fd);
-        }
     }
 
     s_initialized = TRUE;
