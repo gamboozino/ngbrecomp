@@ -15,8 +15,7 @@
  * OPTIONS does, but on pages of ours: page 0's categories become
  * Graphics, Display and Startup Settings, Gameplay, Cheats and Controls,
  * opening pages 10-15 (no Exit row: the column has six, and B leaves) --
- * the recomp's settings as rows with values, like Video Settings'; Cheats'
- * row Unlocks puts the unlocks' rows in its page's place (unl_show) -- and
+ * the recomp's settings as rows with values, like Video Settings' -- and
  * the header and category words are pictures of ours (src/pause_tab.c)
  * while it is open. The page and row tables and the text table are
  * extended in guest memory at first use, and the page table pointer is
@@ -57,17 +56,23 @@ void ngb_settings_size_at(int aspect, int i, int *w, int *h);
 #define PAGE_CHEAT 14
 #define PAGE_CTRL  15             /* Controls: the bindings' panel (src/pause_tab.c) over it */
 #define N_OURS     6
-#define UNL_ACTION 16             /* Cheats' row Unlocks: its rows in the page's place (unl_show), not a page */
+#define DEF_ACTION 17             /* our pages' Default Settings: the page's settings as at the first start */
+#define LOCK_ACTION 18            /* Cheats' Lock Cheats: every cheat off, the cheats hidden again; the page left */
 #define PC_CLOSER  8              /* a page of more than seven rows: closer, clear of the information line */
 
 enum { ROW_SCREEN, ROW_MOVIE, ROW_PC, ROW_DEFAULT, ROW_EXIT,
        ROW_RENDER, ROW_TEXTURE, ROW_SHADOW, ROW_DISPLAY, ROW_VSYNC, ROW_FPS, ROW_WINDOW, ROW_ASPECT, ROW_BACK,
        ROW_SKIP, ROW_LAUNCHER, ROW_MSAA, ROW_HEALTH, ROW_NINPO, ROW_ESSENCE, ROW_ALLDIFF, ROW_SCARABS, ROW_ALLCOST, ROW_EXTRACOST,
        ROW_GLOW, ROW_QUICKFREEZE, ROW_QUICKSCALE, ROW_INFITEMS, ROW_INFAMMO, ROW_POSAUDIO, ROW_HUD, ROW_AUDIOOUT,
-       ROW_MISSIONS, ROW_ARCADE, ROW_MOVIES, ROW_UNLOCKS, ROW_LOADDETAIL, ROW_RTHREAD, ROW_INTERCEPT,
+       ROW_MISSIONS, ROW_ARCADE, ROW_MOVIES, ROW_LOADDETAIL, ROW_RTHREAD, ROW_INTERCEPT,
        ROW_ALLWEAP, ROW_ESSCHARGE, ROW_CUTSKIP, ROW_RESPONSIVE, ROW_ALLARM, ROW_ALLSCROLL, ROW_ONEHIT,
        ROW_HUDSTYLE, ROW_HUDASPECT, ROW_TALISMAN, ROW_CROSSHAIR, ROW_INTERP, ROW_SHURIKEN,
+       ROW_MUSICVOL, ROW_SEVOL, ROW_VOICEVOL,   /* the game's own volumes (settings 60-62): bars, as OPTIONS' */
+       ROW_PCDEF, ROW_LOCK,                     /* our pages' Default Settings, Cheats' Lock Cheats: actions */
+       ROW_FOV, ROW_BOSSNAMES,                  /* Display's Field of View, Boss Names (settings 51, 52) */
+       ROW_MENUASPECT,                          /* Display's Menus and Screens (setting 53, #301) */
 };
+#define IS_VOL_ROW(k) ((k) >= ROW_MUSICVOL && (k) <= ROW_VOICEVOL)
 
 static int is_ours(int page) { return page >= PAGE_GFX && page < PAGE_GFX + N_OURS; }
 
@@ -78,17 +83,20 @@ static int is_ours(int page) { return page >= PAGE_GFX && page < PAGE_GFX + N_OU
 static const uint8_t s_rows_ws[] = { ROW_SCREEN, ROW_MOVIE, ROW_DEFAULT, ROW_EXIT };
 static const uint8_t s_rows_std[] = { ROW_SCREEN, ROW_EXIT };
 /* (no Exit rows on our pages: B leaves them, and the longer pages ran into the information line) */
+/* (each page ends in Default Settings and Exit, as the game's own: they scroll) */
 static const uint8_t s_rows_gfx[] = { ROW_RENDER, ROW_TEXTURE, ROW_MSAA, ROW_SHADOW, ROW_GLOW, ROW_LOADDETAIL,
-                                      ROW_RTHREAD, ROW_INTERP };
-static const uint8_t s_rows_disp[] = { ROW_ASPECT, ROW_WINDOW, ROW_DISPLAY, ROW_VSYNC, ROW_FPS, ROW_HUD, ROW_HUDSTYLE, ROW_HUDASPECT, ROW_SKIP };
-static const uint8_t s_rows_sound[] = { ROW_POSAUDIO, ROW_AUDIOOUT };
+                                      ROW_RTHREAD, ROW_PCDEF, ROW_EXIT };
+static const uint8_t s_rows_disp[] = { ROW_ASPECT, ROW_WINDOW, ROW_DISPLAY, ROW_VSYNC, ROW_INTERP, ROW_FOV, ROW_FPS, ROW_HUD, ROW_HUDSTYLE, ROW_HUDASPECT, ROW_MENUASPECT, ROW_SKIP,   /* (Boss Names: not yet) */
+                                       ROW_PCDEF, ROW_EXIT };
+static const uint8_t s_rows_sound[] = { ROW_MUSICVOL, ROW_SEVOL, ROW_VOICEVOL, ROW_POSAUDIO, ROW_AUDIOOUT, ROW_PCDEF,
+                                        ROW_EXIT };
 static const uint8_t s_rows_game[] = { ROW_QUICKSCALE, ROW_QUICKFREEZE, ROW_INTERCEPT, ROW_ESSCHARGE, ROW_CUTSKIP, ROW_RESPONSIVE, ROW_CROSSHAIR,
-                                      ROW_SHURIKEN };   /* (Talisman of Rebirth: equipped from the item page, src/talisman.c) */
+                                      ROW_SHURIKEN, ROW_PCDEF, ROW_EXIT };   /* (Talisman of Rebirth: equipped from the item page, src/talisman.c) */
+/* (the unlocks on Cheats' own page, which scrolls: no page of their own) */
 static const uint8_t s_rows_cheat[] = { ROW_HEALTH, ROW_NINPO, ROW_ESSENCE, ROW_SCARABS, ROW_INFITEMS, ROW_INFAMMO,
-                                        ROW_ONEHIT, ROW_UNLOCKS };
+                                        ROW_ONEHIT, ROW_ALLDIFF, ROW_ALLCOST, ROW_MISSIONS, ROW_ARCADE, ROW_MOVIES,
+                                        ROW_ALLWEAP, ROW_ALLARM, ROW_ALLSCROLL, ROW_LOCK, ROW_PCDEF, ROW_EXIT };
 static const uint8_t s_rows_ctrl[] = { ROW_BACK };   /* (under the Controls panel, src/pause_tab.c: a page has a row) */
-static const uint8_t s_rows_unl[] = { ROW_ALLDIFF, ROW_ALLCOST, ROW_MISSIONS, ROW_ARCADE, ROW_MOVIES, ROW_ALLWEAP,
-                                      ROW_ALLARM, ROW_ALLSCROLL };
 static const struct { const uint8_t *kinds; int n; } s_ours[N_OURS] = {
     { s_rows_gfx, (int)sizeof s_rows_gfx },
     { s_rows_disp, (int)sizeof s_rows_disp },
@@ -97,7 +105,8 @@ static const struct { const uint8_t *kinds; int n; } s_ours[N_OURS] = {
     { s_rows_cheat, (int)sizeof s_rows_cheat },
     { s_rows_ctrl, (int)sizeof s_rows_ctrl },
 };
-#define N_UNL (int)sizeof s_rows_unl
+static void pc_page_defaults(int page);
+void ngb_cheats_lock(void);   /* src/ingame_menu.c */
 #define N_WS  (int)sizeof s_rows_ws
 #define N_STD (int)sizeof s_rows_std
 
@@ -137,6 +146,19 @@ static const struct { const uint8_t *kinds; int n; } s_ours[N_OURS] = {
 #define T_ALLWEAP0 0x20212            /* + 0..2: All Weapons' Off, Level 1, Max Level (#268) */
 #define T_SHURIKEN 0x20215            /* Shuriken Icon (src/hud.c, #276) */
 #define D_SHURIKEN 0x20216
+#define T_MUSICVOL 0x20217            /* + 0..2: Music, Sound Effects, Voice Volume */
+#define T_LOCK     0x2021D            /* Lock Cheats */
+#define D_LOCK     0x2021E
+#define D_PCDEF    0x2021F            /* our pages' Default Settings */
+#define T_FOV      0x20220            /* Field of View, its description, its values: 50 (Original), 55 ... 100 */
+#define D_FOV      0x20221
+#define T_FOV0     0x20222            /* + 0..10 */
+#define T_BOSS     0x2022D            /* Boss Names, its description, its values: Off, Centered, Left */
+#define D_BOSS     0x2022E
+#define T_MENUASPECT 0x20232          /* Menus and Screens (#301), its description */
+#define D_MENUASPECT 0x20233
+#define T_BOSS0    0x2022F            /* + 0..2 */
+#define D_MUSICVOL 0x2021A            /* + 0..2 */
 #define T_AUDIOOUT 0x201CF            /* Audio Output: Auto, Stereo, 5.1 (src/audio) */
 #define D_AUDIOOUT 0x201D0
 #define T_AUTO     0x201D1
@@ -206,11 +228,9 @@ static const struct { const uint8_t *kinds; int n; } s_ours[N_OURS] = {
 #define T_MISSIONS 0x201D4            /* the unlocks (src/cheats.c): the main menu's extras */
 #define T_ARCADE   0x201D5
 #define T_MOVIES   0x201D6
-#define T_UNLOCKS  0x201D7            /* Cheats' row opening the Unlocks page */
 #define D_MISSIONS 0x201D8
 #define D_ARCADE   0x201D9
 #define D_MOVIES   0x201DA
-#define D_UNLOCKS  0x201DB
 #define T_LOADDETAIL 0x201DC          /* Lower Detail Under Load (src/d3d/d3d.c) */
 #define D_LOADDETAIL 0x201DD
 #define T_RTHREAD  0x201DE            /* Multithreaded Renderer (src/d3d/gpu/threaded.cpp) */
@@ -257,6 +277,24 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { D_CROSSHAIR, "On: a dot in the middle of the screen while aiming a bow in first person." },
     { T_SHURIKEN, "Shuriken Icon" },
     { D_SHURIKEN, "On: the HUD shows the Shuriken or Windmill Shuriken when one is equipped." },
+    { T_MUSICVOL, "Music Volume" },
+    { T_MUSICVOL + 1, "Sound Effects Volume" },
+    { T_MUSICVOL + 2, "Voice Volume" },
+    { D_MUSICVOL, "Sets the music volume." },
+    { D_MUSICVOL + 1, "Sets the sound effects volume." },
+    { D_MUSICVOL + 2, "Sets the voice volume." },
+    { T_LOCK, "Lock Cheats" },
+    { D_LOCK, "Every cheat and unlock off, and Cheats asks \"Do you want to use cheats?\" again." },
+    { D_PCDEF, "Every setting on this page as it was at the first start." },
+    { T_FOV, "Field of View" },
+    { D_FOV, "How much the camera shows in play, from top to bottom. 50 is the game's own; the cutscenes keep it." },
+    { T_FOV0, "50 (Original)" }, { T_FOV0 + 1, "55" }, { T_FOV0 + 2, "60" }, { T_FOV0 + 3, "65" }, { T_FOV0 + 4, "70" },
+    { T_FOV0 + 5, "75" }, { T_FOV0 + 6, "80" }, { T_FOV0 + 7, "85" }, { T_FOV0 + 8, "90" }, { T_FOV0 + 9, "95" }, { T_FOV0 + 10, "100" },
+    { T_BOSS, "Boss Names" },
+    { D_BOSS, "The boss's name by its health bar in a boss fight: over its middle or at its left." },
+    { T_MENUASPECT, "Menus and Screens" },
+    { D_MENUASPECT, "Corrected: the menus, chapter cards and other full screens at 4:3 on a wide screen, the sides filled." },
+    { T_BOSS0, "Off" }, { T_BOSS0 + 1, "Centered" }, { T_BOSS0 + 2, "Left" },
     { T_INTERP, "Frame Interpolation" },
     { D_INTERP, "Experimental. Pictures between the game's frames, on a 120 Hz or faster display." },
     { T_INTERP0 + 0, "Off" }, { T_INTERP0 + 1, "Full Rate" }, { T_INTERP0 + 2, "Half Rate" }, { T_INTERP0 + 3, "2x" },
@@ -275,11 +313,9 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { T_MISSIONS, "Missions" },
     { T_ARCADE,   "Arcade Ninja Gaiden" },
     { T_MOVIES,   "Movie Theater" },
-    { T_UNLOCKS,  "Unlocks" },
     { D_MISSIONS, "MISSIONS in the main menu without earning it." },
     { D_ARCADE,   "ARCADE NINJA GAIDEN in the main menu without earning it." },
     { D_MOVIES,   "MOVIE THEATER in the main menu without earning it." },
-    { D_UNLOCKS,  "Difficulties, costumes and the main menu's extras (saved); weapons, armlets and scrolls (this session)." },
     { T_INFITEMS, "Infinite Items" },
     { T_INFAMMO,  "Infinite Projectiles" },
     { D_INFITEMS, "Healing items, the Talisman of Rebirth and the Jewel of the Demon Seal are not used up.\nFor this session only." },
@@ -384,9 +420,6 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
 static int s_ready;
 static uint32_t s_labels_ws, s_labels_std;               /* guest: text ids */
 static uint32_t s_labels_ours[N_OURS];
-static uint32_t s_labels_unl, s_rowtab_unl, s_rowtab_cheat;   /* guest: Unlocks' rows and labels, Cheats' rows */
-static int s_unl;                                         /* Cheats' page shows Unlocks' rows */
-static void unl_show(int on, int row);
 static uint32_t s_highlight;                              /* guest: a byte per row */
 static uint32_t s_pages_recomp;                           /* guest: RECOMP SETTINGS' page table */
 
@@ -410,7 +443,8 @@ static uint32_t make_rows(const uint8_t *kinds, int n)
         switch (kinds[i]) {
         case ROW_SCREEN:  src = 0x429968; break;
         case ROW_PC:      src = 0x429968; break;
-        case ROW_UNLOCKS: src = 0x429968; break;          /* a row with an action, as Screen Adjustment's */
+        case ROW_PCDEF:
+        case ROW_LOCK:    src = 0x429968; break;          /* a row with an action, as Screen Adjustment's */
         case ROW_DEFAULT: src = 0x4299A0; break;
         case ROW_EXIT:
         case ROW_BACK:    src = 0x4299BC; break;
@@ -429,8 +463,10 @@ static uint32_t make_rows(const uint8_t *kinds, int n)
         MEM8(e) = (uint8_t)i;                              /* row */
         if (src == 0x429984)
             MEM32(e + 0xC) = (uint32_t)max;                /* value range */
-        if (kinds[i] == ROW_UNLOCKS)
-            MEM8(e + 1) = UNL_ACTION;                      /* (never a page: unl_show) */
+        if (kinds[i] == ROW_PCDEF)
+            MEM8(e + 1) = DEF_ACTION;
+        if (kinds[i] == ROW_LOCK)
+            MEM8(e + 1) = LOCK_ACTION;
     }
     memset((void *)XBOX_PTR(va + 0x1C * n), 0, 0x1C);
     MEM8(va + 0x1C * n) = 0xFF;
@@ -444,10 +480,11 @@ static uint32_t make_labels(const uint8_t *kinds, int n)
                                    T_FPS, T_WINDOWSZ, T_ASPECT, 0x20005, T_SKIP, T_LAUNCHER, T_MSAA,
                                    T_HEALTH, T_NINPO, T_ESSENCE, T_ALLDIFF, T_SCARABS, T_ALLCOST, T_EXTRACOST,
                                    T_GLOW, T_QUICKFREEZE, T_QUICKSCALE, T_INFITEMS, T_INFAMMO, T_POSAUDIO, T_HUD,
-                                   T_AUDIOOUT, T_MISSIONS, T_ARCADE, T_MOVIES, T_UNLOCKS, T_LOADDETAIL, T_RTHREAD,
+                                   T_AUDIOOUT, T_MISSIONS, T_ARCADE, T_MOVIES, T_LOADDETAIL, T_RTHREAD,
                                    T_INTERCEPT, T_ALLWEAP, T_ESSCHARGE, T_CUTSKIP, T_RESPONSIVE, T_ALLARM,
                                    T_ALLSCROLL, T_ONEHIT, T_HUDSTYLE, T_HUDASPECT, T_TALISMAN,
-                                   T_CROSSHAIR, T_INTERP, T_SHURIKEN };
+                                   T_CROSSHAIR, T_INTERP, T_SHURIKEN, T_MUSICVOL, T_MUSICVOL + 1, T_MUSICVOL + 2,
+                                   0x20004 /* (the game's Default Settings) */, T_LOCK, T_FOV, T_BOSS, T_MENUASPECT };
     uint32_t va = xbox_HeapAlloc(4 * n, 4);
     for (int i = 0; i < n; i++)
         MEM32(va + 4 * i) = id[kinds[i]];
@@ -533,13 +570,10 @@ static void pc_menu_init(void)
     memset((void *)XBOX_PTR(pages + 0x18 * (10 + N_OURS)), 0, 0x18);
     MEM8(pages + 0x18 * (10 + N_OURS)) = 0xFF;
     s_pages_recomp = pages;
-    s_rowtab_cheat = MEM32(pages + 0x18 * PAGE_CHEAT + 0xC);
-    s_rowtab_unl = make_rows(s_rows_unl, N_UNL);
-    s_labels_unl = make_labels(s_rows_unl, N_UNL);
 
     s_labels_ws = make_labels(s_rows_ws, N_WS);
     s_labels_std = make_labels(s_rows_std, N_STD);
-    s_highlight = xbox_HeapAlloc(16, 4);
+    s_highlight = xbox_HeapAlloc(64, 4);
 }
 
 /* At startup, before the game runs: the Options menu reads the page table
@@ -787,6 +821,48 @@ static int page_now(void)
     return MEM8(MENU_STATE);
 }
 
+/* RECOMP SETTINGS' pages show PC_SHOWN rows at the game's own spacing, as its Options pages do, and scroll
+ * through the rest: the engine moves the cursor over all of a page's rows as ever, and the page is drawn from
+ * the first row shown, which follows the cursor. The first of n rows to show, and how many. */
+#define PC_SHOWN 6
+static int s_scroll_page = -1, s_scroll_first, s_scroll_n;
+void ngb_scroll_marks(int above, int below, int x, int first_y, int last_y);   /* src/pause_tab.c */
+
+/* For the mouse (src/ingame_menu.c): a RECOMP SETTINGS page drawn scrolled, the first row shown and how many;
+ * 0 when it shows them all */
+int ngb_pc_menu_scrolled(int *first)
+{
+    if (!s_recomp || !is_ours(page_now()) || s_scroll_n <= PC_SHOWN ||
+        page_now() != s_scroll_page)
+        return 0;
+    *first = s_scroll_first;
+    return PC_SHOWN;
+}
+
+static int pc_scroll_window(int n, int *first)
+{
+    const int page = page_now(), row = MEM8(MENU_STATE + 1);
+    s_scroll_n = n;
+    if (page != s_scroll_page) {
+        s_scroll_page = page;
+        s_scroll_first = 0;
+    }
+    if (n <= PC_SHOWN) {
+        *first = 0;
+        return n;
+    }
+    if (row < s_scroll_first)
+        s_scroll_first = row;
+    else if (row >= s_scroll_first + PC_SHOWN)
+        s_scroll_first = row - PC_SHOWN + 1;
+    if (s_scroll_first > n - PC_SHOWN)
+        s_scroll_first = n - PC_SHOWN;
+    if (s_scroll_first < 0)
+        s_scroll_first = 0;
+    *first = s_scroll_first;
+    return PC_SHOWN;
+}
+
 /* ---------- RECOMP SETTINGS ---------- */
 
 /* From the main menu's choice until the main menu is back: our page table
@@ -817,8 +893,6 @@ void ngb_recomp_menu_tick(void)
     MEM32(0x42A28C) = s_saved_tables[0];
     MEM32(0x42A2AC) = s_saved_tables[1];
     s_recomp = s_recomp_seen = 0;
-    if (s_unl)
-        unl_show(0, -1);
     ngb_recomp_pictures_off();
 }
 
@@ -826,10 +900,6 @@ void ngb_recomp_menu_tick(void)
  * or ours. */
 static const uint8_t *page_rows(int *n)
 {
-    if (page_now() == PAGE_CHEAT && s_unl) {
-        *n = N_UNL;
-        return s_rows_unl;
-    }
     if (is_ours(page_now())) {
         *n = s_ours[page_now() - PAGE_GFX].n;
         return s_ours[page_now() - PAGE_GFX].kinds;
@@ -860,10 +930,13 @@ static uint32_t pc_value_id(int row, uint32_t movie_id)
     case ROW_HUD:     return ngb_pc_setting(24) ? T_ON : T_OFF;
     case ROW_HUDSTYLE: return ngb_pc_setting(41) ? T_COMPACT : T_ORIGINAL;
     case ROW_HUDASPECT: return ngb_pc_setting(42) ? T_CORRECTED : T_STRETCHED;
+    case ROW_MENUASPECT: return ngb_pc_setting(53) ? T_CORRECTED : T_STRETCHED;
     case ROW_TALISMAN: return ngb_pc_setting(43) ? T_ON : T_OFF;
     case ROW_CROSSHAIR: return ngb_pc_setting(44) ? T_ON : T_OFF;
     case ROW_SHURIKEN: return ngb_pc_setting(47) ? T_ON : T_OFF;
     case ROW_INTERP: return T_INTERP0 + (uint32_t)ngb_pc_setting(45);
+    case ROW_FOV: return T_FOV0 + (uint32_t)(ngb_pc_setting(51) ? (ngb_pc_setting(51) - 50) / 5 : 0);
+    case ROW_BOSSNAMES: return T_BOSS0 + (uint32_t)ngb_pc_setting(52);
     case ROW_AUDIOOUT: return ngb_pc_setting(25) == 2 ? T_SURROUND : ngb_pc_setting(25) ? T_STEREO : T_AUTO;
     case ROW_QUICKSCALE: {
         int v = ngb_pc_setting(20);
@@ -925,8 +998,8 @@ static int pc_value_change(int row, int delta)
 {
     int kind = row_kind(row);
     int step = delta > 0 ? 1 : -1;
-    if (kind < ROW_RENDER || kind == ROW_BACK || kind == ROW_UNLOCKS)
-        return 0;                                      /* (Unlocks opens its page: the engine's) */
+    if (kind < ROW_RENDER || kind == ROW_BACK || kind == ROW_PCDEF || kind == ROW_LOCK)
+        return 0;                                      /* (actions: the engine's) */
     if (!delta)
         return 1;
     switch (kind) {
@@ -935,9 +1008,24 @@ static int pc_value_change(int row, int delta)
     case ROW_HUD: ngb_pc_set_setting(24, !ngb_pc_setting(24)); break;
     case ROW_HUDSTYLE: ngb_pc_set_setting(41, !ngb_pc_setting(41)); break;
     case ROW_HUDASPECT: ngb_pc_set_setting(42, !ngb_pc_setting(42)); break;
+    case ROW_MENUASPECT: ngb_pc_set_setting(53, !ngb_pc_setting(53)); break;
     case ROW_TALISMAN: ngb_pc_set_setting(43, !ngb_pc_setting(43)); break;
     case ROW_CROSSHAIR: ngb_pc_set_setting(44, !ngb_pc_setting(44)); break;
     case ROW_SHURIKEN: ngb_pc_set_setting(47, !ngb_pc_setting(47)); break;
+    case ROW_FOV: {                                    /* 50 (the game's: 0), 55 ... 100 */
+        int d = (ngb_pc_setting(51) ? ngb_pc_setting(51) : 50) + 5 * step;
+        d = d < 50 ? 100 : d > 100 ? 50 : d;
+        ngb_pc_set_setting(51, d == 50 ? 0 : d);
+        break;
+    }
+    case ROW_BOSSNAMES: ngb_pc_set_setting(52, (ngb_pc_setting(52) + (step > 0 ? 1 : 2)) % 3); break;
+    case ROW_MUSICVOL:
+    case ROW_SEVOL:
+    case ROW_VOICEVOL: {                               /* (0 to 100 in fives, as the pause menu's) */
+        int w = 60 + kind - ROW_MUSICVOL;
+        ngb_pc_set_setting(w, ngb_pc_setting(w) + 5 * step);
+        break;
+    }
     case ROW_INTERP: ngb_pc_set_setting(45, (ngb_pc_setting(45) + (step > 0 ? 1 : 3)) % 4); break;
     case ROW_AUDIOOUT: ngb_pc_set_setting(25, (ngb_pc_setting(25) + (step > 0 ? 1 : 2)) % 3); break;
     case ROW_QUICKSCALE: ngb_pc_set_setting(20, ngb_quick_scale_step(ngb_pc_setting(20), step)); break;
@@ -1010,21 +1098,6 @@ static int pc_value_change(int row, int delta)
     }
     }
     return 1;
-}
-
-/* Cheats' page with Unlocks' rows (on) or its own, the cursor on row: the page's row table and last row
- * swapped in place. Not a page of its own: the engine slides the whole screen out and in between two
- * pages, and a page with fewer rows sat lower. */
-static void unl_show(int on, int row)
-{
-    uint32_t pg = s_pages_recomp + 0x18 * PAGE_CHEAT;
-    s_unl = on;
-    MEM32(pg + 0xC) = on ? s_rowtab_unl : s_rowtab_cheat;
-    MEM8(pg + 2) = (uint8_t)((on ? N_UNL : (int)sizeof s_rows_cheat) - 1);
-    if (row >= 0) {                                       /* (not as the menu closes) */
-        MEM8(MENU_STATE + 1) = MEM8(MENU_STATE + 2) = (uint8_t)row;
-        MEM16(0x8DE468) = (uint16_t)row;                  /* the drawer's copy: else a frame on the old row */
-    }
 }
 
 static void menu_sound(uint32_t which)
@@ -1143,11 +1216,6 @@ loc_0017F540: ;
     if (CMP_EQ(_fa, _fb)) goto loc_0017F567; /* je: equal / zero */
 
 loc_0017F545: ;
-    if (s_recomp && s_unl && MEM8(edi) == PAGE_CHEAT) {   /* PC: B on Unlocks' rows: Cheats' again, on Unlocks */
-        menu_sound(3);
-        unl_show(0, (int)sizeof s_rows_cheat - 1);   /* (on Unlocks, the last row) */
-        goto loc_0017F681;
-    }
     PUSH32(esp, 0x40);
     PUSH32(esp, 3);
     PUSH32(esp, 0x0017F54Eu); RECOMP_ABI_CALL(0x001E3400u, sub_001E3400); /* call 0x001E3400 */
@@ -1238,10 +1306,14 @@ loc_0017F5E4: ;
     goto loc_0017F681;
 
 loc_0017F5F9: ;
-    if (s_recomp && MEM8(edi) == PAGE_CHEAT && LO8(edx) == UNL_ACTION) {   /* PC: Unlocks' rows (B leaves them) */
+    if (s_recomp && is_ours(MEM8(edi)) && LO8(edx) == DEF_ACTION) {   /* PC: the page's Default Settings */
+        pc_page_defaults(MEM8(edi));
         menu_sound(5);
-        unl_show(1, 0);
         goto loc_0017F681;
+    }
+    if (s_recomp && MEM8(edi) == PAGE_CHEAT && LO8(edx) == LOCK_ACTION) {   /* PC: Lock Cheats, then out as Exit */
+        ngb_cheats_lock();
+        SET_LO8(edx, 0xFD);
     }
     eax = ZX8(LO8(edx));
     _fb = (uint32_t)(0xFC) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* sub source, before the write */
@@ -1412,11 +1484,11 @@ loc_00180140: ;
     ecx = 2;
     MEM32(esp + 0x3C) = eax;
     eax = ZX8(MEM8(esp + 0x44));
-    /* PC: a byte per row for up to 16 rows, not five on the stack. */
+    /* PC: a byte per row for up to 64 rows, not five on the stack. */
     pc_menu_init();
-    for (int _i = 0; _i < 16; _i++)
+    for (int _i = 0; _i < 64; _i++)
         MEM8(s_highlight + _i) = LO8(ecx);
-    MEM8(s_highlight + (eax & 15)) = 3;
+    MEM8(s_highlight + (eax & 63)) = 3;
     MEM32(esp + 0x10) = eax;
     SET_LO8(eax, MEM8(esp + 0x48));
     _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(0) & 0xFFu;
@@ -1544,6 +1616,73 @@ loc_00180241: ;
  * CC: cdecl, 0 params, returns int_or_void
  * Frame: standard_frame
  */
+/* Our rows' settings (the numbers ngb_pc_setting has), + 1: 0 none */
+static const uint8_t s_kind_setting[] = {
+    [ROW_RENDER] = 1, [ROW_TEXTURE] = 2, [ROW_SHADOW] = 3, [ROW_DISPLAY] = 4, [ROW_VSYNC] = 5, [ROW_FPS] = 6,
+    [ROW_WINDOW] = 7, [ROW_ASPECT] = 8, [ROW_SKIP] = 9, [ROW_LAUNCHER] = 10, [ROW_MSAA] = 11, [ROW_HEALTH] = 12,
+    [ROW_NINPO] = 13, [ROW_ESSENCE] = 14, [ROW_ALLDIFF] = 15, [ROW_SCARABS] = 16, [ROW_ALLCOST] = 17,
+    [ROW_EXTRACOST] = 18, [ROW_GLOW] = 19, [ROW_QUICKFREEZE] = 20, [ROW_QUICKSCALE] = 21, [ROW_INFITEMS] = 22,
+    [ROW_INFAMMO] = 23, [ROW_POSAUDIO] = 24, [ROW_HUD] = 25, [ROW_AUDIOOUT] = 26, [ROW_MISSIONS] = 27,
+    [ROW_ARCADE] = 28, [ROW_MOVIES] = 29, [ROW_LOADDETAIL] = 30, [ROW_RTHREAD] = 31, [ROW_INTERCEPT] = 32,
+    [ROW_ALLWEAP] = 33, [ROW_ESSCHARGE] = 34, [ROW_CUTSKIP] = 35, [ROW_RESPONSIVE] = 37, [ROW_ALLARM] = 38,
+    [ROW_ALLSCROLL] = 39, [ROW_ONEHIT] = 40, [ROW_HUDSTYLE] = 42, [ROW_HUDASPECT] = 43, [ROW_TALISMAN] = 44,
+    [ROW_CROSSHAIR] = 45, [ROW_INTERP] = 46, [ROW_SHURIKEN] = 48, [ROW_MUSICVOL] = 61, [ROW_SEVOL] = 62,
+    [ROW_VOICEVOL] = 63, [ROW_FOV] = 52, [ROW_BOSSNAMES] = 53, [ROW_MENUASPECT] = 54,
+};
+int ngb_pc_setting_default(int which);   /* src/ingame_menu.c */
+void ngb_cheats_lock(void);
+
+/* Default Settings on one of our pages: its settings as at the first start */
+static void pc_page_defaults(int page)
+{
+    if (!is_ours(page))
+        return;
+    for (int i = 0; i < s_ours[page - PAGE_GFX].n; i++) {
+        int k = s_ours[page - PAGE_GFX].kinds[i];
+        if (k < (int)sizeof s_kind_setting && s_kind_setting[k])
+            ngb_pc_set_setting(s_kind_setting[k] - 1, ngb_pc_setting_default(s_kind_setting[k] - 1));
+    }
+}
+
+/* OPTIONS' volume bar (its Audio Settings' sub_0021CDA0): the game's own sprite 0x25D at (x, y), drawn by
+ * sub_00220C70 from lo to hi (the ends' numbers beside it) at v with its number, alpha the page's fade */
+static uint32_t s_bar_spr;
+static int s_row_slide;
+static void pc_volume_bar(int x, int y, int v, float alpha, int lo, int hi)
+{
+    if (!s_bar_spr && !(s_bar_spr = xbox_HeapAlloc(0x40, 16)))
+        return;
+    const uint32_t p = s_bar_spr;
+    memset((void *)XBOX_PTR(p), 0, 0x40);
+    MEM32(p) = 0x25D;
+    MEM16(p + 4) = (uint16_t)x;
+    MEM16(p + 6) = (uint16_t)y;
+    MEM16(p + 8) = 0x1C3;
+    MEMF(p + 0x14) = 1.0f;
+    MEMF(p + 0x18) = 1.0f;
+    MEMF(p + 0x1C) = 1.0f;
+    MEMF(p + 0x20) = alpha;
+    MEM32(p + 0x28) = 0xFFFFFFFFu;
+    const uint32_t s_eax = eax, s_ebx = ebx, s_ecx = ecx, s_edx = edx, s_esi = esi, s_edi = edi;
+    const uint32_t s_ebp = g_ebp, s_esp = esp, s_seh = g_seh_ebp;
+    esp = (esp - 0x80) & ~0xFu;
+    float fv = (float)v, flo = (float)lo, fhi = (float)hi;
+    uint32_t bits, blo, bhi;
+    memcpy(&bits, &fv, 4);
+    memcpy(&blo, &flo, 4);
+    memcpy(&bhi, &fhi, 4);
+    PUSH32(esp, 0x3F4CCCCD);                           /* (its number's size, 0.8) */
+    PUSH32(esp, 0x40FC1C);                             /* (its number's format) */
+    PUSH32(esp, bits);
+    PUSH32(esp, bhi);                                  /* (the top) */
+    PUSH32(esp, blo);                                  /* (the bottom) */
+    PUSH32(esp, p);
+    PUSH32(esp, 0);                                    /* (the return address its ret takes) */
+    sub_00220C70();
+    eax = s_eax; ebx = s_ebx; ecx = s_ecx; edx = s_edx; esi = s_esi; edi = s_edi;
+    g_ebp = s_ebp; esp = s_esp; g_seh_ebp = s_seh;
+}
+
 void sub_0021F080(void)
 {
     RECOMP_ENTRY(0x0021F080u);
@@ -1621,10 +1760,6 @@ loc_0021F11C: ;
         MEM32(esp + 0x1C) = (uint32_t)s_ours[page_now() - PAGE_GFX].n;
         MEM32(esp + 0x4C) = s_labels_ours[page_now() - PAGE_GFX];
     }
-    if (page_now() == PAGE_CHEAT && s_unl) {
-        MEM32(esp + 0x1C) = (uint32_t)N_UNL;
-        MEM32(esp + 0x4C) = s_labels_unl;
-    }
 
 loc_0021F11D: ;
     ecx = ZX8(MEM8(0xDB9ADA));
@@ -1681,6 +1816,11 @@ loc_0021F14F: ;
     MEM32(0x43B480) = eax;
     ebx = 0x70;                                  /* PC: every page level with the categories' top */
     MEM32(esp + 0x10) = 0;
+    if (s_recomp && is_ours(page_now())) {      /* PC: the rows shown, from the first (pc_scroll_window) */
+        int first, shown = pc_scroll_window((int)MEM32(esp + 0x1C), &first);
+        MEM32(esp + 0x10) = (uint32_t)first;
+        MEM32(esp + 0x1C) = (uint32_t)(first + shown);
+    }
     if (CMP_LE(_fas, _fbs)) goto loc_0021F5E7; /* jle: less or equal (signed <=) */
 
 loc_0021F1D4: ;
@@ -1717,6 +1857,8 @@ loc_0021F21E: ;
 
 loc_0021F223: ;
     edx = MEM32(esp + 0x10);
+    if (s_recomp && is_ours(page_now()))
+        edx -= (uint32_t)s_scroll_first;             /* PC: the rows slide in from the first shown, as a page's */
     edi = esp + 0x14;
     esi = esp + 0x18;
     eax = 0x8DE4FC;
@@ -1727,6 +1869,7 @@ loc_0021F223: ;
 loc_0021F239: ;
     xmm0 = XMM_SCALAR(MEMF(0x4148C8)); /* movss */
     edi = MEM32(esp + 0x18);
+    s_row_slide = (int)edi;                     /* PC: the row's x as it slides in (the volume bars') */
     eax = MEM32(0x43B490);
     MEMF(esp + 0x38) = xmm0.f[0]; /* movss */
     xmm0 = XMM_SCALAR(MEMF(0x415424)); /* movss */
@@ -2022,6 +2165,16 @@ loc_0021F54B: ;
     eax = MEM32(0x43B474);
     ecx = MEM32(esp + 0x18);
     edi = eax + ecx;
+    if (s_recomp && IS_VOL_ROW(row_kind((int)MEM32(esp + 0x10)))) {   /* PC: a volume: OPTIONS' own bar */
+        int k = row_kind((int)MEM32(esp + 0x10)) - ROW_MUSICVOL;
+        pc_volume_bar((int)MEM32(0x43B474) + s_row_slide + 5, (int)ebx + 6, ngb_pc_setting(60 + k), 1.0f, 0, 100);
+        goto loc_0021F5BF;
+    }
+    if (s_recomp && row_kind((int)MEM32(esp + 0x10)) == ROW_FOV) {   /* PC: Field of View: the same bar, 50 to 100 */
+        int f = ngb_pc_setting(51);
+        pc_volume_bar((int)MEM32(0x43B474) + s_row_slide + 5, (int)ebx + 6, f ? f : 50, 1.0f, 50, 100);
+        goto loc_0021F5BF;
+    }
     eax = pc_value_id((int)MEM32(esp + 0x10),
                       MEM32(esp + ZX8(MEM8(0xDA42EF)) * 4 + 0x78));
     if (eax == 0) goto loc_0021F5BF;
@@ -2072,8 +2225,8 @@ loc_0021F5BC: ;
 
 loc_0021F5BF: ;
     esi = MEM32(0x43B478);
-    if ((int)MEM32(esp + 0x1C) > 7 || (s_recomp && page_now() == PAGE_CHEAT))
-        esi -= PC_CLOSER;                        /* PC: more than seven rows closer (Cheats' always: its Unlocks rows as its own) */
+    if (!s_recomp && (int)MEM32(esp + 0x1C) > 7)
+        esi -= PC_CLOSER;                        /* PC: more than seven rows closer (RECOMP SETTINGS' scroll instead) */
     eax = MEM32(esp + 0x10);
     ecx = MEM32(esp + 0x1C);
     _fb = (uint32_t)(esi) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
@@ -2088,6 +2241,9 @@ loc_0021F5BF: ;
     if (CMP_L(_fas, _fbs)) goto loc_0021F1F5; /* jl: less (signed <) */
 
 loc_0021F5DC: ;
+    if (s_recomp && is_ours(page_now()) && s_scroll_n > PC_SHOWN)   /* PC: rows above or below those shown */
+        ngb_scroll_marks(s_scroll_first > 0, s_scroll_first + PC_SHOWN < s_scroll_n,
+                         (int)MEM32(esp + 0x18) + 0x116, 0x70, (int)ebx - (int)MEM32(0x43B478));
     eax = MEM32(esp + 0x68);
     POP32(esp, edi);
     POP32(esp, esi);
@@ -2141,13 +2297,15 @@ void sub_00220870(void)
                                            D_QUICKFREEZE & 0xFFFF, D_QUICKSCALE & 0xFFFF,
                                            D_INFITEMS & 0xFFFF, D_INFAMMO & 0xFFFF, D_POSAUDIO & 0xFFFF,
                                            D_HUD & 0xFFFF, D_AUDIOOUT & 0xFFFF, D_MISSIONS & 0xFFFF,
-                                           D_ARCADE & 0xFFFF, D_MOVIES & 0xFFFF, D_UNLOCKS & 0xFFFF,
+                                           D_ARCADE & 0xFFFF, D_MOVIES & 0xFFFF,
                                            D_LOADDETAIL & 0xFFFF, D_RTHREAD & 0xFFFF, D_INTERCEPT & 0xFFFF,
                                            D_ALLWEAP & 0xFFFF, D_ESSCHARGE & 0xFFFF, D_CUTSKIP & 0xFFFF,
                                            D_RESPONSIVE & 0xFFFF, D_ALLARM & 0xFFFF, D_ALLSCROLL & 0xFFFF,
                                            D_ONEHIT & 0xFFFF, D_HUDSTYLE & 0xFFFF,
                                            D_HUDASPECT & 0xFFFF, D_TALISMAN & 0xFFFF, D_CROSSHAIR & 0xFFFF,
-                                           D_INTERP & 0xFFFF, D_SHURIKEN & 0xFFFF };
+                                           D_INTERP & 0xFFFF, D_SHURIKEN & 0xFFFF, D_MUSICVOL & 0xFFFF,
+                                           (D_MUSICVOL + 1) & 0xFFFF, (D_MUSICVOL + 2) & 0xFFFF, D_PCDEF & 0xFFFF,
+                                           D_LOCK & 0xFFFF, D_FOV & 0xFFFF, D_BOSS & 0xFFFF, D_MENUASPECT & 0xFFFF };
     RECOMP_ENTRY(0x00220870u);
     uint32_t out = ecx;
     uint32_t level = MEM16(0x8DE430), tab = MEM16(0x8DE4CC), row = MEM16(0x8DE468);
@@ -2222,6 +2380,28 @@ float ngb_hud_shape(void)
     if (a == 3)   /* "21:9": the screen's own, 2:1 (a phone) to 12:5 */
         return (float)(4.0 / 3 / ngb_aspect_21_9());
     return a == 1 ? 0.75f : a == 2 ? 0.8333333f : a == 4 ? 0.375f : 1.0f;
+}
+
+/* The full 2D screens' box on a wide screen (the menus, chapter cards: the renderer's ScreenFrame), as shares of the
+ * screen's width and height: the game draws them for a 16:9 TV, kept 16:9 (narrowed on a wider screen, shortened on
+ * 16:10) -- or with Menus and Screens Corrected (setting 53, #301) 4:3, their shape in the game's 4:3 mode. The
+ * renderer fills the rest with the screen's edges (EdgeSample), and the mouse maps through the same box. */
+void ngb_menu_box(float *kx, float *ky)
+{
+    const float k = ngb_hud_shape(), screen = (16.0f / 9) / (k * 4.0f / 3);   /* (the screen's shape) */
+    /* (not the title's PRESS START BUTTON screen: its picture is the game's 16:9 art, squeezed at 4:3. 0x45A7F8 is 1
+     * while the first one is up (src/responsive.c), 0 on one gone back to from the main menu: its prompt drawn) */
+    extern int ngb_title_recent(void);
+    /* (nor a movie: it has its own Movie Display Ratio, 4:3 with bars or across, and was narrowed twice) */
+    const int movie = s_movie_ms && now_ms() - s_movie_ms < 200;
+    const float want = ngb_pc_setting(53) && g_xbox_mem_offset && MEM32(0x45A7F8) != 1 && !ngb_title_recent() && !movie ? 4.0f / 3 : 16.0f / 9;
+    if (screen >= want) {
+        *kx = want / screen;
+        *ky = 1.0f;
+    } else {
+        *kx = 1.0f;
+        *ky = screen / want;
+    }
 }
 
 /* The camera in use copied into the view the frame is drawn with (0x977E00..), its vertical field
@@ -2312,9 +2492,27 @@ loc_0003FA72: ;
 
 }
 
+/* Field of View's: how far from the middle an angle shows, as a share of where the game's 50 degrees put it --
+ * tan(25) / tan(chosen / 2), as sub_0003FA50 widens every camera by (Bow Crosshair's offset, src/d3d/vk/quick_menu.inc).
+ * 1 when it is the game's: a cutscene, or 50. */
+float ngb_fov_screen_scale(void)
+{
+    int fov = ngb_pc_setting(51);
+    if (fov < 55 || fov > 100 || MEM16(0xDB9C6E) != 0xFFFF)
+        return 1.0f;
+    return (float)(tan(25 * 3.14159265358979 / 180) / tan(fov * 3.14159265358979 / 360));
+}
+
 void sub_0003FA50(void)
 {
     camera_to_view();
+    /* PC: Field of View (Display): in play (no event running: the cutscenes keep the game's framing) the game's
+     * vertical one, 50 degrees, as chosen; a camera's own narrower or wider one (first person, a zoom) by as much */
+    if (eax == 1 && MEM16(0xDB9C6E) == 0xFFFF) {
+        int fov = ngb_pc_setting(51);
+        if (fov >= 55 && fov <= 100)
+            MEMF(0x977E30) = (float)(2 * atan(tan(MEMF(0x977E30) * 0.5) * tan(fov * 3.14159265358979 / 360) / tan(25 * 3.14159265358979 / 180)));
+    }
     if (eax == 1 && s_screen_wide && s_view_a > 1.34 && s_view_a < 16.0 / 9 - 0.01)
         MEMF(0x977E30) = (float)(2 * atan(tan(MEMF(0x977E30) * 0.5) * (16.0 / 9) / s_view_a));
 }

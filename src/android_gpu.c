@@ -9,6 +9,12 @@
  * instance made and let go (NGB_GPU_DRIVER=system|turnip forces one, for testing). There is no setting: a choice of
  * the system's driver on such a phone kept the game from starting, the menu to change it back with included (#151). Turnip finding no GPU it knows (an Adreno too new or too old for it) falls back to the
  * system's. The GPU emulation asks here before it starts Vulkan (xboxrecomp's instance.c, nv2a_vk_custom_loader).
+ *
+ * A driver of the player's own (#324, #326: a newer Turnip, PanVK on a Mali): NGB_GPU_DRIVER_FILE in env.txt names a
+ * .so in the drivers folder beside the saves (or gives a full path). Android loads no code from shared storage, so it
+ * is copied into the app's own storage first, then loaded as Turnip is, on any GPU. One that does not load or lacks
+ * what the renderer needs leaves the choice to the rest (the log says why): a wrong file cannot keep the game from
+ * starting, and taking the line out goes back.
  */
 #include <dlfcn.h>
 #include <stdio.h>
@@ -20,6 +26,9 @@
 #include <vulkan/vulkan.h>
 
 #include <adrenotools/driver.h>
+#include <SDL.h>
+#include <errno.h>
+#include <sys/stat.h>
 
 
 #define TURNIP_LIB "libvulkan_freedreno.so"
@@ -106,8 +115,118 @@ static int usable_device(PFN_vkGetInstanceProcAddr gipa, int *qualcomm, int *mad
     return ok;
 }
 
+/* The player's driver (NGB_GPU_DRIVER_FILE) copied to dir/name in the app's own storage: 1 when done */
+static int own_driver_copy(const char *file, char *dir, size_t dn, char *name, size_t nn)
+{
+    char from[1024];
+    const char *base = getenv("NGB_SAVE_DIR"), *internal = SDL_AndroidGetInternalStoragePath();
+    if (file[0] == '/')
+        snprintf(from, sizeof from, "%s", file);
+    else
+        snprintf(from, sizeof from, "%s/drivers/%s", base ? base : ".", file);
+    const char *slash = strrchr(from, '/');
+    snprintf(name, nn, "%s", slash ? slash + 1 : from);
+    if (!*name) {
+        fprintf(stderr, "[GPU] own driver: \"%s\" names no file\n", file);
+        return 0;
+    }
+    if (!internal) {
+        fprintf(stderr, "[GPU] own driver: no app storage to copy it to\n");
+        return 0;
+    }
+    snprintf(dir, dn, "%s/gpu_driver/", internal);
+    if (mkdir(dir, 0700) != 0 && errno != EEXIST) {
+        fprintf(stderr, "[GPU] own driver: %s not made (%s)\n", dir, strerror(errno));
+        return 0;
+    }
+    char to[1200];
+    snprintf(to, sizeof to, "%s%s", dir, name);
+    FILE *in = fopen(from, "rb");
+    if (!in) {
+        fprintf(stderr, "[GPU] own driver: %s not opened (%s)\n", from, strerror(errno));
+        return 0;
+    }
+    FILE *out = fopen(to, "wb");
+    int ok = out != NULL;
+    if (!out)
+        fprintf(stderr, "[GPU] own driver: %s not made (%s)\n", to, strerror(errno));
+    char buf[1 << 16];
+    size_t n;
+    while (ok && (n = fread(buf, 1, sizeof buf, in)) > 0)
+        ok = fwrite(buf, 1, n, out) == n;
+    ok = ok && !ferror(in);
+    fclose(in);
+    if (out && fclose(out) != 0)
+        ok = 0;
+    if (!ok)
+        fprintf(stderr, "[GPU] own driver: copying %s to %s failed\n", from, to);
+    return ok;
+}
+
+/* Whether dir+name is loaded in this process (/proc/self/maps) */
+static int mapped(const char *dir, const char *name)
+{
+    char want[1200], line[1600];
+    (void)dir;   /* (the end of the path only: the maps give the real one, /data/data for /data/user/0) */
+    snprintf(want, sizeof want, "/gpu_driver/%s", name);
+    FILE *f = fopen("/proc/self/maps", "r");
+    int found = 0;
+    while (f && !found && fgets(line, sizeof line, f))
+        found = strstr(line, want) != NULL;
+    if (f)
+        fclose(f);
+    return found;
+}
+
+/* An Adreno without multiview in hardware (605, 610: #192) has Turnip say Vulkan 1.0 unless told not to keep to the
+ * conformance rules, and its only rule kept back is multiview, which neither renderer uses (a Turnip of the player's
+ * too; other drivers do not read it). Set once at the start: a setenv while other threads run one too freed the
+ * environment twice. */
+void ngb_gpu_env_early(void)   /* src/android_main.c, before any thread: setenv is not thread-safe (the audio's) */
+{
+    const char *tu = getenv("TU_DEBUG");
+    char tu_debug[256];
+    snprintf(tu_debug, sizeof tu_debug, "%s%snoconform", tu && *tu ? tu : "", tu && *tu ? "," : "");
+    setenv("TU_DEBUG", tu_debug, 1);
+}
+
+/* The player's driver loaded, or NULL (the log says why) */
+static PFN_vkGetInstanceProcAddr own_driver(const char *file)
+{
+    char hooks[1024], dir[1024], name[256];
+    if (!native_dir(hooks, sizeof hooks) || !own_driver_copy(file, dir, sizeof dir, name, sizeof name))
+        return NULL;
+    void *vk = adrenotools_open_libvulkan(RTLD_NOW, ADRENOTOOLS_DRIVER_CUSTOM, NULL, hooks, dir, name, NULL, NULL);
+    PFN_vkGetInstanceProcAddr gipa = vk ? (PFN_vkGetInstanceProcAddr)dlsym(vk, "vkGetInstanceProcAddr") : NULL;
+    if (!gipa) {
+        const char *e = dlerror();
+        fprintf(stderr, "[GPU] own driver %s: %s%s%s\n", name, vk ? "no entry point" : "libadrenotools could not load it",
+                e ? ": " : "", e ? e : "");
+        return NULL;
+    }
+    if (!usable_device(gipa, NULL, NULL)) {
+        fprintf(stderr, "[GPU] own driver %s: no device the renderer can use\n", name);
+        return NULL;
+    }
+    /* (libadrenotools falls back to the phone's driver when the file does not load: the device found may be the
+     * phone's -- ours only when the copy is in the process) */
+    if (!mapped(dir, name)) {
+        fprintf(stderr, "[GPU] own driver %s: did not load (the phone's driver answered instead)\n", name);
+        return NULL;
+    }
+    fprintf(stderr, "[GPU] own driver %s\n", name);
+    return gipa;
+}
+
 PFN_vkGetInstanceProcAddr nv2a_vk_custom_loader(void)
 {
+    const char *own = getenv("NGB_GPU_DRIVER_FILE");
+    if (own && *own) {
+        PFN_vkGetInstanceProcAddr gipa = own_driver(own);
+        if (gipa)
+            return gipa;
+        fprintf(stderr, "[GPU] own driver not used: the usual choice\n");
+    }
     int mode = 0;   /* 0 Auto, 1 System, 2 Turnip */
     const char *env = getenv("NGB_GPU_DRIVER");
     if (env && !strcmp(env, "system"))
@@ -132,12 +251,6 @@ PFN_vkGetInstanceProcAddr nv2a_vk_custom_loader(void)
     char dir[1024];
     if (!native_dir(dir, sizeof dir))
         return NULL;
-    /* An Adreno without multiview in hardware (605, 610: #192) has Turnip say Vulkan 1.0 unless told not to keep to
-     * the conformance rules, and its only rule kept back is multiview, which neither renderer uses */
-    const char *tu = getenv("TU_DEBUG");
-    char tu_debug[256];
-    snprintf(tu_debug, sizeof tu_debug, "%s%snoconform", tu && *tu ? tu : "", tu && *tu ? "," : "");
-    setenv("TU_DEBUG", tu_debug, 1);
     void *vk = adrenotools_open_libvulkan(RTLD_NOW, ADRENOTOOLS_DRIVER_CUSTOM, NULL, dir, dir, TURNIP_LIB, NULL, NULL);
     PFN_vkGetInstanceProcAddr gipa = vk ? (PFN_vkGetInstanceProcAddr)dlsym(vk, "vkGetInstanceProcAddr") : NULL;
     if (!gipa || !usable_device(gipa, NULL, NULL)) {

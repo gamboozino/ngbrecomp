@@ -134,7 +134,11 @@ the game tells the system how long its frames take, which keeps the CPU clocks u
 (on Adreno, Turnip has them).
 
 On Adreno GPUs (Snapdragon phones) whose own driver lacks what the game needs, it uses Turnip, Mesa's
-open driver for Adreno, built into the app; otherwise the phone's own.
+open driver for Adreno, built into the app; otherwise the phone's own. To use a driver of your own (a newer
+Turnip, or PanVK on a Mali), put its `.so` file in a folder named `drivers` beside `log.txt` and add a line
+`NGB_GPU_DRIVER_FILE=<file name>` to `env.txt` there (see "Options" below). `NGB_GPU_DRIVER=turnip`
+uses the built-in Turnip on any Adreno; a driver of your own comes before both. The log says which driver is in use, and why when yours is not:
+then the usual choice is made, and removing the line goes back to it.
 
 Not there yet on Android: "Return to Main Menu" from the pause menu (it closes the game instead).
 

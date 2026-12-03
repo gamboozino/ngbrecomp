@@ -81,10 +81,15 @@ enum { S_RENDER, S_TEXTURE, S_SHADOW, S_DISPLAY, S_VSYNC, S_FPS, S_WINDOW, S_ASP
        S_GLOW, S_QUICKFREEZE, S_QUICKSCALE, S_INFITEMS, S_INFAMMO, S_POSAUDIO, S_HUD, S_AUDIOOUT,
        S_MISSIONS, S_ARCADE, S_MOVIES, S_LOADDETAIL, S_RTHREAD, S_INTERCEPT, S_ALLWEAP,
        S_ESSCHARGE, S_CUTSKIP, S_UNUSED35 /* (the GPU driver was) */, S_RESPONSIVE, S_ALLARM, S_ALLSCROLL,
-       S_ONEHIT, S_UNLOCKS,                 /* not a setting: Cheats' row opening the Unlocks page */
+       S_ONEHIT, S_UNUSED40 /* (Cheats' Unlocks row was) */,
        S_HUDSTYLE, S_HUDASPECT, S_TALISMAN, S_CROSSHAIR, S_INTERP,
        S_UNUSED46 /* (taken, with no row: cheats_unlocked, src/ingame_menu.c) */, S_SHURIKEN,
+       S_FOV = 51, S_BOSSNAMES, S_MENUASPECT,   /* Display's Field of View, Boss Names, Menus and Screens (#301) */
+       S_MUSICVOL = 60, S_SEVOL, S_VOICEVOL,   /* the game's own volumes (ngb_volume; 48-50 are the touch controls') */
+       S_DEFAULTS, S_LOCKCHEATS,            /* not settings: a page's Default Settings, Cheats' Lock Cheats (A only) */
        S_COUNT };
+#define IS_ACTION(s) ((s) == S_DEFAULTS || (s) == S_LOCKCHEATS)
+#define IS_VOL(s) ((s) >= S_MUSICVOL && (s) <= S_VOICEVOL)
 
 static const char *const s_label[S_COUNT] = {
     "Render Resolution", "Anisotropic Filtering", "Shadow Resolution",
@@ -96,8 +101,11 @@ static const char *const s_label[S_COUNT] = {
     "Audio Output", "Missions", "Arcade Ninja Gaiden", "Movie Theater", "Lower Detail Under Load",
     "Multithreaded Renderer", "Intercept", "All Weapons", "Essence-Only Charging", "Skip Any Cutscene", "",
     "Responsive Menus", "All Armlets", "All Scrolls",
-    "One Hit Kill", "Unlocks", "HUD Style", "HUD Aspect", "Talisman of Rebirth",
+    "One Hit Kill", "", "HUD Style", "HUD Aspect", "Talisman of Rebirth",
     "Bow Crosshair", "Frame Interpolation", "", "Shuriken Icon",
+    [S_FOV] = "Field of View", [S_BOSSNAMES] = "Boss Names", [S_MENUASPECT] = "Menus and Screens",
+    [S_MUSICVOL] = "Music Volume", [S_SEVOL] = "Sound Effects Volume", [S_VOICEVOL] = "Voice Volume",
+    [S_DEFAULTS] = "Default Settings", [S_LOCKCHEATS] = "Lock Cheats",
 };
 static const char *const s_help[S_COUNT] = {
     "Draws the game at a multiple of the console's resolution.",
@@ -140,7 +148,7 @@ static const char *const s_help[S_COUNT] = {
     "Every armlet and band. Turned off, they are taken back.",
     "The Izuna Drop, Counter Attack and Guillotine Throw scrolls. Turned off, they are taken back.",
     "Any hit that hurts an enemy or a boss kills it. For this session only.",
-    "Difficulties, costumes and the main menu's extras (saved); weapons, armlets and scrolls (this session).",
+    "",
     "Compact: the health bar, weapon and karma window smaller and nearer the screen's corners.",
     "Corrected: the HUD in its own shape on a wide screen, not stretched across it.",
     "Off: a Talisman of Rebirth is never used; at no health Ryu dies, the talismans kept.",
@@ -148,25 +156,36 @@ static const char *const s_help[S_COUNT] = {
     "Experimental. Pictures between the game's frames, on a 120 Hz or faster display.",
     "",
     "On: the HUD shows the Shuriken or Windmill Shuriken when one is equipped.",
+    [S_FOV] = "How much the camera shows in play, from top to bottom. 50 is the game's own (Original); the cutscenes keep it.",
+    [S_BOSSNAMES] = "The boss's name by its health bar in a boss fight: over its middle or at its left.",
+    [S_MENUASPECT] = "Corrected: the menus, chapter cards and other full screens at 4:3 on a wide screen, the sides filled.",
+    [S_MUSICVOL] = "Sets the music volume.",       /* (the game's own words, OPTIONS' Audio Settings) */
+    [S_SEVOL] = "Sets the sound effects volume.",
+    [S_VOICEVOL] = "Sets the voice volume.",
+    [S_DEFAULTS] = "Every setting on this page as it was at the first start.",
+    [S_LOCKCHEATS] = "Turns every cheat and unlock off, and hides Cheats until \"Do you want to use cheats?\" "
+                     "in RECOMP SETTINGS is answered Yes again.",
 };
 
 /* The categories: the strip's words, their rows. */
 #define CATS 6
-#define CAT_ROWS 9
+#define CAT_ROWS 18
 #define CAT_CTL 5                 /* Controls: the bindings' list (src/bindings.c), not settings */
 #define CAT_CHEAT 4
-#define CAT_UNL CATS              /* Unlocks: a page of Cheats' (its row S_UNLOCKS), not on the strip */
 /* Gameplay: optional changes to how the game plays (off unless chosen; docs/quick-menu.md) */
 static const char *const s_cat_name[CATS] = { "Graphics", "Display", "Sound", "Gameplay", "Cheats", "Controls" };
-static const signed char s_cat_rows[CATS + 1][CAT_ROWS] = {
-    { S_RENDER, S_TEXTURE, S_MSAA, S_SHADOW, S_GLOW, S_LOADDETAIL, S_RTHREAD, S_INTERP, -1 },   /* -1 ends a page shorter than CAT_ROWS */
-    { S_ASPECT, S_WINDOW, S_DISPLAY, S_VSYNC, S_FPS, S_HUD, S_HUDSTYLE, S_HUDASPECT, S_SKIP },   /* (a full page) */
-    { S_POSAUDIO, S_AUDIOOUT, -1 },
+static const signed char s_cat_rows[CATS][CAT_ROWS] = {
+    { S_RENDER, S_TEXTURE, S_MSAA, S_SHADOW, S_GLOW, S_LOADDETAIL, S_RTHREAD, S_DEFAULTS, -1 },   /* -1 ends a page shorter than CAT_ROWS */
+    { S_ASPECT, S_WINDOW, S_DISPLAY, S_VSYNC, S_INTERP, S_FOV, S_FPS, S_HUD, S_HUDSTYLE, S_HUDASPECT, S_MENUASPECT, S_SKIP,   /* (Boss Names: not yet) */
+      S_DEFAULTS, -1 },
+    { S_MUSICVOL, S_SEVOL, S_VOICEVOL, S_POSAUDIO, S_AUDIOOUT, S_DEFAULTS, -1 },
     /* (no Talisman of Rebirth: equipped from the item page, src/talisman.c) */
-    { S_QUICKSCALE, S_QUICKFREEZE, S_INTERCEPT, S_ESSCHARGE, S_CUTSKIP, S_RESPONSIVE, S_CROSSHAIR, S_SHURIKEN, -1 },
-    { S_HEALTH, S_NINPO, S_ESSENCE, S_SCARABS, S_INFITEMS, S_INFAMMO, S_ONEHIT, S_UNLOCKS, -1 },
+    { S_QUICKSCALE, S_QUICKFREEZE, S_INTERCEPT, S_ESSCHARGE, S_CUTSKIP, S_RESPONSIVE, S_CROSSHAIR, S_SHURIKEN,
+      S_DEFAULTS, -1 },
+    /* (the unlocks on Cheats' own page, which scrolls: no page of their own) */
+    { S_HEALTH, S_NINPO, S_ESSENCE, S_SCARABS, S_INFITEMS, S_INFAMMO, S_ONEHIT,
+      S_ALLDIFF, S_ALLCOST, S_MISSIONS, S_ARCADE, S_MOVIES, S_ALLWEAP, S_ALLARM, S_ALLSCROLL, S_DEFAULTS, -1 },   /* (Lock Cheats: RECOMP SETTINGS' only) */
     { -1 },
-    { S_ALLDIFF, S_ALLCOST, S_MISSIONS, S_ARCADE, S_MOVIES, S_ALLWEAP, S_ALLARM, S_ALLSCROLL, -1 },
 };
 
 #include "bindings.h"
@@ -234,6 +253,13 @@ static void value_text(int row, char *out, size_t n)
 {
     int v = ngb_pc_setting(row);
     switch (row) {
+    case S_MUSICVOL:
+    case S_SEVOL:
+    case S_VOICEVOL: snprintf(out, n, "%d", v); break;
+    case S_DEFAULTS:
+    case S_LOCKCHEATS: snprintf(out, n, "%s", ""); break;
+    case S_FOV: if (v) snprintf(out, n, "%d", v); else snprintf(out, n, "50 (Original)"); break;
+    case S_BOSSNAMES: snprintf(out, n, "%s", v == 2 ? "Left" : v ? "Centered" : "Off"); break;
     case S_RENDER:  snprintf(out, n, "%dx %dx%d", v, 720 * v, 480 * v); break;   /* the game's 720x480 times it (#105) */
     case S_TEXTURE:
     case S_MSAA:    if (v > 1) snprintf(out, n, "%dx", v); else snprintf(out, n, "Off"); break;
@@ -254,9 +280,9 @@ static void value_text(int row, char *out, size_t n)
     case S_HUDSTYLE: snprintf(out, n, "%s", v ? "Compact" : "Original"); break;
     case S_GLOW: snprintf(out, n, "%s", v == 3 ? "Off" : "On"); break;
     case S_INTERP: snprintf(out, n, "%s", v == 3 ? "2x" : v == 2 ? "Half Rate" : v ? "Full Rate" : "Off"); break;
-    case S_HUDASPECT: snprintf(out, n, "%s", v ? "Corrected" : "Stretched"); break;
+    case S_HUDASPECT:
+    case S_MENUASPECT: snprintf(out, n, "%s", v ? "Corrected" : "Stretched"); break;
     case S_ALLWEAP: snprintf(out, n, "%s", v == 2 ? "Max Level" : v ? "Level 1" : "Off"); break;
-    case S_UNLOCKS: snprintf(out, n, "%s", ""); break;
     case S_SKIP:
     case S_ALLDIFF:
     case S_ALLCOST:
@@ -272,6 +298,20 @@ static void change(int row, int step)
 {
     int v = ngb_pc_setting(row);
     switch (row) {
+    case S_MUSICVOL:
+    case S_SEVOL:
+    case S_VOICEVOL:
+        ngb_pc_set_setting(row, v + 5 * step);        /* (0 to 100 in fives, no wrap) */
+        break;
+    case S_FOV: {                                     /* 50 (the game's: 0), 55 ... 100 */
+        int d = (v ? v : 50) + 5 * step;
+        d = d < 50 ? 100 : d > 100 ? 50 : d;
+        ngb_pc_set_setting(S_FOV, d == 50 ? 0 : d);
+        break;
+    }
+    case S_BOSSNAMES:
+        ngb_pc_set_setting(S_BOSSNAMES, (v + (step > 0 ? 1 : 2)) % 3);
+        break;
     case S_RENDER:
         v += step;
         ngb_pc_set_setting(0, v < 1 ? 10 : v > 10 ? 1 : v);
@@ -858,11 +898,12 @@ static void page_fill(uint32_t *px, float x, float y, float w, float h,
 }
 
 /* Text on the page; squeezed sideways down to min_sx before it is made smaller to fit (1: only smaller) */
+static float s_text_wide = 1.0f;       /* letters wider than the font's (the pause pages': as wide as the game's) */
 static void page_text_sx(uint32_t *px, uint8_t *m, const char *s, float x, float base,
                          float size, uint32_t rgb, int align, float min_sx)
 {
     const float k = (float)PAGE_TW / PAGE_W;
-    float sx = 1.0f, w = text_width(&s_font_body, s, size * k, 1.0f);
+    float sx = min_sx >= 1.0f ? s_text_wide : 1.0f, w = text_width(&s_font_body, s, size * k, 1.0f) * sx;
     float room = (align == 2 ? x : align == 1 ? 2 * fminf(x, PAGE_W - x) : PAGE_W - x) - 4;
     if (w > room * k && min_sx < 1.0f) {       /* narrower first */
         sx = fmaxf(min_sx, room * k / w);
@@ -915,16 +956,27 @@ static void page_text(uint32_t *px, uint8_t *m, const char *s, float x, float ba
     page_text_sx(px, m, s, x, base, size, rgb, align, 1.0f);
 }
 
-#define ROW_Y0 50
 #define ROW_H  27
-#define SET_ROW_H 24                    /* the settings' rows: eight in the room of seven */
-#define SET_HELP_Y (ROW_Y0 + 217)       /* their help, clear of the prompts below (a full page's 4 lower) */
-/* a full page (nine rows, Display's) a little closer: its last row clear of the help */
-static int set_row_h(int n) { return n > 8 ? SET_ROW_H - 1 : SET_ROW_H; }
-#define STRIP_Y 6                 /* the categories' strip */
-#define STRIP_H 26
-#define STRIP_X0 14               /* where its first word starts, and the gap */
-#define STRIP_GAP 26
+/* The settings' rows on the game's plates: SET_SHOWN of them, scrolled to keep the chosen one in
+ * sight (more above or below: the game's arrow plates) */
+#define SET_SHOWN 7
+#define SET_X1M 522                     /* the rows' right (the menu's units: the description right of them) */
+#define SET_VAL_XM 422                  /* the values' centre, the arrows 64 either side */
+#define SET_VAL_W 112                   /* their room: smaller to fit it */
+static int s_set_top[CATS];
+static int set_top(int cat, int n, int row)
+{
+    int *t = &s_set_top[cat];
+    if (row >= 0 && row < *t)
+        *t = row;
+    if (row >= *t + SET_SHOWN)
+        *t = row - SET_SHOWN + 1;
+    if (*t > n - SET_SHOWN)
+        *t = n - SET_SHOWN;
+    if (*t < 0)
+        *t = 0;
+    return *t;
+}
 
 /* The strip's words: where each starts and ends, in page units. */
 static float s_cat_x[CATS][2];
@@ -942,7 +994,6 @@ static int cat_shown(int c) { return c != CAT_CHEAT || ngb_cheats_unlocked(); }
 #define CTL_Y0 74
 #define CTL_SHOWN 6
 #define CTL_NAME_X 14
-static const float s_ctl_cx[3] = { 252, 343, 420 }, s_ctl_w[3] = { 88, 88, 56 };
 static int s_ctl_col, s_ctl_top;
 
 static void ctl_scroll(int row)
@@ -969,117 +1020,654 @@ static void page_text_fit(uint32_t *px, uint8_t *m, const char *t, float x, floa
 static int picture_icon(uint32_t *px, int pw, int ph, float x0, float y0, float x1, float y1, const char *name,
                         float at[4]);
 static void key_icon(uint32_t *px, int pw, int ph, float x0, float y0, float x1, float y1, int in);
+static int s_plates_options;            /* the page drawn is over the Options menu (ov_draw), not the pause menu */
+static void sel_glow(int focused);     /* the chosen row's blue (below) */
+/* ---------- the game's pieces on the page ----------
+ *
+ * The settings' page is drawn with the pause menu's own pieces, as its Weapon page has them: each row on the
+ * lists' plate (sprite 0x187, its plain part, stretched; 0x186, its end with the ornament), the categories on the
+ * strip the sub-pages' names are on (0x183, 0x185 stretched, 0x184), and 0x1F1, the plate with the arrow under a
+ * list longer than it shows (turned over above it). Their texels are read once (the pause menu has them loaded
+ * while its pages are drawn) and laid onto the page's texture. */
+static uint32_t sprite_def(uint32_t id);
+typedef struct { uint32_t id; uint32_t *px; int w, h; float u0, v0, u1, v1; } Piece;
+
+int ngb_spr_sprite(const char *name, uint32_t **px, int *w, int *h, float uv[4]);   /* src/quick_ui.c */
+#define FILE_PIECE 0x10000                /* | n: option.spr's sprite n, read from the player's spr.afs */
+
+static const Piece *piece_read(uint32_t id)
+{
+    static Piece cache[16];
+    static int file_failed;
+    for (int i = 0; i < 16; i++)
+        if (cache[i].id == id && cache[i].px)
+            return &cache[i];
+    if (id & FILE_PIECE) {                             /* (a menu's piece that is not loaded where it is drawn) */
+        char name[32];
+        float uv[4];
+        uint32_t *fp;
+        int fw, fh;
+        snprintf(name, sizeof name, "option.spr#%u", id & 0xFFFF);
+        if (file_failed || !ngb_spr_sprite(name, &fp, &fw, &fh, uv)) {
+            file_failed = 1;
+            return NULL;
+        }
+        for (int i = 0; i < 16; i++)
+            if (!cache[i].px) {
+                cache[i] = (Piece){ id, fp, fw, fh, uv[0], uv[1], uv[2], uv[3] };
+                return &cache[i];
+            }
+        free(fp);
+        return NULL;
+    }
+    uint32_t d = sprite_def(id);
+    if (!d)
+        return NULL;
+    uint32_t ti = MEM32(d + 0x10), hdr = ti < PT_TEX ? MEM32(0x8DBB28 + ti * 8) : 0;   /* (the game's textures only) */
+    int w, h;
+    uint32_t *px = hdr ? read_texture(hdr, MEM32(0x8DBB2C + ti * 8), &w, &h) : NULL;
+    if (!px)
+        return NULL;
+    int ink = 0;                                       /* (not filled in yet: read again next time) */
+    for (int i = 0; i < w * h && !ink; i++)
+        ink = (px[i] >> 24) != 0;
+    if (!ink) {
+        free(px);
+        return NULL;
+    }
+    for (int i = 0; i < 16; i++)
+        if (!cache[i].px) {
+            cache[i] = (Piece){ id, px, w, h, MEMF(d), MEMF(d + 4), MEMF(d + 8), MEMF(d + 12) };
+            return &cache[i];
+        }
+    free(px);
+    return NULL;
+}
+
+/* A piece; one not readable yet (its menu's textures not loaded) tried again at every 30th ask, not every frame */
+static const Piece *piece(uint32_t id)
+{
+    static uint32_t miss_id[8], miss_n[8];
+    const int m = (int)(id % 8);
+    if (miss_id[m] == id && ++miss_n[m] % 30)
+        return NULL;
+    const Piece *p = piece_read(id);
+    miss_id[m] = p ? (miss_id[m] == id ? 0 : miss_id[m]) : id;
+    return p;
+}
+
+/* The piece's texels from (u0, v0) to (u1, v1) -- its own, as fractions of them -- over the page's (x, y, w, h)
+ * (page units), bilinear, brightness bright; flip turns it upside down. */
+static float s_tint[3] = { 1, 1, 1 };   /* page_piece's colour, times its own */
+static void page_piece(uint32_t *px, uint32_t id, float x, float y, float w, float h,
+                       float fu0, float fv0, float fu1, float fv1, float bright, int flip)
+{
+    const Piece *g = piece(id);
+    if (!g || w <= 0 || h <= 0)
+        return;
+    const float k = (float)PAGE_TW / PAGE_W;
+    const float u0 = g->u0 + (g->u1 - g->u0) * fu0, u1 = g->u0 + (g->u1 - g->u0) * fu1;
+    const float v0 = g->v0 + (g->v1 - g->v0) * fv0, v1 = g->v0 + (g->v1 - g->v0) * fv1;
+    int X0 = (int)floorf(x * k), X1 = (int)ceilf((x + w) * k), Y0 = (int)floorf(y * k), Y1 = (int)ceilf((y + h) * k);
+    if (X0 < 0) X0 = 0;
+    if (Y0 < 0) Y0 = 0;
+    if (X1 > PAGE_TW) X1 = PAGE_TW;
+    if (Y1 > PAGE_TH) Y1 = PAGE_TH;
+    for (int Y = Y0; Y < Y1; Y++) {
+        float fy = ((Y + 0.5f) / k - y) / h;
+        if (fy < 0 || fy > 1)
+            continue;
+        if (flip)
+            fy = 1 - fy;
+        float ty = (v0 + (v1 - v0) * fy) * g->h - 0.5f;
+        for (int X = X0; X < X1; X++) {
+            float fx = ((X + 0.5f) / k - x) / w;
+            if (fx < 0 || fx > 1)
+                continue;
+            float tx = (u0 + (u1 - u0) * fx) * g->w - 0.5f;
+            int ix = (int)floorf(tx), iy = (int)floorf(ty);
+            float ax = tx - ix, ay = ty - iy, acc[4] = { 0, 0, 0, 0 };
+            for (int j = 0; j < 2; j++)
+                for (int i = 0; i < 2; i++) {
+                    int sx = ix + i, sy = iy + j;
+                    sx = sx < 0 ? 0 : sx >= g->w ? g->w - 1 : sx;
+                    sy = sy < 0 ? 0 : sy >= g->h ? g->h - 1 : sy;
+                    uint32_t c = g->px[sy * g->w + sx];
+                    float wgt = (i ? ax : 1 - ax) * (j ? ay : 1 - ay), a = (c >> 24) / 255.0f * wgt;
+                    acc[0] += a;
+                    acc[1] += (c >> 16 & 255) * a;
+                    acc[2] += (c >> 8 & 255) * a;
+                    acc[3] += (c & 255) * a;
+                }
+            if (acc[0] <= 0.002f)
+                continue;
+            float a = acc[0] > 1 ? 1 : acc[0];
+            uint32_t rgb = 0;
+            for (int c = 0; c < 3; c++) {
+                float v = acc[1 + c] / acc[0] * bright * s_tint[c];
+                rgb = rgb << 8 | (uint32_t)(v > 255 ? 255 : v);
+            }
+            uint32_t d = px[Y * PAGE_TW + X];
+            float da = (d >> 24) / 255.0f, oa = a + da * (1 - a);
+            uint32_t mm = mix(d, rgb, a / oa);
+            px[Y * PAGE_TW + X] = (uint32_t)lroundf(oa * 255) << 24 | (mm & 0xFFFFFF);
+        }
+    }
+}
+
+/* ---------- the pause menu's pages, laid out as the game's ----------
+ *
+ * The page's texture is drawn larger, from (PG_X, PG_Y) at PG_S, over the tab's whole page as the game's own pages
+ * have it (the Weapon page: its sub-pages' strip at the top, its list on the left, the arrow plate under the list in
+ * its middle, the description low on the right). The places below are the menu's units (720 x 480), measured from
+ * the Weapon page, turned into the page's by MX, MY and MU. The pieces are drawn at the game's own size: its strip
+ * (0x187, its plain part, stretched; 0x186 its end with the ornament), its rows' plates (0x183 the left end, 0x185
+ * stretched, 0x184 the right end), 0x1F1 the arrow plate. Over the Options menu (RECOMP SETTINGS' Controls panel,
+ * ov_draw) the rows are that menu's value bars instead (0x246, its end 0x247). */
+#define PG_X 16
+#define PG_Y 118
+#define PG_S (664.0f / PAGE_W)
+#define MX(x) (((x) - PG_X) / PG_S)
+#define MY(y) (((y) - PG_Y) / PG_S)
+#define MU(v) ((v) / PG_S)
+#define L_X0 66                       /* the list's rows: their left */
+#define L_Y0 174                      /* the first's top */
+#define L_PITCH 30
+#define L_TEXT_X 120                  /* their names: clear of the plate's hooked end, as the game's */
+#define L_TEXT 14.5f                  /* the letters, in the page's units: capitals 13.5 of the menu's tall, as the game's */
+#define STRIP_X0M 16                  /* the strip, as the Weapon page's: from under the ornament, faded in */
+#define STRIP_X1M 650
+#define STRIP_YM 120
+#define DESC_X 548                    /* the description, low on the right (page_desc) */
+#define DESC_X1 672                   /* (inside the page: it ends at menu 680, PAGE_W; past it a line was made smaller) */
+#define DESC_BOTTOM 360                 /* its last line's base, over the information line */
+
+/* Plates there are: the pause menu's (its pages up), or else the Options menu's value bar */
+static int plate_kind(void)
+{
+    /* (each menu's own only: the other's textures are not loaded, or stale, while it is up) */
+    if (s_plates_options)
+        return piece(0x246) && piece(0x247) ? 2 : 0;
+    return piece(0x183) && piece(0x184) && piece(0x185) ? 1 : 0;
+}
+
+static int piece_ok(uint32_t id) { (void)id; return plate_kind() != 0; }
+
+/* The chosen row's (or cell's) inside, page units: the pulsing blue drawn there under the page each frame (sel_glow) */
+static float s_glow[4];
+static int s_glow_on;
+/* ... and its shape there: how much of each texel (GLM_W x GLM_H over s_glow) is the plate's inside */
+#define GLM_W 256                     /* (fewer texels than the page has pixels there: every one reached) */
+#define GLM_H 32
+static uint8_t s_glow_mask[GLM_W * GLM_H];
+static int s_glow_dirty;
+
+/* The blue over all of the cell (x0, y0)-(x1, y1), page units: Controls' chosen key or button */
+static void glow_cell(float x0, float y0, float x1, float y1)
+{
+    s_glow[0] = x0; s_glow[1] = y0; s_glow[2] = x1; s_glow[3] = y1;
+    memset(s_glow_mask, 255, sizeof s_glow_mask);
+    s_glow_on = 1;
+    s_glow_dirty = 1;
+}
+
+/* A row's plate from x0 to x1 (page units), its top at y; chosen (bright over 1): larger, as the game's, its inside
+ * left clear for the blue */
+/* A chosen row's name: a little larger, and lowered by as much as it grows about its letters' middle (a capital's
+ * about 0.7 of the size), so it stays in the middle of its larger plate */
+#define SEL_TEXT 1.1f
+#define SEL_DROP(size) ((size) * (SEL_TEXT - 1) * 0.35f + MU(1.5f))
+/* and moved right as far as its plate's inside goes: the plate moved right by shift, its end piece (63 wide) 15%
+ * wider, the inside starting about 0.8 into it -- else the first letter ran into the end's frame */
+#define SEL_DX(shift) ((shift) + MU(63) * 0.15f * 0.8f + MU(2))
+
+/* The chosen plate, drawn alone (its inside found without its neighbours' frames in it), then laid over the page */
+static uint32_t s_plate_px[PAGE_TW * PAGE_TH];
+
+static void page_plate(uint32_t *px, float x0, float x1, float y, float bright)
+{
+    if (plate_kind() == 2) {                           /* (the Options bar: rows 0-35 of 64, its end 18 texels) */
+        const float s = 0.75f, end = 18 * s;
+        page_piece(px, 0x246, x0, y - 1, x1 - end - x0 + 1, 36 * s, 0, 0, 1, 36 / 64.0f, bright, 0);
+        page_piece(px, 0x247, x1 - end, y - 1, end, 36 * s, 0, 0, 1, 36 / 64.0f, bright, 0);
+        return;
+    }
+    const int sel = bright > 1.0f;
+    const float s = sel ? 1.15f : 1.0f, l = MU(63) * s, r = MU(64) * s, h = MU(32) * s;
+    y -= (h - MU(32)) / 2;                             /* (larger about the row's middle) */
+    uint32_t *const page = px;
+    int BX0 = 0, BY0 = 0, BX1 = 0, BY1 = 0;            /* (the chosen plate's box, texels) */
+    if (sel) {                                         /* drawn alone first: larger than a row, it goes over its */
+        const float k = (float)PAGE_TW / PAGE_W;       /* neighbours, and their frames are not its inside's walls */
+        BX0 = (int)(x0 * k) - 1, BX1 = (int)ceilf(x1 * k) + 1, BY0 = (int)(y * k) - 1, BY1 = (int)ceilf((y + h) * k) + 1;
+        BX0 = BX0 < 0 ? 0 : BX0;
+        BY0 = BY0 < 0 ? 0 : BY0;
+        BX1 = BX1 > PAGE_TW ? PAGE_TW : BX1;
+        BY1 = BY1 > PAGE_TH ? PAGE_TH : BY1;
+        for (int Y = BY0; Y < BY1; Y++)
+            memset(s_plate_px + (size_t)Y * PAGE_TW + BX0, 0, sizeof *px * (size_t)(BX1 > BX0 ? BX1 - BX0 : 0));
+        px = s_plate_px;
+        s_glow[0] = x0 + l * 0.04f;                    /* (the plate's whole box: the fill below stops at its frame) */
+        s_glow[1] = y + h * 0.03f;
+        s_glow[2] = x1 - r * 0.04f;
+        s_glow[3] = y + h * 0.97f;
+        s_glow_on = 1;
+    } else {
+        page_fill(px, x0 + MU(30), y + MU(7), x1 - x0 - MU(48), MU(18), 0x0A0204, 0.5f, 0.5f);   /* (as dark inside as the game's) */
+    }
+    /* the three pieces edge to edge (overlapped, their edges showed as lines), the middle from its inside only */
+    page_piece(px, 0x183, x0, y, l, h, 0, 0, 1, 1, 1.0f, 0);
+    page_piece(px, 0x185, x0 + l, y, x1 - x0 - l - r, h, 0.2f, 0, 0.8f, 1, 1.0f, 0);
+    page_piece(px, 0x184, x1 - r, y, r, h, 0, 0, 1, 1, 1.0f, 0);
+    if (sel) {                                         /* its inside let through, for the blue under it: the blue's shape */
+        /* (the inside: within the plate's outline -- along each line and each column, between its first and last
+         * texel of the plate -- and not its silver frame; the plate's middle is see-through, so not by its alpha) */
+        const float k = (float)PAGE_TW / PAGE_W;
+        const float gx0 = s_glow[0], gy0 = s_glow[1], gx1 = s_glow[2], gy1 = s_glow[3];
+        int X0 = (int)(gx0 * k), X1 = (int)(gx1 * k), Y0 = (int)(gy0 * k), Y1 = (int)(gy1 * k);
+        X0 = X0 < 0 ? 0 : X0; Y0 = Y0 < 0 ? 0 : Y0;
+        X1 = X1 > PAGE_TW ? PAGE_TW : X1; Y1 = Y1 > PAGE_TH ? PAGE_TH : Y1;
+        memset(s_glow_mask, 0, sizeof s_glow_mask);
+        s_glow_dirty = 1;
+        static uint16_t hits[GLM_W * GLM_H], all[GLM_W * GLM_H];
+        memset(hits, 0, sizeof hits);
+        memset(all, 0, sizeof all);
+        if (X1 - X0 < 2 || Y1 - Y0 < 2 || X1 - X0 > 1100 || Y1 - Y0 > 200) {
+            for (int Y = BY0; Y < BY1; Y++)            /* (no inside found: the plate over the page as it is) */
+                for (int X = BX0; X < BX1; X++)
+                    if (s_plate_px[(size_t)Y * PAGE_TW + X] >> 24)
+                        page[(size_t)Y * PAGE_TW + X] = s_plate_px[(size_t)Y * PAGE_TW + X];
+            return;
+        }
+        /* (filled from the plate's middle outwards up to its frame: its ends' hooks and caps kept out) */
+        static int stack[1100 * 200];
+        static uint8_t seen[1100 * 200];
+        const int W = X1 - X0, H = Y1 - Y0;
+        memset(seen, 0, (size_t)W * H);
+        /* (the plate's inside is a hole in it, closed all round: its own see-through texels, the gloss line in it
+         *  half so; the plate is left as it is, its gloss over the blue as the game's) */
+        #define OPAQ(X, Y) ((X) >= X0 && (X) < X1 && (Y) >= Y0 && (Y) < Y1 && (px[(Y) * PAGE_TW + (X)] >> 24) > 150)
+        /* (a texel next to the frame counts as frame: drawn larger, a thin line or a diagonal of it blends through) */
+        #define WALL(X, Y) (OPAQ(X, Y) || OPAQ((X) - 1, Y) || OPAQ((X) + 1, Y) || OPAQ(X, (Y) - 1) || OPAQ(X, (Y) + 1) || \
+                            OPAQ((X) - 1, (Y) - 1) || OPAQ((X) + 1, (Y) - 1) || OPAQ((X) - 1, (Y) + 1) || OPAQ((X) + 1, (Y) + 1))
+        int sp = 0;
+        for (int dx = -W / 4; dx <= W / 4; dx += 8) {     /* (seeds along the middle line, off the frame) */
+            int X = X0 + W / 2 + dx, Y = Y0 + H / 2;
+            if (!WALL(X, Y) && !seen[(Y - Y0) * W + X - X0]) {
+                seen[(Y - Y0) * W + X - X0] = 1;
+                stack[sp++] = (Y - Y0) * W + X - X0;
+            }
+        }
+        while (sp > 0) {
+            int at = stack[--sp], X = X0 + at % W, Y = Y0 + at / W;
+            int mx = (int)((X / k - gx0) / (gx1 - gx0) * GLM_W), my = (int)((Y / k - gy0) / (gy1 - gy0) * GLM_H);
+            if (mx >= 0 && mx < GLM_W && my >= 0 && my < GLM_H)
+                hits[my * GLM_W + mx]++;
+            const int nx[4] = { X - 1, X + 1, X, X }, ny[4] = { Y, Y, Y - 1, Y + 1 };
+            for (int q = 0; q < 4; q++) {
+                if (nx[q] < X0 || nx[q] >= X1 || ny[q] < Y0 || ny[q] >= Y1)
+                    continue;
+                int n = (ny[q] - Y0) * W + nx[q] - X0;
+                if (!seen[n] && !WALL(nx[q], ny[q]) && sp < (int)(sizeof stack / sizeof stack[0])) {
+                    seen[n] = 1;
+                    stack[sp++] = n;
+                }
+            }
+        }
+        #undef WALL
+        #undef OPAQ
+        /* laid over the page: its inside (and the texels by it) as it is, see-through but for its gloss, so the
+         * neighbours' frames under it do not show in the blue; elsewhere over what is there */
+        for (int Y = BY0; Y < BY1; Y++)
+            for (int X = BX0; X < BX1; X++) {
+                uint32_t c = s_plate_px[(size_t)Y * PAGE_TW + X], u = page[(size_t)Y * PAGE_TW + X];
+                int in = 0;
+                for (int dy = -2; dy <= 2 && !in; dy++)
+                    for (int dx = -2; dx <= 2 && !in; dx++) {
+                        int qx = X + dx, qy = Y + dy;
+                        in = qx >= X0 && qx < X1 && qy >= Y0 && qy < Y1 && seen[(qy - Y0) * W + qx - X0];
+                    }
+                if (in || (c >> 24) == 255) {
+                    page[(size_t)Y * PAGE_TW + X] = c;
+                    continue;
+                }
+                float ta = (c >> 24) / 255.0f, ua = (u >> 24) / 255.0f, oa = ta + ua * (1 - ta);
+                uint32_t o = 0;
+                if (oa > 0)
+                    for (int sh = 0; sh < 24; sh += 8)
+                        o |= (uint32_t)lroundf((((c >> sh) & 255) * ta + ((u >> sh) & 255) * ua * (1 - ta)) / oa) << sh;
+                page[(size_t)Y * PAGE_TW + X] = (uint32_t)lroundf(oa * 255) << 24 | o;
+            }
+        for (int Y = Y0; Y < Y1; Y++)                  /* (each mask texel: how much of it the inside is) */
+            for (int X = X0; X < X1; X++) {
+                int mx = (int)((X / k - gx0) / (gx1 - gx0) * GLM_W), my = (int)((Y / k - gy0) / (gy1 - gy0) * GLM_H);
+                if (mx >= 0 && mx < GLM_W && my >= 0 && my < GLM_H)
+                    all[my * GLM_W + mx]++;
+            }
+        static uint8_t cov[GLM_W * GLM_H];
+        for (int i = 0; i < GLM_W * GLM_H; i++)
+            cov[i] = all[i] ? (uint8_t)(255 * hits[i] / all[i]) : 0;
+        /* grown by a mask texel all round, under the frame (it is drawn over the blue): the texels by the frame
+         * left out above, and the mask's coarser grid, left a thin line of the page between the blue and the frame */
+        for (int my = 0; my < GLM_H; my++)
+            for (int mx = 0; mx < GLM_W; mx++) {
+                uint8_t v = 0;
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int qx = mx + dx, qy = my + dy;
+                        if (qx >= 0 && qx < GLM_W && qy >= 0 && qy < GLM_H && cov[qy * GLM_W + qx] > v)
+                            v = cov[qy * GLM_W + qx];
+                    }
+                s_glow_mask[my * GLM_W + mx] = v;
+            }
+    }
+}
+
+/* The strip's left end faded in from x0 to x1 (page units): it runs on under the ornament there, as the game's */
+static void page_fade_left(uint32_t *px, float x0, float x1, float y0, float y1)
+{
+    const float k = (float)PAGE_TW / PAGE_W;
+    int X0 = (int)(x0 * k), X1 = (int)(x1 * k), Y0 = (int)(y0 * k), Y1 = (int)(y1 * k);
+    if (X0 < 0) X0 = 0;
+    if (Y0 < 0) Y0 = 0;
+    for (int Y = Y0; Y < Y1 && Y < PAGE_TH; Y++)
+        for (int X = X0; X < X1 && X < PAGE_TW; X++) {
+            float t = (float)(X - X0) / (X1 - X0);
+            uint32_t c = px[Y * PAGE_TW + X];
+            px[Y * PAGE_TW + X] = (uint32_t)lroundf((c >> 24) * t * t) << 24 | (c & 0xFFFFFF);
+        }
+}
+
+/* The strip from x0 to x1 (page units), its top at y: the plain part stretched, the end with the ornament */
+static void page_strip(uint32_t *px, float x0, float x1, float y)
+{
+    const float e = MU(64), h = MU(33);
+    page_piece(px, 0x187, x0, y, x1 - e - x0 + MU(1), h, 0, 0, 1, 33 / 64.0f, 1.0f, 0);
+    page_piece(px, 0x186, x1 - e, y, e, h, 0, 0, 1, 33 / 64.0f, 1.0f, 0);
+}
+
+/* The arrow plate (0x1F1: the plate in its top 17 rows, 25 columns) at the game's size, centred on cx, its top at
+ * y (page units); up turned over */
+static void page_more(uint32_t *px, float cx, float y, int up)
+{
+    if (!s_plates_options && piece(0x1F1)) {
+        page_piece(px, 0x1F1, cx - MU(12.5f), y, MU(25), MU(17), 0, 0, 25 / 32.0f, 17 / 32.0f, 1.0f, up);
+        return;
+    }
+    for (int i = 0; i < 16; i++) {                     /* (not loaded: a silver triangle, as the scroll marks') */
+        float t = (i + 0.5f) / 16, hw = 9 * (up ? t : 1 - t);
+        page_fill(px, cx - hw, y + 3 + i * 0.6875f, 2 * hw, 0.6875f, 0xD8D8D8, 0.95f, 0.95f);
+    }
+}
+
+/* The arrow plates drawn, kept for the mouse (page units: up, down; 0 none) */
+static float s_more[2], s_more_x;
+static void page_more_at(uint32_t *px, float cx, float y, int up)
+{
+    page_more(px, cx, y, up);
+    s_more[!up] = y + MU(8.5f);
+    s_more_x = cx;
+}
+
+/* Letters as the game's lists have them: over a dark edge. maxw 0: as they are */
+static void page_text_sh(uint32_t *px, uint8_t *m, const char *t, float x, float base, float size, uint32_t rgb,
+                         int align, float maxw)
+{
+    const float d = MU(1.2f);
+    if (maxw <= 0)
+        maxw = 4096;
+    s_text_wide = s_plates_options ? 1.0f : 1.06f;
+    page_text_fit(px, m, t, x + d, base + d, size, 0x000000, align, maxw / s_text_wide);
+    page_text_fit(px, m, t, x, base, size, rgb, align, maxw / s_text_wide);
+    s_text_wide = 1.0f;
+}
+
+/* A description, as the game's: wrapped to w, from its first line's base at y, lines apart (page units); \n breaks */
+static int page_text_wrap(uint32_t *px, uint8_t *m, const char *t, float x, float y, float w, float size,
+                           float line, int lines)
+{
+    const float k = (float)PAGE_TW / PAGE_W;
+    char buf[256];
+    int n = 0;
+    while (*t && n < lines) {
+        int len = 0, fit = 0;
+        for (;;) {                                     /* the most words that fit */
+            int e = len;
+            while (t[e] == ' ')
+                e++;
+            while (t[e] && t[e] != ' ' && t[e] != '\n')
+                e++;
+            if (e >= (int)sizeof buf)
+                break;
+            memcpy(buf, t, (size_t)e);
+            buf[e] = 0;
+            if (fit && text_width(&s_font_body, buf, size * k, 1.0f) * (s_plates_options ? 1.0f : 1.06f) / k > w)
+                break;
+            len = e;
+            fit = 1;
+            if (!t[e] || t[e] == '\n')
+                break;
+        }
+        memcpy(buf, t, (size_t)len);
+        buf[len] = 0;
+        if (px)                                        /* (NULL: the lines counted only) */
+            page_text_sh(px, m, buf, x, y + n * line, size, 0xFFFFFF, 0, w);
+        n++;
+        t += len;
+        while (*t == ' ' || *t == '\n')
+            t++;
+    }
+    return n + (*t ? 1 : 0);                          /* (more than lines: one over) */
+}
+
+/* A description, low on the right as the game's: as large as fits between the list's top and the information line,
+ * its last line by the bottom */
+static void page_desc(uint32_t *px, uint8_t *m, const char *t)
+{
+    const float w = MX(DESC_X1) - MX(DESC_X), bottom = MY(DESC_BOTTOM), top = MY(L_Y0 + 12);
+    float size = 10.5f;                                /* (one size for all, smaller only for one too long) */
+    int n;
+    for (;;) {
+        n = page_text_wrap(NULL, NULL, t, 0, 0, w, size, size * 1.45f, 64);
+        if (top + (n - 1) * size * 1.45f <= bottom || size <= 8.5f)
+            break;
+        size -= 0.5f;
+    }
+    float y = bottom - (n - 1) * size * 1.45f;
+    page_text_wrap(px, m, t, MX(DESC_X), y < top ? top : y, w, size, size * 1.45f, 64);
+}
+
+/* A value's bar, as the game's Options menu has for its volumes: a silver frame pointed at both ends, its inside
+ * dark, filled red as far as the value goes (frac 0-1), the value in blue on it. From x0 to x1 (page units), its
+ * middle at cy, h tall. */
+#define SLIDER_PIECE (FILE_PIECE | 34)   /* the Options menu's bar: 0x25D there, option.spr's 34th */
+static void page_slider(uint32_t *px, uint8_t *m, float x0, float x1, float cy, float h, float frac, const char *t,
+                        float size)
+{
+    if (piece(SLIDER_PIECE)) {                         /* the game's own: its frame, its inside red as far as the value */
+        const float bh = (x1 - x0) * 23 / 160, y0 = cy - bh / 2;   /* (its 160 x 23 texels, as drawn) */
+        const float u0 = 0.075f, u1 = 0.92f, v0 = 0.17f, v1 = 0.74f;
+        frac = frac < 0 ? 0 : frac > 1 ? 1 : frac;
+        page_piece(px, SLIDER_PIECE, x0, y0, x1 - x0, bh, 0, 0, 1, 1, 1.0f, 0);
+        if (frac > 0)                                  /* (the game's dark red, lighter along its top) */
+            for (int i = 0; i < 8; i++) {
+                float t = (i + 0.5f) / 8;
+                page_fill(px, x0 + (x1 - x0) * u0, y0 + bh * (v0 + (v1 - v0) * i / 8), (x1 - x0) * (u1 - u0) * frac,
+                          bh * (v1 - v0) / 8 + 0.05f, t < 0.3f ? 0x8C1414 : 0x640808, 0.95f, 0.95f);
+            }
+        page_text_sh(px, m, t, (x0 + x1) / 2, cy + size * 0.33f, size, 0x46A0FF, 1, 0);
+        return;
+    }
+    const float y0 = cy - h / 2, tip = h * 0.45f, step = h / 24;
+    for (int i = 0; i < 24; i++) {                     /* the frame, its ends pointed */
+        float v = (i + 0.5f) / 24, in = tip * fabsf(v - 0.5f) * 2;
+        page_fill(px, x0 + in, y0 + i * step, x1 - x0 - 2 * in, step + 0.05f, 0xC8C8CC, 0.95f, 0.95f);
+    }
+    const float e = h * 0.14f, ix0 = x0 + tip, ix1 = x1 - tip;
+    page_fill(px, ix0 - e, y0 + e, ix1 - ix0 + 2 * e, h - 2 * e, 0x0A0A0C, 1.0f, 1.0f);
+    if (frac > 0)
+        page_fill(px, ix0, y0 + 2 * e, (ix1 - ix0) * (frac > 1 ? 1 : frac), h - 4 * e, 0x8C0A0A, 0.95f, 0.75f);
+    page_text_sh(px, m, t, (x0 + x1) / 2, cy + size * 0.33f, size, 0x46A0FF, 1, 0);
+}
+
+/* Controls' list, where it is drawn: over the Options menu as it was (page units), or on the pause menu's page */
+typedef struct {
+    float y0, row_h, name_x, name_w, cx[3], w[3], x1, bind_x1, val_x, text, small, head_y, help_x, help_y, help_w;
+    int help_align;
+    float arrow_x, more_up_y, more_down_y;
+} CtlGeo;
+static const CtlGeo s_geo_ov = {
+    CTL_Y0, ROW_H, CTL_NAME_X + 6, 186, { 252, 343, 420 }, { 88, 88, 56 }, 446, 200, 428, 18, 15, CTL_Y0 - 8,
+    223, CTL_Y0 + CTL_SHOWN * ROW_H + 16, 416, 1, 14, CTL_Y0 - 18, CTL_Y0 + CTL_SHOWN * ROW_H + 1,
+};
+static const CtlGeo s_geo_pz = {
+    MY(L_Y0), MU(L_PITCH), MX(L_TEXT_X), MU(250), { MX(448), MX(532), MX(604) }, { MU(80), MU(80), MU(52) },
+    MX(650), MX(650), MX(622), L_TEXT, 10.5f, MY(168), MX((L_X0 + 650) / 2), MY(L_Y0 + CTL_SHOWN * L_PITCH + 36), MU(560), 1,
+    MX((L_X0 + 650) / 2), MY(L_Y0 - 19), MY(L_Y0 + CTL_SHOWN * L_PITCH + 4),
+};
+
 static void draw_controls(uint32_t *px, uint8_t *m, int focused, int row)
 {
-    page_text(px, m, "Keyboard / Mouse", (s_ctl_cx[0] + s_ctl_cx[1]) / 2, CTL_Y0 - 8, 14, 0x8C8C96, 1);
-    /* (narrowed, not made smaller, beside the page's edge: as tall as Keyboard / Mouse) */
-    page_text_sx(px, m, "Controller", s_ctl_cx[2] - 2, CTL_Y0 - 8, 14, 0x8C8C96, 1, 0.6f);
-    page_fill(px, 4, CTL_Y0 - 3, 440, 1, 0xB4B9D2, 0.35f, 0.0f);
+    const CtlGeo *g = s_plates_options ? &s_geo_ov : &s_geo_pz;
+    const int plates = piece_ok(0);
+    const float vx = plates ? g->val_x : 441;          /* the values' right */
+    const uint32_t dim = focused ? 0xE6E6EB : 0xA0A0A8;
+    if (!s_plates_options)                             /* (no headings: the keys and buttons say what they are) */
+        s_glow_on = 0;
+    if (s_plates_options)
+        page_fill(px, 4, CTL_Y0 - 3, 440, 1, 0xB4B9D2, 0.35f, 0.0f);
     int capturing = ngb_bind_capturing();
+    if (plates)                                        /* the plates first, the chosen one last: larger than a row, it */
+        for (int pass = 0; pass < 2; pass++)           /* was under its neighbours' (their frames across it) */
+            for (int i = 0; i < CTL_SHOWN && s_ctl_top + i < CTL_ROWS; i++) {
+                int r = s_ctl_top + i, sel = focused && r == row;
+                if (sel != pass)
+                    continue;
+                float y = g->y0 + i * g->row_h, x0 = s_plates_options ? 0 : MX(L_X0);
+                float x1 = CTL_IS_BIND(r) ? g->bind_x1 : g->x1;
+                page_plate(px, x0 + (sel && !s_plates_options ? MU(8) : 0), x1, s_plates_options ? y + 2 : y,
+                           sel ? 1.25f : 1.0f);
+            }
     for (int i = 0; i < CTL_SHOWN && s_ctl_top + i < CTL_ROWS; i++) {
         int r = s_ctl_top + i, sel = focused && r == row;
-        float y = CTL_Y0 + i * ROW_H;
-        if (sel)
+        float y = g->y0 + i * g->row_h, base = y + g->row_h * 0.66f;
+        float x0 = s_plates_options ? 0 : MX(L_X0), x1 = CTL_IS_BIND(r) ? g->bind_x1 : g->x1;
+        (void)x0;
+        (void)x1;
+        if (!plates && sel) {
             page_fill(px, 0, y + 2, 10, ROW_H - 4, 0xE6E4FF, 0.95f, 0.85f);
+            page_fill(px, 10, y + 2, 440, ROW_H - 4, 0x6E64DC, 0.85f, 0.05f);
+        }
+        const char *name = NULL;
+        char v[48];
+        v[0] = 0;
         if (CTL_TOGGLE(r)) {                           /* the camera's On/Off rows */
-            if (sel)
-                page_fill(px, 10, y + 2, 440, ROW_H - 4, 0x6E64DC, 0.85f, 0.05f);
-            page_text_fit(px, m, s_ctl_toggle_name[CTL_TOGGLE_K(r)], CTL_NAME_X + 6, y + 19, 18,
-                          sel ? 0xF5EB5A : focused ? 0xE6E6EB : 0xA0A0A8, 0, 260);
-            const char *v = ctl_toggle_get(r) ? "On" : "Off";
-            char sv[16];
-            snprintf(sv, sizeof sv, "%s%s%s", sel ? "< " : "", v, sel ? " >" : "");   /* (Left / Right flip it too) */
-            page_text(px, m, sv, 441, y + 18, 15, sel ? 0xFFFFFF : 0xC8C8D0, 2);   /* (right, as the value rows below) */
-            continue;
+            name = s_ctl_toggle_name[CTL_TOGGLE_K(r)];
+            snprintf(v, sizeof v, "%s", ctl_toggle_get(r) ? "On" : "Off");
+        } else if (r == CTL_MOUSE) {
+            name = "Camera Sensitivity";
+            snprintf(v, sizeof v, "%d%%", ngb_bind_mouse_sensitivity());
+        } else if (r == CTL_PROMPTS) {
+            name = "Button Prompts";
+            snprintf(v, sizeof v, "%s", ngb_bind_prompts_name(ngb_bind_prompts()));
+        } else if (r == CTL_RES) {
+            name = "Button Resolution";
+            snprintf(v, sizeof v, "%s", ngb_bind_prompt_high() ? "High" : "Original");
+        } else if (r == CTL_DEF) {
+            name = "Default Controls";
         }
-        if (r == CTL_MOUSE) {
-            if (sel)
-                page_fill(px, 10, y + 2, 440, ROW_H - 4, 0x6E64DC, 0.85f, 0.05f);
-            page_text_fit(px, m, "Camera Sensitivity", CTL_NAME_X + 6, y + 19, 18,
-                          sel ? 0xF5EB5A : focused ? 0xE6E6EB : 0xA0A0A8, 0, 260);
-            char pct[16];
-            snprintf(pct, sizeof pct, "%s%d%%%s", sel ? "< " : "", ngb_bind_mouse_sensitivity(), sel ? " >" : "");
-            page_text(px, m, pct, 441, y + 18, 15, sel ? 0xFFFFFF : 0xC8C8D0, 2);   /* (right: clear of the bar at 446) */
-            continue;
-        }
-        if (r == CTL_PROMPTS) {
-            if (sel)
-                page_fill(px, 10, y + 2, 440, ROW_H - 4, 0x6E64DC, 0.85f, 0.05f);
-            page_text_fit(px, m, "Button Prompts", CTL_NAME_X + 6, y + 19, 18,
-                          sel ? 0xF5EB5A : focused ? 0xE6E6EB : 0xA0A0A8, 0, 260);
-            char v[32];
-            snprintf(v, sizeof v, "%s%s%s", sel ? "< " : "", ngb_bind_prompts_name(ngb_bind_prompts()), sel ? " >" : "");
-            page_text(px, m, v, 441, y + 18, 15, sel ? 0xFFFFFF : 0xC8C8D0, 2);   /* (right: clear of the bar at 446) */
-            continue;
-        }
-        if (r == CTL_RES) {
-            if (sel)
-                page_fill(px, 10, y + 2, 440, ROW_H - 4, 0x6E64DC, 0.85f, 0.05f);
-            page_text_fit(px, m, "Button Resolution", CTL_NAME_X + 6, y + 19, 18,
-                          sel ? 0xF5EB5A : focused ? 0xE6E6EB : 0xA0A0A8, 0, 260);
-            char v[32];
-            snprintf(v, sizeof v, "%s%s%s", sel ? "< " : "", ngb_bind_prompt_high() ? "High" : "Original",
-                     sel ? " >" : "");
-            page_text(px, m, v, 441, y + 18, 15, sel ? 0xFFFFFF : 0xC8C8D0, 2);
-            continue;
-        }
-        if (r == CTL_DEF) {                            /* Default Controls */
-            if (sel)
-                page_fill(px, 10, y + 2, 440, ROW_H - 4, 0x6E64DC, 0.85f, 0.05f);
-            page_text(px, m, "Default Controls", CTL_NAME_X + 6, y + 19, 19,
-                      sel ? 0xF5EB5A : focused ? 0xE6E6EB : 0xA0A0A8, 0);
+        if (name) {
+            const float nx = g->name_x + (sel ? SEL_DX(s_plates_options ? 0 : MU(8)) : 0);
+            float nw = 260;
+            if (sel && v[0] && r != CTL_MOUSE) {       /* (made smaller before it runs into the value's "<") */
+                const float k = (float)PAGE_TW / PAGE_W, gap = s_plates_options ? 8 : MU(10);
+                const float vw = text_width(&s_font_body, v, g->small * k, 1.0f) * 1.06f / k;
+                const float aw = text_width(&s_font_body, "<>", g->small * k, 1.0f) * 1.06f / k;
+                nw = vx - vw - aw - 3 * gap - (s_plates_options ? 14 : MU(14)) - nx;
+            }
+            page_text_sh(px, m, name, nx, base + (sel ? SEL_DROP(g->text) : 0), sel ? g->text * SEL_TEXT : g->text,
+                         sel ? (s_plates_options ? 0xF5EB5A : 0xFFFFFF) : dim, 0, nw > 40 ? nw : 40);
+            if (r == CTL_MOUSE) {                      /* a bar, as the game's volumes: its ends' values beside it */
+                const float end = s_plates_options ? 34 : MU(36), bw = s_plates_options ? 96 : MU(112);
+                const float bx1 = vx - end, bx0 = bx1 - bw, cy = base - g->small * 0.35f;
+                page_slider(px, m, bx0, bx1, cy, g->row_h * 0.5f, (ngb_bind_mouse_sensitivity() - 25) / 275.0f, v,
+                            g->small * 0.95f);
+
+            } else if (v[0] && !sel) {
+                page_text_sh(px, m, v, vx, base, g->small, 0xC8C8D0, 2, s_plates_options ? 0 : MU(150));
+            } else if (v[0]) {                         /* (Left / Right change it: arrows clear of the value) */
+                const float k = (float)PAGE_TW / PAGE_W, gap = s_plates_options ? 8 : MU(10);
+                const float vw = text_width(&s_font_body, v, g->small * k, 1.0f) * 1.06f / k;
+                const float aw = text_width(&s_font_body, ">", g->small * k, 1.0f) * 1.06f / k;
+                const float vc = vx - aw - gap - vw / 2;   /* the value's middle: its right arrow at vx */
+                page_text_sh(px, m, v, vc, base, g->small, 0xFFFFFF, 1, s_plates_options ? 0 : MU(150));
+                page_text_sh(px, m, "<", vc - vw / 2 - gap, base, g->small, 0xFFFFFF, 2, 0);
+                page_text_sh(px, m, ">", vx, base, g->small, 0xFFFFFF, 2, 0);
+            }
             continue;
         }
         r -= CTL_BIND0;                                /* an action's row: from here r is the action */
-        page_text_fit(px, m, ngb_bind_name(r), CTL_NAME_X + 6, y + 19, 18,
-                      sel ? 0xF5EB5A : focused ? 0xE6E6EB : 0xA0A0A8, 0, 186);
+        page_text_sh(px, m, ngb_bind_name(r), g->name_x + (sel ? SEL_DX(s_plates_options ? 0 : MU(8)) : 0), base + (sel ? SEL_DROP(g->text) : 0), sel ? g->text * SEL_TEXT : g->text,
+                     sel ? (s_plates_options ? 0xF5EB5A : 0xFFFFFF) : dim, 0, plates && s_plates_options ? 150 : g->name_w);
         for (int c = 0; c < 3; c++) {
-            char name[64];
+            char nm[64];
             int fixed = c == 2 && ngb_bind_pad_fixed(r), on = sel && c == s_ctl_col;
             const char *combo = c == 2 && !ngb_bind_get(r, 2) ? ngb_bind_pad_combo(r) : NULL;   /* the game's own two buttons */
-            float cx = s_ctl_cx[c], w = s_ctl_w[c];
-            page_fill(px, cx - w / 2, y + 3, w, ROW_H - 6, on ? 0x6E64DC : 0x14141C, on ? 0.9f : 0.55f,
-                      on ? 0.9f : 0.55f);
-            const float k = (float)PAGE_TW / PAGE_W, iy0 = (y + 5) * k, iy1 = (y + ROW_H - 5) * k;
+            float cx = g->cx[c], w = g->w[c], cy0 = y + g->row_h * 0.12f, ch = g->row_h * 0.76f;
+            if (plates && !s_plates_options) {         /* (no boxes: the chosen one's the pulsing blue, as a row's) */
+                if (on)
+                    glow_cell(cx - w / 2, cy0, cx + w / 2, cy0 + ch);
+            } else if (plates)                         /* (the chosen one in the game's lit plate's colour) */
+                page_fill(px, cx - w / 2, cy0, w, ch, on ? 0x8A7A52 : 0x14141C, on ? 0.9f : 0.7f, on ? 0.9f : 0.7f);
+            else
+                page_fill(px, cx - w / 2, cy0, w, ch, on ? 0x6E64DC : 0x14141C, on ? 0.9f : 0.55f, on ? 0.9f : 0.55f);
+            const float k = (float)PAGE_TW / PAGE_W, iy0 = (cy0 + g->row_h * 0.07f) * k, iy1 = (cy0 + ch - g->row_h * 0.07f) * k;
+            const float iw = (iy1 - iy0) / k * 0.5f;   /* a picture's half width, as tall as the cell's inside */
             int in = ngb_bind_get(r, c), set = ngb_pad_set_pad();
             float at[4];
             if (on && capturing)
-                snprintf(name, sizeof name, c == 2 ? (ngb_bind_pad_pair(r) ? "Press 1 or 2" : "Press a button") : "Press a key");
+                snprintf(nm, sizeof nm, c == 2 ? (ngb_bind_pad_pair(r) ? "Press 1 or 2" : "Press a button") : "Press a key");
             else if (fixed || (c == 2 && (in & BIND_PAD))) {   /* the controller's buttons as pictures, its set's */
                 int second = fixed ? -1 : BIND_PAD_SECOND(in);
                 int first = fixed ? (r >= A_CAM_UP ? P_COUNT + 1 : P_COUNT) : (in & 0xFF);
                 if (second >= 0) {                     /* two together */
-                    picture_icon(px, PAGE_TW, PAGE_TH, (cx - 25) * k, iy0, (cx - 6) * k, iy1,
+                    picture_icon(px, PAGE_TW, PAGE_TH, (cx - 2 * iw - 2) * k, iy0, (cx - 2) * k, iy1,
                                  ngb_pad_picture_p(set, first), at);
-                    picture_icon(px, PAGE_TW, PAGE_TH, (cx + 6) * k, iy0, (cx + 25) * k, iy1,
+                    picture_icon(px, PAGE_TW, PAGE_TH, (cx + 2) * k, iy0, (cx + 2 * iw + 2) * k, iy1,
                                  ngb_pad_picture_p(set, second), at);
-                    page_text_fit(px, m, "+", cx, y + 18, 15, 0xC8C8D0, 1, w - 6);
                 } else {
-                    picture_icon(px, PAGE_TW, PAGE_TH, (cx - 12) * k, iy0, (cx + 12) * k, iy1,
+                    picture_icon(px, PAGE_TW, PAGE_TH, (cx - iw) * k, iy0, (cx + iw) * k, iy1,
                                  ngb_pad_picture_p(set, first), at);
                 }
                 continue;
             } else if (c < 2 && in) {                  /* a key or mouse button: its keycap, as play's prompts */
-                key_icon(px, PAGE_TW, PAGE_TH, (cx - w / 2 + 4) * k, iy0, (cx + w / 2 - 4) * k, iy1, in);
+                key_icon(px, PAGE_TW, PAGE_TH, (cx - w / 2 + 3) * k, iy0, (cx + w / 2 - 3) * k, iy1, in);
                 continue;
             } else if (combo) {                        /* the game's own two buttons, dimmer (none bound here) */
                 int wr = ngb_bind_pad_combo_slot(r) == 8;   /* Wind Run's X + A, else Ninpo's Y + B */
-                picture_icon(px, PAGE_TW, PAGE_TH, (cx - 25) * k, iy0, (cx - 6) * k, iy1,
+                picture_icon(px, PAGE_TW, PAGE_TH, (cx - 2 * iw - 2) * k, iy0, (cx - 2) * k, iy1,
                              ngb_pad_picture_p(set, wr ? P_X : P_Y), at);
-                picture_icon(px, PAGE_TW, PAGE_TH, (cx + 6) * k, iy0, (cx + 25) * k, iy1,
+                picture_icon(px, PAGE_TW, PAGE_TH, (cx + 2) * k, iy0, (cx + 2 * iw + 2) * k, iy1,
                              ngb_pad_picture_p(set, wr ? P_A : P_B), at);
-                page_text_fit(px, m, "+", cx, y + 18, 15, 0x6E6E78, 1, w - 6);
                 continue;
             } else
-                ngb_bind_input_name(ngb_bind_get(r, c), name, sizeof name);
-            page_text_fit(px, m, name, cx, y + 18, 15,
+                ngb_bind_input_name(ngb_bind_get(r, c), nm, sizeof nm);
+            page_text_fit(px, m, nm, cx, base, g->small,
                           on && capturing ? 0xF5EB5A : on ? 0xFFFFFF : fixed || combo ? 0x6E6E78 : 0xC8C8D0, 1, w - 6);
         }
     }
-    /* how far down the list is: a thin bar at the right */
-    float bar_h = CTL_SHOWN * ROW_H, th = bar_h * CTL_SHOWN / CTL_ROWS, ty = bar_h * s_ctl_top / CTL_ROWS;
-    page_fill(px, 446, CTL_Y0 + 2, 2, bar_h - 4, 0x50505A, 0.6f, 0.6f);
-    page_fill(px, 446, CTL_Y0 + 2 + ty, 2, th - 4, 0xC8C4FF, 0.9f, 0.9f);
+    if (plates) {                                      /* the game's arrow plates: more above, more below */
+        if (!s_plates_options)
+            s_more[0] = s_more[1] = 0;
+        if (s_ctl_top > 0)
+            (s_plates_options ? page_more : page_more_at)(px, g->arrow_x, g->more_up_y, 1);
+        if (s_ctl_top + CTL_SHOWN < CTL_ROWS)
+            (s_plates_options ? page_more : page_more_at)(px, g->arrow_x, g->more_down_y, 0);
+    } else {
+        float bar_h = CTL_SHOWN * ROW_H, th = bar_h * CTL_SHOWN / CTL_ROWS, ty = bar_h * s_ctl_top / CTL_ROWS;
+        page_fill(px, 446, CTL_Y0 + 2, 2, bar_h - 4, 0x50505A, 0.6f, 0.6f);
+        page_fill(px, 446, CTL_Y0 + 2 + ty, 2, th - 4, 0xC8C4FF, 0.9f, 0.9f);
+    }
     const char *help = NULL;
     if (focused && row >= 0 && capturing)
         help = s_ctl_col != 2 ? "Press a key or mouse button (Esc cancels)."
@@ -1102,9 +1690,20 @@ static void draw_controls(uint32_t *px, uint8_t *m, int focused, int row)
              ? "B: change   Y / Delete: clear   (play only; the menus keep theirs)"
              : "A: change   X / Delete: clear   (play only; the menus keep theirs)";
     if (focused && help)
-        page_text_fit(px, m, help, 445, CTL_Y0 + CTL_SHOWN * ROW_H + 16, 14, 0xFFFFFF, 2, 440);
+        page_text_sh(px, m, help, g->help_x, g->help_y, s_plates_options ? 14 : 11.5f, 0xFFFFFF, g->help_align, g->help_w);
 }
 
+/* A value's bar on a settings row, centred on vc (page units), its line's base at base: lo and hi beside it */
+static void page_vol_bar(uint32_t *px, uint8_t *m, float vc, float base, int v, int lo, int hi)
+{
+    char t[8];
+    snprintf(t, sizeof t, "%d", v);
+    const float w = MU(104), cy = base - L_TEXT * 0.3f;
+    page_slider(px, m, vc - w / 2, vc + w / 2, cy, MU(16), (float)(v - lo) / (hi - lo), t, L_TEXT * 0.72f);
+}
+
+/* The page under the Settings tab: the categories' strip, then the chosen one's rows (SET_SHOWN of them, scrolled),
+ * the chosen row's description low on the right */
 static void draw_page(int focused, int cat, int row)
 {
     static uint32_t px[PAGE_TW * PAGE_TH];
@@ -1113,40 +1712,45 @@ static void draw_page(int focused, int cat, int row)
     memset(px, 0, sizeof px);
     memset(m, 0, sizeof m);   /* (page_text clears only each line's box) */
 
-    /* The strip, as the game's tabs have theirs: a dark bar fading out to
-     * the right, the chosen word light violet, the others grey. */
-    page_fill(px, 4, STRIP_Y, 442, STRIP_H, 0x14141C, 0.8f, 0.8f);   /* one colour behind all the words */
-    page_fill(px, 4, STRIP_Y + STRIP_H - 1.5f, 442, 1.5f, 0xB4B9D2, 0.6f, 0.6f);
-    /* The words at 17, or smaller until they fit with a fair gap between them (six do not at 17). */
-    float x = STRIP_X0, words = 0, gap = STRIP_GAP, fs = 17;
+    const int plates = piece_ok(0) && piece(0x187) && piece(0x186);
+    s_glow_on = 0;
+    s_more[0] = s_more[1] = 0;
+    if (plates) {
+        page_strip(px, MX(STRIP_X0M), MX(STRIP_X1M), MY(STRIP_YM));
+        page_fade_left(px, MX(STRIP_X0M), MX(STRIP_X0M + 56), MY(STRIP_YM), MY(STRIP_YM + 34));
+    }
+    else
+        page_fill(px, MX(STRIP_X0M), MY(STRIP_YM + 4), MX(STRIP_X1M) - MX(STRIP_X0M), MU(24), 0x14141C, 0.8f, 0.8f);
+    /* The words at the size of the game's (the Weapon page's), or smaller until they fit with a fair gap */
+    const float x0 = MX(86 + 16), room = MX(STRIP_X1M - 60) - x0;
+    float x = x0, words = 0, gap = 0, fs = 13.5f;
+    int shown = 0;
     for (;;) {
         words = 0;
-        int shown = 0;
+        shown = 0;
         for (int c = 0; c < CATS; c++)
             if (cat_shown(c)) {
                 words += text_width(&s_font_body, s_cat_name[c], fs * k, 1.0f) / k;
                 shown++;
             }
-        gap = (440 - 2 * STRIP_X0 - words) / (shown - 1);
-        if (gap >= 16 || fs <= 13)
+        gap = (room - words) / (shown - 1);
+        if (gap >= MU(18) || fs <= 10)
             break;
-        fs -= 1;
+        fs -= 0.5f;
     }
-    if (gap > STRIP_GAP)
-        gap = STRIP_GAP;
+    if (gap > MU(34))
+        gap = MU(34);
     for (int c = 0; c < CATS; c++) {
         if (!cat_shown(c)) {
             s_cat_x[c][0] = s_cat_x[c][1] = -1;     /* (no place for the mouse either) */
             continue;
         }
         float w = text_width(&s_font_body, s_cat_name[c], fs * k, 1.0f) / k;
-        int on = c == (cat == CAT_UNL ? CAT_CHEAT : cat), sel = focused && row < 0 && on;
-        if (sel)
-            page_fill(px, x - 6, STRIP_Y + 3, w + 12, STRIP_H - 6, 0x6E64DC, 0.75f, 0.75f);
-        page_text(px, m, s_cat_name[c], x, STRIP_Y + 19, fs,
-                  sel ? 0xFFFFFF : on ? 0xC8C4FF : 0x8C8C96, 0);
-        s_cat_x[c][0] = x - 6;
-        s_cat_x[c][1] = x + w + 6;
+        int on = c == cat, sel = focused && row < 0 && on;
+        page_text_sh(px, m, s_cat_name[c], x, MY(STRIP_YM + 22), fs,
+                     sel ? 0xF5EB5A : on ? 0xDCDCFF : 0x8C8C96, 0, 0);   /* (the game's: the page's own light, the others grey) */
+        s_cat_x[c][0] = x - gap / 2;
+        s_cat_x[c][1] = x + w + gap / 2;
         x += w + gap;
     }
 
@@ -1155,42 +1759,57 @@ static void draw_page(int focused, int cat, int row)
         upload(&s_tex[2], px);
         return;
     }
-    int n = cat_count(cat);
-    for (int i = 0; i < n; i++) {
+    int n = cat_count(cat), top = set_top(cat, n, focused ? row : -1);
+    if (plates)                                        /* the plates first, the chosen one last (as Controls') */
+        for (int pass = 0; pass < 2; pass++)
+            for (int i = top; i < n && i < top + SET_SHOWN; i++) {
+                int sel = focused && i == row;
+                if (sel == pass)
+                    page_plate(px, MX(L_X0) + (sel ? MU(12) : 0), MX(SET_X1M) + (sel ? MU(24) : 0),
+                               MY(L_Y0) + (i - top) * MU(L_PITCH), sel ? 1.25f : 1.0f);
+            }
+    for (int i = top; i < n && i < top + SET_SHOWN; i++) {
         int set = s_cat_rows[cat][i];
-        float y = ROW_Y0 + i * set_row_h(n);
+        float y = MY(L_Y0) + (i - top) * MU(L_PITCH), base = y + MU(L_PITCH) * 0.66f;
         int sel = focused && i == row;
         char val[48];
-        if (sel) {
-            page_fill(px, 0, y + 2, 10, set_row_h(n) - 4, 0xE6E4FF, 0.95f, 0.85f);
-            page_fill(px, 10, y + 2, 440, set_row_h(n) - 4, 0x6E64DC, 0.85f, 0.05f);
-        }
+        if (!plates && sel)
+            page_fill(px, MX(L_X0), y + 2, MX(SET_X1M) - MX(L_X0), MU(L_PITCH) - 4, 0x6E64DC, 0.85f, 0.05f);
         value_text(set, val, sizeof val);
-        page_text(px, m, s_label[set], 20, y + 18, 19,
-                  sel ? 0xF5EB5A : focused ? 0xE6E6EB : 0xA0A0A8, 0);
-        page_text(px, m, val, 350, y + 18, 19, sel ? 0xFFFFFF : 0xB4B4BC, 1);
-        if (sel && set == S_UNLOCKS)               /* a page, not a value */
-            page_text(px, m, ">", 428, y + 17, 17, 0xFFFFFF, 1);
-        else if (sel) {
-            page_text(px, m, "<", 272, y + 17, 17, 0xFFFFFF, 1);
-            page_text(px, m, ">", 428, y + 17, 17, 0xFFFFFF, 1);
+        const float vc = MX(SET_VAL_XM) + (sel ? MU(12) : 0);   /* (the chosen plate is further right) */
+        const float nx = MX(L_TEXT_X) + (sel ? SEL_DX(MU(12)) : 0);
+        float ax = 0, nw = MX(SET_VAL_XM - SET_VAL_W / 2 - 14) + (sel ? MU(12) : 0) - nx;   /* (the name's room) */
+        if (sel && !IS_ACTION(set) && !IS_VOL(set) && set != S_FOV) {   /* (out past a long value) */
+            const float k = (float)PAGE_TW / PAGE_W;
+            float vw = text_width(&s_font_body, val, L_TEXT * 0.92f * k, 1.0f) * 1.06f / k;
+            vw = vw > MU(SET_VAL_W) ? MU(SET_VAL_W) : vw;
+            ax = vw / 2 + MU(12) > MU(64) ? vw / 2 + MU(12) : MU(64);
+            if (vc - ax - MU(24) - nx < nw)            /* (the name made smaller before it runs into the "<") */
+                nw = vc - ax - MU(24) - nx;
+        }
+        page_text_sh(px, m, s_label[set], nx, base + (sel ? SEL_DROP(L_TEXT) : 0),
+                     sel ? L_TEXT * SEL_TEXT : L_TEXT, sel ? 0xFFFFFF : focused ? 0xE6E6EB : 0xA0A0A8, 0, nw);
+        if (IS_VOL(set)) {                             /* the Options menu's bar, its ends' values beside it */
+            page_vol_bar(px, m, vc, base, ngb_pc_setting(set), 0, 100);
+            continue;
+        }
+        if (set == S_FOV) {                            /* (the same: 50, the game's own, to 100) */
+            page_vol_bar(px, m, vc, base, ngb_pc_setting(set) ? ngb_pc_setting(set) : 50, 50, 100);
+            continue;
+        }
+        page_text_sh(px, m, val, vc, base, L_TEXT * 0.92f, sel ? 0xFFFFFF : 0xB4B4BC, 1, MU(SET_VAL_W));
+        if (ax > 0) {
+            page_text_sh(px, m, "<", vc - ax, base, L_TEXT, 0xFFFFFF, 1, 0);
+            page_text_sh(px, m, ">", vc + ax, base, L_TEXT, 0xFFFFFF, 1, 0);
         }
     }
+    const float mid = MX((L_X0 + SET_X1M) / 2);       /* more above, more below: the game's arrow plates, mid-list */
+    if (top > 0)
+        page_more_at(px, mid, MY(L_Y0 - 19), 1);
+    if (top + SET_SHOWN < n)
+        page_more_at(px, mid, MY(L_Y0 + SET_SHOWN * L_PITCH + 4), 0);
     if (focused && row >= 0 && row < n)
-        {   /* a help of two lines: split at its \n */
-            const char *h = s_help[s_cat_rows[cat][row]], *nl = strchr(h, '\n');
-            const int hy = n > 8 ? 4 : 0;
-            char first[160];
-            if (nl && (size_t)(nl - h) < sizeof first) {
-                memcpy(first, h, (size_t)(nl - h));
-                first[nl - h] = 0;
-                page_text_fit(px, m, first, 445, SET_HELP_Y + hy, 15, 0xFFFFFF, 2, 440);
-                page_text_fit(px, m, nl + 1, 445, SET_HELP_Y + hy + 18, 15, 0xFFFFFF, 2, 440);
-            } else {
-                page_text_fit(px, m, h, 445, SET_HELP_Y + hy, 15, 0xFFFFFF, 2, 440);
-            }
-        }
-
+        page_desc(px, m, s_help[s_cat_rows[cat][row]]);
     upload(&s_tex[2], px);
 }
 
@@ -2389,6 +3008,90 @@ static void restore(const Saved *s) { ebx = s->s_ebx; esi = s->s_esi; edi = s->s
 void sub_002216B0(void);
 void sub_00221170(void);
 void sub_001E3400(void);
+void sub_001E3250(void);
+void sub_0031E790(void);
+void sub_001DB4B0(void);
+
+/* ---------- the game's volumes ----------
+ *
+ * OPTIONS' Audio Settings: Music, Sound Effects and Voice, 0-100, the system data's bytes 0x87-0x89 (live at
+ * 0xDB9380: 0xDB9407-0xDB9409; the Options menu works on its copy at 0xDA4260, put back and saved as it closes,
+ * sub_0017CC20). Set here as that page sets them (src/recomp/gen: sub_0017EB1A): Music through sub_001E3250, Sound
+ * Effects into 0x44D458/0x44D45C, Voice into 0x44D460 and sub_0031E790. The pause menu's changes are saved as the
+ * game saves the system data (sub_001DB4B0: its checksum, then the file) when the row or the page is left. */
+int ngb_recomp_menu_active(void);   /* src/pc_menu.c */
+static int s_vol_dirty;
+static uint32_t s_vol_at;
+static void volume_flush(void);
+
+int ngb_volume(int k)
+{
+    if (k < 0 || k > 2)
+        return 0;
+    return ngb_recomp_menu_active() ? MEM8(0xDA42E7 + k) : MEM8(0xDB9407 + k);
+}
+
+/* The game's own table of them (0x42D3A9: per volume its lowest, highest and default; OPTIONS' Default Settings,
+ * sub_001DA8A0) */
+int ngb_volume_default(int k) { return k >= 0 && k <= 2 ? MEM8(0x42D3AB + 3 * k) : 60; }
+
+void ngb_volume_set(int k, int v)
+{
+    if (k < 0 || k > 2)
+        return;
+    const int lo = MEM8(0x42D3A9 + 3 * k), hi = MEM8(0x42D3AA + 3 * k);
+    v = v < lo ? lo : v > hi ? hi : v;
+    MEM8(0xDB9407 + k) = (uint8_t)v;
+    if (ngb_recomp_menu_active())
+        MEM8(0xDA42E7 + k) = (uint8_t)v;                /* (the Options menu's copy, put back as it closes) */
+    else
+        s_vol_dirty = 1;                               /* (saved as the row is left, the page or the pause menu closed) */
+    Saved sv;
+    save(&sv);
+    const uint32_t s_eax = eax, s_ecx = ecx, s_edx = edx;
+    esp = (esp - 0x40) & ~0xFu;
+    if (k == 0) {
+        eax = (uint32_t)v;
+        PUSH32(esp, 0);
+        sub_001E3250();
+    } else if (k == 1) {
+        MEM32(0x44D45C) = (uint32_t)v;
+        MEM32(0x44D458) = (uint32_t)v;
+    } else {
+        MEM32(0x44D460) = (uint32_t)v;
+        PUSH32(esp, 0);
+        sub_0031E790();
+    }
+    eax = s_eax; ecx = s_ecx; edx = s_edx;
+    restore(&sv);
+    s_vol_at = SDL_GetTicks();                         /* (saved 300 ms after the last change: ngb_volume_tick) */
+}
+
+/* Each frame (src/cheats.c's frame tick, the game's thread): a volume changed in the pause menu saved once it has
+ * stayed 300 ms -- held Left / Right, or Default Settings' three, one save */
+void ngb_volume_tick(void)
+{
+    if (s_vol_dirty && SDL_GetTicks() - s_vol_at >= 300)
+        volume_flush();
+}
+
+/* The pause menu's volume changes saved */
+static void volume_flush(void)
+{
+    if (!s_vol_dirty || MEM8(0xD7D2BE))                /* (the system data unusable, its load failed: not saved) */
+        return;
+    s_vol_dirty = 0;
+    Saved sv;
+    save(&sv);
+    const uint32_t s_eax = eax, s_ecx = ecx, s_edx = edx;
+    esp = (esp - 0x40) & ~0xFu;
+    PUSH32(esp, 0);
+    sub_001DB4B0();
+    eax = s_eax; ecx = s_ecx; edx = s_edx;
+    restore(&sv);
+    fprintf(stderr, "[SETTINGS] volumes saved: music %d, effects %d, voice %d\n", MEM8(0xDB9407), MEM8(0xDB9408),
+            MEM8(0xDB9409));
+}
 
 static void play_sound(int which)
 {
@@ -2448,7 +3151,6 @@ static void sprite(uint32_t id, int x, int y, int z, uint8_t anchor, float sx, f
 /* ---------- the page, each frame ---------- */
 
 int ngb_pause_tab_key(int *focus);   /* src/ingame_menu.c */
-void ngb_pause_tab_hold(void);
 void ngb_menu_mark(void);            /* src/menu_mouse.c */
 #include "menu_mouse.h"
 
@@ -2469,43 +3171,48 @@ static int s_focus, s_row = -1, s_cat;
 /* The page's rows for the mouse: 0-4 a row of the category, 64 + c the
  * strip's word c. */
 #define HIT_CAT 64
+#define HIT_MORE 100              /* + 0 the arrow plate above the list, + 1 below */
 #define HIT_CTL 128
 
 /* Controls' list at (x, y) in page units: HIT_CTL + row * 4 + the column (3 its name), or -1. */
-static int ctl_hit(float x, float y)
+static int ctl_hit(const CtlGeo *g, float x, float y)
 {
-    if (x < 0 || x >= PAGE_W || y < CTL_Y0 || y >= CTL_Y0 + CTL_SHOWN * ROW_H)
+    if (x < 0 || x >= PAGE_W || y < g->y0 || y >= g->y0 + CTL_SHOWN * g->row_h)
         return -1;
-    int r = s_ctl_top + (int)((y - CTL_Y0) / ROW_H), c = 3;
+    int r = s_ctl_top + (int)((y - g->y0) / g->row_h), c = 3;
     if (r >= CTL_ROWS)
         return -1;
     if (!CTL_IS_BIND(r))
         c = 0;                                        /* the settings, Default Controls: anywhere on it */
     for (int i = 0; i < 3 && CTL_IS_BIND(r); i++)
-        if (fabsf(x - s_ctl_cx[i]) <= s_ctl_w[i] / 2)
+        if (fabsf(x - g->cx[i]) <= g->w[i] / 2)
             c = i;
     return HIT_CTL + r * 4 + c;
 }
 
 int ngb_pause_tab_hit(float x, float y, int *zone)
 {
-    x -= PAGE_X;
-    y -= PAGE_Y;
+    x = (x - PG_X) / PG_S;                             /* (the page's units: drawn larger, layout_*) */
+    y = (y - PG_Y) / PG_S;
     *zone = 0;
-    if (y >= STRIP_Y && y < STRIP_Y + STRIP_H) {
+    for (int k = 0; k < 2; k++)                        /* the arrow plates (s_more: their middles) */
+        if (s_more[k] > 0 && fabsf(y - s_more[k]) < MU(11) && fabsf(x - s_more_x) < MU(18))
+            return HIT_MORE + k;
+    if (y >= MY(STRIP_YM) && y < MY(STRIP_YM + 33)) {
         for (int c = 0; c < CATS; c++)
             if (x >= s_cat_x[c][0] && x < s_cat_x[c][1])
                 return HIT_CAT + c;
         return -1;
     }
     if (s_cat == CAT_CTL)
-        return ctl_hit(x, y);
-    int rh = set_row_h(cat_count(s_cat));
-    if (x < 0 || x >= PAGE_W || y < ROW_Y0 || y >= ROW_Y0 + cat_count(s_cat) * rh)
+        return ctl_hit(&s_geo_pz, x, y);
+    int n = cat_count(s_cat), top = s_set_top[s_cat], shown = n - top < SET_SHOWN ? n - top : SET_SHOWN;
+    if (x < MX(L_X0) || x >= MX(SET_X1M + 24) || y < MY(L_Y0) || y >= MY(L_Y0) + shown * MU(L_PITCH))
         return -1;
-    if (x >= 262)
-        *zone = x < 350 ? -1 : 1;
-    return (int)((y - ROW_Y0) / rh);
+    int r = top + (int)((y - MY(L_Y0)) / MU(L_PITCH));
+    if (x >= MX(SET_VAL_XM - SET_VAL_W / 2 - 10) && r < n && !IS_ACTION(s_cat_rows[s_cat][r]))   /* (right of the names') */
+        *zone = x < MX(SET_VAL_XM) ? -1 : 1;
+    return r;
 }
 
 /* A key on Controls' list (row its row); strip: up from the first row and down
@@ -2600,11 +3307,29 @@ static void ctl_mouse(int r, int *row)
         s_ctl_col = c;
 }
 
+int ngb_pc_setting_default(int which);   /* src/ingame_menu.c */
+void ngb_cheats_lock(void);
+
+/* A page's Default Settings (its settings as at the first start) or Cheats' Lock Cheats */
+static void page_action(int set)
+{
+    if (set == S_LOCKCHEATS) {
+        ngb_cheats_lock();
+        s_row = -1;                                   /* (Cheats gone from the strip: pt_draw moves on) */
+        return;
+    }
+    for (int i = 0; i < CAT_ROWS && s_cat_rows[s_cat][i] >= 0; i++) {
+        int w = s_cat_rows[s_cat][i];
+        if (!IS_ACTION(w))
+            ngb_pc_set_setting(w, ngb_pc_setting_default(w));
+    }
+}
+
 /* Each frame the tab is the chosen one (from the tab row's pass): the pad,
  * then the page. */
 static void pt_draw(void)
 {
-    if (!cat_shown(s_cat == CAT_UNL ? CAT_CHEAT : s_cat)) {   /* (on Cheats, now locked: the next one) */
+    if (!cat_shown(s_cat)) {   /* (on Cheats, now locked: the next one) */
         s_cat = CAT_CHEAT + 1;
         s_row = -1;
     }
@@ -2619,7 +3344,23 @@ static void pt_draw(void)
     }
     if (key & K_ROW) {                                /* the mouse on a row or a category */
         int r = key & 0xFFFF;
-        if (r >= HIT_CTL && s_cat == CAT_CTL) {      /* a cell of Controls' list */
+        if (r == HIT_MORE || r == HIT_MORE + 1) {    /* an arrow plate: the row past the shown ones */
+            int down = r == HIT_MORE + 1;
+            if (s_cat == CAT_CTL) {
+                int to = down ? s_ctl_top + CTL_SHOWN : s_ctl_top - 1;
+                if (to >= 0 && to < CTL_ROWS) {
+                    s_row = to;
+                    ctl_scroll(s_row);
+                    play_sound(1);
+                }
+            } else {
+                int to = down ? s_set_top[s_cat] + SET_SHOWN : s_set_top[s_cat] - 1;
+                if (to >= 0 && to < n) {
+                    s_row = to;
+                    play_sound(1);
+                }
+            }
+        } else if (r >= HIT_CTL && s_cat == CAT_CTL) {      /* a cell of Controls' list */
             ctl_mouse(r, &s_row);
         } else if (r >= HIT_CAT && r < HIT_CAT + CATS) {
             if (s_row >= 0 || r - HIT_CAT != s_cat) {
@@ -2633,26 +3374,7 @@ static void pt_draw(void)
         }
         key = 0;
     }
-    if (key == K_BACK && s_cat == CAT_UNL) {         /* Unlocks: back to Cheats, on its row */
-        ngb_pause_tab_hold();
-        s_focus = 1;
-        s_cat = CAT_CHEAT;
-        for (s_row = 0; s_cat_rows[CAT_CHEAT][s_row] != S_UNLOCKS; s_row++)
-            ;
-        play_sound(3);
-        key = 0;
-    }
-    /* (not Controls': its rows outnumber the table's -- read past it, a row of its list could come out as
-     * the Unlocks row, and A on Invert Camera X opened Unlocks instead, #129) */
-    if ((key == K_OK || key == K_RIGHT || key == K_LEFT) && s_cat != CAT_CTL && s_row >= 0 && s_row < n &&
-        s_cat_rows[s_cat][s_row] == S_UNLOCKS) {     /* Cheats' Unlocks row: its page */
-        if (key != K_LEFT) {
-            s_cat = CAT_UNL;
-            s_row = 0;
-            play_sound(6);
-        }
-        key = 0;
-    }
+
     if (s_focus && !was)
         s_row = -1;                                   /* in: on the strip */
     if (s_cat == CAT_CTL && s_row >= 0 && key)
@@ -2682,16 +3404,27 @@ static void pt_draw(void)
             do
                 s_cat = (s_cat + (key == K_LEFT ? CATS - 1 : 1)) % CATS;
             while (!cat_shown(s_cat));                /* (past Cheats while they are locked) */
+        } else if (IS_ACTION(s_cat_rows[s_cat][s_row])) {   /* A only: never on Left / Right */
+            if (key != K_OK)
+                break;
+            page_action(s_cat_rows[s_cat][s_row]);
+            play_sound(6);
+            break;
         } else {
             change(s_cat_rows[s_cat][s_row], key == K_LEFT ? -1 : 1);
         }
         play_sound(1);
         break;
     }
-    if (s_row < 0 && s_cat == CAT_UNL)
-        s_cat = CAT_CHEAT;                            /* up out of Unlocks: the strip, on Cheats */
     if (s_focus != was)
         play_sound(s_focus ? 6 : 3);                  /* in, as a tab's page; back */
+    {   /* the volumes saved once left: their row, or the page */
+        static int vrow = -2, vcat = -1;
+        if (!s_focus || s_row != vrow || s_cat != vcat)
+            volume_flush();
+        vrow = s_focus ? s_row : -2;
+        vcat = s_cat;
+    }
     for (int i = 0; i < S_COUNT; i++)
         vals[i] = ngb_pc_setting(i);
     /* what is drawn, each part in bits of its own (the list's top, past 15 since the quick menu's actions,
@@ -2700,6 +3433,12 @@ static void pt_draw(void)
                 (s_cat == CAT_CTL ? s_ctl_top & 0x3F : 0) << 12 | (int)((unsigned)cat_shown(CAT_CHEAT) << 31);
     if (s_cat == CAT_CTL)                             /* and the bindings, and waiting for one, and the pad's set */
         shown ^= (int)(pic_gen() & 0x7FF) << 1 ^ ngb_bind_capturing() ^ ngb_pad_set_pad() << 25;
+    static int ready_drawn = -1;                       /* (the game's pieces readable since: drawn again with them) */
+    const int ready = plate_kind() | (piece(0x186) && piece(0x187)) << 1 | (piece(0x1F1) != NULL) << 2;
+    if (ready != ready_drawn) {
+        ready_drawn = ready;
+        s_drawn.page = -1;
+    }
     if (s_drawn.page != 0 || s_focus != s_drawn.focused || shown != s_drawn.row ||
         memcmp(vals, s_drawn.vals, sizeof vals)) {
         draw_page(s_focus, s_cat, s_row);
@@ -2710,7 +3449,8 @@ static void pt_draw(void)
         s_drawn.row = shown;
         memcpy(s_drawn.vals, vals, sizeof vals);
     }
-    sprite(PT_SPRITE + 2, PAGE_X, PAGE_Y, 0x1CC, 0, 1.0f, 1.0f, 1.0f, 1.0f);
+    sel_glow(s_focus);
+    sprite(PT_SPRITE + 2, PG_X, PG_Y, 0x1CC, 0, PG_S, PG_S, 1.0f, 1.0f);
 }
 
 /* ---------- Are you sure? ---------- */
@@ -2905,7 +3645,7 @@ int ngb_confirm_is_open(void) { return s_dlg_open; }
  * right click) closes it and the menu goes back from the page under it. */
 #define OV_SPRITE (PT_SPRITE + 11)
 #define OV_TEX    (PT_TEX + 11)
-#define OV_X 62                       /* in the menu's 720x480: over the page */
+#define OV_X 99                       /* in the menu's 720x480: over the page, centred (450 x OV_S wide) */
 #define OV_Y 86
 #define OV_H 270                      /* of PAGE_H drawn */
 #define OV_S 1.16f                    /* drawn larger */
@@ -2952,12 +3692,14 @@ static void ov_draw(void)
         page_fill(px, (float)x, OV_H - 3.5f, 1, 1.5f, 0xA08A48, a, a);
     }
     page_text(px, m, "Controls", 14, 28, 22, 0xC8C4FF, 0);
+    s_plates_options = 1;
     draw_controls(px, m, 1, s_ov_row);
+    s_plates_options = 0;
     s_game_font = game;
     upload(&s_ov_tex, px);
 }
 
-int ngb_controls_hit(float x, float y) { return ctl_hit((x - OV_X) / OV_S, (y - OV_Y) / OV_S); }
+int ngb_controls_hit(float x, float y) { return ctl_hit(&s_geo_ov, (x - OV_X) / OV_S, (y - OV_Y) / OV_S); }
 
 /* Each frame of the Options menu (src/pc_menu.c's description picker): want
  * while the page that opens the panel is the one up. */
@@ -3019,6 +3761,171 @@ void ngb_controls_panel_tick(int want)
 }
 
 int ngb_controls_panel_open(void) { return s_ov_open > 0; }
+
+/* ---------- RECOMP SETTINGS' scroll marks ----------
+ *
+ * A page with more rows than it shows (src/pc_menu.c, pc_scroll_window): a small triangle over its first row shown
+ * while rows are above it, and under its last while rows are below, in the silver of the game's own arrows (the
+ * Costume Selection's), over a dark edge as the menu's letters have. One texture, the up one in its top half. */
+#define SM_SPRITE (PT_SPRITE + 14)    /* the up one; the down one SM_SPRITE2 */
+#define SM_SPRITE2 (PT_SPRITE + 16)
+#define SM_TEX    (PT_TEX + 14)       /* the up one's; the down one's SM_TEX2 */
+#define SM_TEX2   (PT_TEX + 16)
+#define SM_W 28                       /* in the menu's 720x480 */
+#define SM_H 13
+#define SM_TW 64                      /* their textures */
+#define SM_TH 32
+static GuestTex s_sm_tex[2];
+static volatile uint64_t s_sm_ms;     /* when the marks were last drawn, and where (the menu's units) */
+static volatile float s_sm_at[2], s_sm_cx;
+static uint32_t s_sm_entry[2], s_sm_def[2];
+
+/* How much of the texel (x, y) of a half (64 x 32, the tip at the top) the triangle covers, grown by g texels */
+static float sm_cover(int x, int y, float g)
+{
+    int in = 0;
+    for (int j = 0; j < 4; j++)
+        for (int i = 0; i < 4; i++) {
+            float px_ = x + (i + 0.5f) / 4, py_ = y + (j + 0.5f) / 4;
+            float t = (py_ - 6) / 20;                 /* 0 the tip, 1 the base */
+            float half = 26 * t;                      /* the half width there */
+            if (py_ >= 6 - g && py_ <= 26 + g && fabsf(px_ - 32) <= half + g * 1.4f)
+                in++;
+        }
+    return in / 16.0f;
+}
+
+static int sm_ready(void)
+{
+    if (s_sm_def[0])
+        return 1;
+    for (int k = 0; k < 2; k++)
+        if (!s_sm_tex[k].hdr && !make_texture(&s_sm_tex[k], SM_TW, SM_TH, 0x2A))
+            return 0;
+    static uint32_t px[2][SM_TW * SM_TH];
+    for (int y = 0; y < SM_TH; y++)
+        for (int x = 0; x < SM_TW; x++) {
+            float a = sm_cover(x, y, 0), edge = sm_cover(x, y, 3.0f) * 0.75f;
+            uint32_t rgb = mix(0xF2F2F2, 0x9C9C9C, fminf(fmaxf((y - 6) / 20.0f, 0), 1)) & 0xFFFFFF;   /* lighter at the tip */
+            float oa = a + edge * (1 - a);
+            uint32_t c = (uint32_t)lroundf(oa * 255) << 24 | (mix(0, rgb, oa > 0 ? a / oa : 0) & 0xFFFFFF);
+            px[0][y * SM_TW + x] = c;                       /* the up one */
+            px[1][(SM_TH - 1 - y) * SM_TW + x] = c;         /* the down one, turned over */
+        }
+    for (int k = 0; k < 2; k++) {
+        upload(&s_sm_tex[k], px[k]);
+        s_sm_entry[k] = xbox_HeapAlloc(8, 8);
+        MEM32(s_sm_entry[k]) = s_sm_tex[k].hdr;
+        MEM32(s_sm_entry[k] + 4) = s_sm_tex[k].hdr;
+        uint32_t d = xbox_HeapAlloc(0x18, 8);
+        MEMF(d) = 0; MEMF(d + 4) = 0; MEMF(d + 8) = 1; MEMF(d + 12) = 1;
+        MEM32(d + 0x10) = k ? SM_TEX2 : SM_TEX;
+        MEM16(d + 0x14) = SM_W;
+        MEM16(d + 0x16) = SM_H;
+        s_sm_def[k] = d;
+    }
+    return 1;
+}
+
+/* ---------- the chosen row's pulsing blue ----------
+ *
+ * As the game's lists light their chosen item: a blue inside its plate, pulsing. The page is drawn only when it
+ * changes, so the blue is a sprite of its own, under the page (its plates' insides let it through), each frame. */
+#define GL_SPRITE (PT_SPRITE + 17)
+#define GL_TEX    (PT_TEX + 17)
+#define GL_TW GLM_W
+#define GL_TH GLM_H
+static GuestTex s_gl_tex;
+static uint32_t s_gl_entry, s_gl_def;
+
+static int gl_ready(void)
+{
+    if (s_gl_def)
+        return 1;
+    if (!s_gl_tex.hdr && !make_texture(&s_gl_tex, GL_TW, GL_TH, 0x2A))
+        return 0;
+    static uint32_t px[GL_TW * GL_TH];
+    for (int y = 0; y < GL_TH; y++)
+        for (int x = 0; x < GL_TW; x++) {
+            float v = fabsf((y + 0.5f) / GL_TH - 0.5f) * 2, u = fabsf((x + 0.5f) / GL_TW - 0.5f) * 2;
+            float a = 1.0f;                                         /* (solid: the plate's inside is its shape) */
+            (void)u;
+            uint32_t rgb = mix(0x8C88E8, 0x4A46B4, v);             /* the game's lavender, lighter along its middle */
+            px[y * GL_TW + x] = (uint32_t)lroundf(a * 255) << 24 | (rgb & 0xFFFFFF);
+        }
+    upload(&s_gl_tex, px);
+    s_gl_entry = xbox_HeapAlloc(8, 8);
+    MEM32(s_gl_entry) = s_gl_tex.hdr;
+    MEM32(s_gl_entry + 4) = s_gl_tex.hdr;
+    uint32_t d = xbox_HeapAlloc(0x18, 8);
+    MEMF(d) = 0; MEMF(d + 4) = 0; MEMF(d + 8) = 1; MEMF(d + 12) = 1;
+    MEM32(d + 0x10) = GL_TEX;
+    MEM16(d + 0x14) = GL_TW;
+    MEM16(d + 0x16) = GL_TH;
+    s_gl_def = d;
+    return 1;
+}
+
+/* Each frame the page is up: the blue under the chosen row's inside (page units, s_glow), pulsing */
+static void sel_glow(int focused)
+{
+    if (!focused || !s_glow_on || !gl_ready())
+        return;
+    if (s_glow_dirty) {                                /* the blue in the chosen plate's shape (s_glow_mask) */
+        static uint32_t gp[GL_TW * GL_TH];
+        for (int y = 0; y < GL_TH; y++) {
+            float v = fabsf((y + 0.5f) / GL_TH - 0.5f) * 2;
+            uint32_t rgb = mix(0x8C88E8, 0x4A46B4, v) & 0xFFFFFF;
+            for (int x = 0; x < GL_TW; x++)
+                gp[y * GL_TW + x] = (uint32_t)s_glow_mask[y * GL_TW + x] << 24 | rgb;
+        }
+        upload(&s_gl_tex, gp);
+        s_glow_dirty = 0;
+    }
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    double t = ts.tv_sec + ts.tv_nsec * 1e-9;
+    float a = 0.86f + 0.14f * (float)sin(t * 6.2831853 / 1.3);   /* (the game's: a gentle pulse, never faint) */
+    float x = PG_X + s_glow[0] * PG_S, y = PG_Y + s_glow[1] * PG_S;
+    float w = (s_glow[2] - s_glow[0]) * PG_S, h = (s_glow[3] - s_glow[1]) * PG_S;
+    sprite(GL_SPRITE, (int)lroundf(x), (int)lroundf(y), 0x1CA, 0, w / GL_TW, h / GL_TH, 1.0f, a);
+}
+
+/* From the page's drawing: the marks for rows above and below what is shown, centred on the rows' plates (the
+ * game's sprite 0x246, from x), over the first plate's top and under the last's (its top last_y) */
+void ngb_scroll_marks(int above, int below, int x, int first_y, int last_y)
+{
+    if ((!above && !below) || !sm_ready())
+        return;
+    uint32_t def = sprite_def(0x246);
+    const float k = MEMF(0x415424);                    /* (the plates' scale, as the page draws them) */
+    int w = (int)lroundf((def ? MEM16(def + 0x14) : 220) * k), h = 36;   /* (the plate: its texture's rows 0-35) */
+    int cx = x + w / 2 - SM_W / 2;
+    if (above)
+        sprite(SM_SPRITE, cx, first_y - SM_H - 2, 0x1C2, 0, 1.0f, 1.0f, 1.0f, 1.0f);
+    if (below)
+        sprite(SM_SPRITE2, cx, last_y + h + 2, 0x1C2, 0, 1.0f, 1.0f, 1.0f, 1.0f);
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    s_sm_ms = (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
+    s_sm_at[0] = above ? (float)(first_y - SM_H / 2 - 2) : -1000;
+    s_sm_at[1] = below ? (float)(last_y + h + 2 + SM_H / 2) : -1000;
+    s_sm_cx = (float)(cx + SM_W / 2);
+}
+
+/* For the mouse (the main thread): -1 on the up mark, 1 on the down one, while they are drawn; else 0 */
+int ngb_scroll_mark_hit(float x, float y)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint64_t now = (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
+    if (now - s_sm_ms > 150 || fabsf(x - s_sm_cx) > SM_W)
+        return 0;
+    for (int k = 0; k < 2; k++)
+        if (fabsf(y - s_sm_at[k]) < SM_H)
+            return k ? 1 : -1;
+    return 0;
+}
 
 /* Debugging (NGB_SPRITE_RANGE_DUMP=lo-hi, hex ids): each sprite of the range's definition, and each
  * texture they use whole, as PPM in the working directory -- once. */
@@ -3492,6 +4399,7 @@ void ngb_restart_to_menu(void);
 void ngb_quit_to_desktop(void);
 
 #define EXIT_ROWS 3
+#define EXIT_X1M 380                  /* its rows' right (the menu's units) */
 static const char *const s_exit_label[EXIT_ROWS] = { "Return to Game", "Return to Main Menu", "Exit Game" };
 static const char *const s_exit_help[EXIT_ROWS] = {
     "Closes this menu.",
@@ -3507,18 +4415,26 @@ static void draw_exit_page(int focused, int row, int armed)
     static uint8_t m[PAGE_TW * PAGE_TH];
     memset(px, 0, sizeof px);
     memset(m, 0, sizeof m);   /* (page_text clears only each line's box) */
+    const int plates = piece_ok(0);                    /* (as the Settings page's rows: the game's list) */
+    s_glow_on = 0;
+    if (plates)                                        /* the plates first, the chosen one last (as Controls') */
+        for (int pass = 0; pass < 2; pass++)
+            for (int i = 0; i < EXIT_ROWS; i++) {
+                int sel = focused && i == row;
+                if (sel == pass)
+                    page_plate(px, MX(L_X0) + (sel ? MU(12) : 0), MX(EXIT_X1M) + (sel ? MU(24) : 0),
+                               MY(L_Y0) + i * MU(L_PITCH), sel ? 1.25f : 1.0f);
+            }
     for (int i = 0; i < EXIT_ROWS; i++) {
-        float y = 12 + i * (ROW_H + 4);
+        float y = MY(L_Y0) + i * MU(L_PITCH), base = y + MU(L_PITCH) * 0.66f;
         int sel = focused && i == row;
-        if (sel) {
-            page_fill(px, 0, y + 2, 10, ROW_H - 4, 0xE6E4FF, 0.95f, 0.85f);
-            page_fill(px, 10, y + 2, 440, ROW_H - 4, 0x6E64DC, 0.85f, 0.05f);
-        }
-        page_text(px, m, s_exit_label[i], 20, y + 19, 20,
-                  sel ? 0xF5EB5A : focused ? 0xE6E6EB : 0xA0A0A8, 0);
+        if (!plates && sel)
+            page_fill(px, MX(L_X0), y + 2, MX(EXIT_X1M) - MX(L_X0), MU(L_PITCH) - 4, 0x6E64DC, 0.85f, 0.05f);
+        page_text_sh(px, m, s_exit_label[i], MX(L_TEXT_X) + (sel ? SEL_DX(MU(12)) : 0), base + (sel ? SEL_DROP(L_TEXT) : 0),
+                     sel ? L_TEXT * SEL_TEXT : L_TEXT, sel ? 0xFFFFFF : focused ? 0xE6E6EB : 0xA0A0A8, 0, 0);
     }
     if (focused && row >= 0 && row < EXIT_ROWS && !armed)   /* (not under the box: it showed through it) */
-        page_text(px, m, s_exit_help[row], 445, 12 + EXIT_ROWS * (ROW_H + 4) + 18, 15, 0xFFFFFF, 2);
+        page_desc(px, m, s_exit_help[row]);
     upload(&s_tex[2], px);
 }
 
@@ -3530,7 +4446,8 @@ static void pt_exit_draw(void)
             s_drawn.page = 1;
             s_drawn.row = -2;
         }
-        sprite(PT_SPRITE + 2, PAGE_X, PAGE_Y, 0x1CC, 0, 1.0f, 1.0f, 1.0f, 1.0f);
+        sel_glow(s_focus);
+    sprite(PT_SPRITE + 2, PG_X, PG_Y, 0x1CC, 0, PG_S, PG_S, 1.0f, 1.0f);
         int r = ngb_confirm_tick();
         if (r == 1) {
             if (s_exit_row == 1)
@@ -3582,14 +4499,15 @@ static void pt_exit_draw(void)
     }
     if (s_focus != was && !(key == K_OK && s_exit_row == 0))
         play_sound(s_focus ? 6 : 3);
-    int shown = s_exit_row * 4 + s_exit_armed + 1;
+    int shown = (s_exit_row * 4 + s_exit_armed + 1) | plate_kind() << 8;   /* (and the plates readable since) */
     if (s_drawn.page != 1 || s_focus != s_drawn.focused || shown != s_drawn.row) {
         draw_exit_page(s_focus, s_exit_row, 0);
         s_drawn.page = 1;
         s_drawn.focused = s_focus;
         s_drawn.row = shown;
     }
-    sprite(PT_SPRITE + 2, PAGE_X, PAGE_Y, 0x1CC, 0, 1.0f, 1.0f, 1.0f, 1.0f);
+    sel_glow(s_focus);
+    sprite(PT_SPRITE + 2, PG_X, PG_Y, 0x1CC, 0, PG_S, PG_S, 1.0f, 1.0f);
 }
 
 /* What the mouse points at: 0 the Settings page, 1 Exit's, 2 the box. */
@@ -3598,11 +4516,11 @@ int ngb_pause_tab_page(void) { return s_dlg_open ? 2 : s_ov_open > 0 ? 3 : s_dra
 /* For the mouse: Exit's page's row at (x, y), or -1. */
 int ngb_pause_exit_hit(float x, float y)
 {
-    x -= PAGE_X;
-    y -= PAGE_Y;
-    if (x < 0 || x >= PAGE_W || y < 12 || y >= 12 + EXIT_ROWS * (ROW_H + 4))
+    x = (x - PG_X) / PG_S;
+    y = (y - PG_Y) / PG_S;
+    if (x < MX(L_X0) || x >= MX(EXIT_X1M + 24) || y < MY(L_Y0) || y >= MY(L_Y0) + EXIT_ROWS * MU(L_PITCH))
         return -1;
-    return (int)((y - 12) / (ROW_H + 4));
+    return (int)((y - MY(L_Y0)) / MU(L_PITCH));
 }
 
 /* ---------- the engine's tables ---------- */
@@ -4823,6 +5741,14 @@ loc_0021A960: ;
     }
     if ((eax & 0xFFFF) == OV_SPRITE && s_ov_def) {     /* Settings: the Controls panel */
         eax = s_ov_def;
+        esp += 4; return;
+    }
+    if ((eax & 0xFFFF) == GL_SPRITE && s_gl_def) {     /* the chosen row's blue */
+        eax = s_gl_def;
+        esp += 4; return;
+    }
+    if (((eax & 0xFFFF) == SM_SPRITE || (eax & 0xFFFF) == SM_SPRITE2) && s_sm_def[0]) {   /* RECOMP SETTINGS' scroll marks */
+        eax = s_sm_def[(eax & 0xFFFF) == SM_SPRITE2];
         esp += 4; return;
     }
     if ((eax & 0xFFFF) >= CP_SPRITE && (eax & 0xFFFF) < CP_SPRITE + 2 && s_cp_def[(eax & 0xFFFF) - CP_SPRITE]) {
@@ -6053,6 +6979,10 @@ void sub_002216B0(void)
         ngb_title_seen();
         ngb_responsive_title();                        /* (src/responsive.c: Start taken at once) */
     }
+    if (!def && (MEM32(p) & 0xFFFF) == 0x146) {       /* GAME OVER's words: Menus and Screens boxes the screen from its */
+        extern void ngb_gameover_seen(void);           /* first frame, over the dying game (src/ingame_menu.c) */
+        ngb_gameover_seen();
+    }
     ngb_gp_poll();                                     /* the game's art for the prompts, once loaded */
     ps_check(MEM32(p) & 0xFFFF);                       /* a PlayStation pad's buttons (#113) */
     hold_check(MEM32(p) & 0xFFFF);                     /* the techniques' "hold" icons too (#125) */
@@ -6086,7 +7016,7 @@ void sub_002216B0(void)
     sprite_submit();
     if (eax && s_ov_open > 0 && (MEM32(p) & 0xFFFF) != OV_SPRITE) {   /* the Controls panel: what is under it */
         float cx = (MEMF(verts) + MEMF(verts + 7 * 4)) / 2, cy = (MEMF(verts + 4) + MEMF(verts + 15 * 4)) / 2;
-        if (cx >= OV_X - 20 && cx < 690 && cy >= OV_Y - 8 && cy < OV_Y + OV_H * OV_S + 4)
+        if (cx >= 42 && cx < 690 && cy >= OV_Y - 8 && cy < OV_Y + OV_H * OV_S + 4)
             for (int v = 0; v < 4; v++) {              /* (the page's frame too) not drawn: off the screen */
                 MEMF(verts + v * 28) = -4096.0f;
                 MEMF(verts + v * 28 + 4) = -4096.0f;
@@ -6255,6 +7185,14 @@ loc_002216CD: ;
     }
     if (ecx == OV_TEX && s_ov_entry) {                 /* Settings: the Controls panel's */
         ecx = s_ov_entry;
+        goto pt_entry;
+    }
+    if (ecx == GL_TEX && s_gl_entry) {                 /* the chosen row's blue */
+        ecx = s_gl_entry;
+        goto pt_entry;
+    }
+    if ((ecx == SM_TEX || ecx == SM_TEX2) && s_sm_entry[1]) {   /* RECOMP SETTINGS' scroll marks */
+        ecx = s_sm_entry[ecx == SM_TEX2];
         goto pt_entry;
     }
     if (ecx >= CP_TEX && ecx < CP_TEX + 2 && s_cp_entry[ecx - CP_TEX]) {   /* Settings: an extra costume's */

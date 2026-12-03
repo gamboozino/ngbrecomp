@@ -112,6 +112,8 @@ Driving and watching a headless run:
   `RECOMP_PAD_LIVE`: a stray Start in play opens the pause menu and the pad cannot close it.
 - The attract demo plays out a little differently on every run: compare captures by what they show
   (counts, colours over a region), not frame by frame against another run.
+- `NGB_TEST_DIE=<file>`: Ryu's health to nothing once when the file appears (a Game Over, or the Talisman of
+  Rebirth's revival), the game's own check kept right; poking the health directly sends the game back to the title.
 - `NGB_CHEATS=1000` (infinite health) keeps a scripted walk alive; `NGB_D3D_SHADERDUMP=<dir>` writes every
   shader made (file names match a trace's `shaders` field).
 - `NGB_MODE_LOG=2` (2D-screen decisions per frame), `NGB_HUD_GROUP_TRACE=1` (HUD placement),

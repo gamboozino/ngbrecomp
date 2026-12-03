@@ -25,6 +25,7 @@ struct Peek {
     uint8_t stretched = 0;     // the game's 2D in its widescreen mode (ngb_2d_stretched)
     uint8_t screen = 0;        // ngb_2d_screen_flags: 1 a menu now, 2 the last frame's menu or a 2D screen
     float hud_shape = 1;       // ngb_hud_shape
+    float menu_kx = 1, menu_ky = 1;   // ngb_menu_box: the full 2D screens' box (16:9, or 4:3: Menus and Screens)
 };
 // The quick menu as the frame is presented (src/quick_ui.c draws it on the CPU)
 struct QuickPeek {
@@ -38,6 +39,7 @@ struct QuickPeek {
     std::vector<uint32_t> version_px;   // its picture when it changed (kFpsWidth x kFpsHeight), else empty
     int version_w = 0, version_h = 0;   // the text's size in it
     uint8_t crosshair = 0;              // Bow Crosshair shown (src/camera.c ngb_bow_aiming): 1 a bow, 2 the Strongbow
+    float crosshair_k = 1;              // Field of View's: an angle's screen distance, as at the game's 50 degrees (src/pc_menu.c)
     std::vector<uint32_t> crosshair_px; // its picture once made (kCrosshairSize square), else empty
 };
 

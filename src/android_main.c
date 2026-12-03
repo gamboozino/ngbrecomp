@@ -240,6 +240,8 @@ static void *log_pump(void *arg)
     return NULL;
 }
 
+void ngb_gpu_env_early(void);   /* src/android_gpu.c */
+
 static void read_env(const char *base)
 {
     char path[1024], line[1024];
@@ -386,6 +388,7 @@ int SDL_main(int argc, char **argv)
         set_dir("XDG_DATA_HOME", base, "data");
         take_settings(base);
     }
+    ngb_gpu_env_early();   /* (after env.txt: its TU_DEBUG kept) */
     seed_path();
     char log_path[1024];
 #ifdef TRILOGY_XBE   /* (the arcade's: the game's log.txt kept) */

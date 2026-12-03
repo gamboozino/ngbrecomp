@@ -920,6 +920,52 @@ int xbox_InputControllerPresent(void)
     return 0;
 }
 
+#ifdef __ANDROID__
+/* A handheld's built-in controller (an AYN Thor's, #321) can have no motor of its own as Android reports it: its
+ * vibration is the device's own vibrator, which SDL offers as the haptic device "VIBRATOR_SERVICE". Player 1's
+ * rumble goes there when the controller cannot rumble. The strength is the stronger motor's; on a vibrator
+ * without amplitude control any strength is full. */
+static SDL_Haptic *device_vibrator(void)
+{
+    static int tried;
+    static SDL_Haptic *h;
+    if (tried)
+        return h;
+    tried = 1;
+    if (!SDL_WasInit(SDL_INIT_HAPTIC) && SDL_InitSubSystem(SDL_INIT_HAPTIC) != 0)
+        return NULL;
+    for (int i = 0; i < SDL_NumHaptics() && !h; i++) {
+        const char *n = SDL_HapticName(i);
+        if (n && !strcmp(n, "VIBRATOR_SERVICE")) {
+            h = SDL_HapticOpen(i);
+            if (h && SDL_HapticRumbleInit(h) != 0) {
+                SDL_HapticClose(h);
+                h = NULL;
+            }
+        }
+    }
+    fprintf(stderr, "[INPUT] the device's vibrator: %s\n", h ? "for a controller without rumble" : "none");
+    return h;
+}
+
+static void device_rumble(WORD l, WORD r)
+{
+    static WORD last = 0;
+    static Uint32 at;
+    SDL_Haptic *h = device_vibrator();
+    WORD v = l > r ? l : r;
+    Uint32 now = SDL_GetTicks();
+    if (!h || (v == last && (v == 0 || now - at < 500)) || (v != last && v && now - at < 40))
+        return;                                        /* (stopped once; a change at most every 40 ms) */
+    if (v)
+        SDL_HapticRumblePlay(h, v / 65535.0f, 1000);
+    else
+        SDL_HapticRumbleStop(h);
+    last = v;
+    at = now;
+}
+#endif
+
 DWORD xbox_InputSetState(DWORD dwPort, const XBOX_VIBRATION *pVibration)
 {
     if (dwPort >= XBOX_MAX_CONTROLLERS || !pVibration)
@@ -934,6 +980,13 @@ DWORD xbox_InputSetState(DWORD dwPort, const XBOX_VIBRATION *pVibration)
      * milliseconds, changed or not, and each SDL call is a write to the
      * controller (a fraction of a millisecond, under the lock the pad reads
      * take too). */
+#ifdef __ANDROID__
+    if (c && dwPort == 0 && !SDL_GameControllerHasRumble(c)) {
+        device_rumble(pVibration->wLeftMotorSpeed, pVibration->wRightMotorSpeed);
+        SDL_UnlockMutex(g_pad_lock);
+        return ERROR_SUCCESS;
+    }
+#endif
     if (c) {
         static SDL_GameController *last_pad[XBOX_MAX_CONTROLLERS];
         static WORD last_l[XBOX_MAX_CONTROLLERS], last_r[XBOX_MAX_CONTROLLERS];

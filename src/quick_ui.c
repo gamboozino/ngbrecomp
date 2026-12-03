@@ -420,12 +420,43 @@ static unsigned spread(unsigned v, unsigned mask)
     return r;
 }
 
+static void spr_load(Icon *it, const char *name, float *uv);
+
 /* XPR0 .spr packages contain sprite definitions and Xbox texture resources.
  * Inventory pictures use one image; Costume Selection uses several. */
 static Icon *icon(const char *name)
 {
     if (!*name)
         return NULL;
+    for (int i = 0; i < s_icon_count; i++)
+        if (!strcmp(s_icons[i].name, name))
+            return &s_icons[i];
+    if (s_icon_count == 64)
+        return NULL;
+    Icon *it = &s_icons[s_icon_count++];
+    spr_load(it, name, NULL);
+    return it;
+}
+
+/* For the game thread (src/pause_tab.c: the Options menu's pieces on the pause menu's page, where that menu's
+ * textures are not loaded): a sprite's whole texture, read here as for an icon but kept by the caller, and its
+ * texture coordinates. 0 when it could not be read. */
+int ngb_spr_sprite(const char *name, uint32_t **px, int *w, int *h, float uv[4])
+{
+    Icon it;
+    memset(&it, 0, sizeof it);
+    spr_load(&it, name, uv);
+    if (!it.px)
+        return 0;
+    *px = it.px;
+    *w = it.w;
+    *h = it.h;
+    return 1;
+}
+
+/* Reads the sprite "archive/file#sprite" into it (its name kept, px NULL when it could not be read) */
+static void spr_load(Icon *it, const char *name, float *uv)
+{
     /* "archive/file#sprite": another archive than spr.afs (the HUD's game.spr is in demo.afs) */
     char archive[16] = "spr.afs", filename[32];
     const char *slash = strchr(name, '/');
@@ -438,12 +469,6 @@ static Icon *icon(const char *name)
     unsigned sprite = part ? (unsigned)strtoul(part + 1, NULL, 10) : 0;
     if (part)
         *part = 0;
-    for (int i = 0; i < s_icon_count; i++)
-        if (!strcmp(s_icons[i].name, name))
-            return &s_icons[i];
-    if (s_icon_count == 64)
-        return NULL;
-    Icon *it = &s_icons[s_icon_count++];
     snprintf(it->name, sizeof it->name, "%s", name);
     char path[4200];
     FILE *f = xbox_mod_file(archive, path, sizeof path) ? fopen(path, "rb") : NULL;   /* (a mod's, as the game
@@ -451,18 +476,18 @@ static Icon *icon(const char *name)
     if (!f && ngb_game_file_path(archive, path, sizeof path))
         f = fopen(path, "rb");
     if (!f)
-        return it;
+        return;
     unsigned char header[8];
     if (fread(header, 1, 8, f) != 8 || memcmp(header, "AFS\0", 4))
     {
         fclose(f);
-        return it;
+        return;
     }
     unsigned n = u32(header + 4);
     if (!n || n > 4096)
     {
         fclose(f);
-        return it;
+        return;
     }
     unsigned char *table = malloc((n + 1u) * 8u);
     unsigned char *names = malloc(n * 48u);
@@ -497,6 +522,11 @@ static Icon *icon(const char *name)
             break;
         }
         unsigned texture = u32(b + 0x14 + sprite * 24 + 16);
+        if (uv)                                        /* (the sprite's own part of the texture) */
+            for (int k = 0; k < 4; k++) {
+                uint32_t bits = u32(b + 0x14 + sprite * 24 + 4 * (unsigned)k);
+                memcpy(&uv[k], &bits, 4);
+            }
         for (unsigned t = 0; t < texture && resource + 20 <= data; t++)
         {
             resource += 20;
@@ -569,7 +599,7 @@ done:
     free(table);
     free(names);
     fclose(f);
-    return it;
+    return;
 }
 
 static uint32_t *s_px;
