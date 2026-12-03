@@ -4,8 +4,8 @@
  * The game has eight costumes (chr_ryu.afs, chr_ryua-g.afs: 0-7) but its Costume Selection (New Game's,
  * and Load Game's Costume) offers five: the game's choice and 4-7, from a table of 12-byte entries at
  * 0x3E9D0C -- the picture's sprite id (the locked one id + 5), the flag that unlocks it
- * (sub_001DB520) and the costume. The list here is that one and NG2004's Shinobi Shozoku (1) and Ninja of the
- * Future (2) after it. Those two are locked as the game's own are (a white shape, not chosen) until All Costumes
+ * (sub_001DB520) and the costume. The list here is that one and NG2004's Ninja of the Future (2) and Shinobi
+ * Shozoku (1) after it. Those two are locked as the game's own are (a white shape, not chosen) until All Costumes
  * is on (src/cheats.c) or the game's four are all earned; their shapes are the game's own unused first two of
  * cos_menu.spr (0x755, the game's choice's, and 0x756), and their pictures ours (src/pause_tab.c: the default
  * picture as a dark silhouette with the costume's name, or the player's own). Costume 3 is left out: it is the
@@ -95,7 +95,8 @@ static void costume_count_now(void)
     uint32_t t = table();
     memcpy((void *)XBOX_PTR(t), (void *)XBOX_PTR(GAME_TABLE), 12 * 5);
     s_n = 5;
-    for (int i = 0; i < EXTRAS; i++) {
+    for (int j = 0; j < EXTRAS; j++) {
+        const int i = EXTRAS - 1 - j;                 /* (the Ninja of the Future first, then the Shinobi Shozoku) */
         const int open = extra_unlocked(i);
         uint32_t id = open ? ngb_extra_costume_picture(1 + i) : 0;
         uint32_t e = t + 12 * s_n;
