@@ -1171,7 +1171,7 @@ static void hover_tick(void)
         if (mono_ms() - since < 1200)
             return;
         if (confirm && tgt >= 0 && target_kind != 2)   /* never A on a row not reached */
-            confirm_press();
+            pulse_push(0x100 | 0x01);   /* (A: given up, the cursor may not be on the row clicked -- Right would step another) */
         done_group = target_group;
         done_id = target_id;
         target_group = 0;

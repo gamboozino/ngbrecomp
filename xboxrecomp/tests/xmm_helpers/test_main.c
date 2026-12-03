@@ -151,14 +151,9 @@ REF_U2(REF_XOR,  a.u[i] ^ b.u[i])
 REF_U2(REF_ANDN, (~a.u[i]) & b.u[i])
 
 REF_F2(REF_SQRT,  sqrtf(b.f[i]))
-/* The packed forms are the per-lane .ss approximation, which is what
- * the scalar helpers always were. */
-static inline float ref_rsqrtss(float x) {
-    return _mm_cvtss_f32(_mm_rsqrt_ss(_mm_set_ss(x)));
-}
-static inline float ref_rcpss(float x) {
-    return _mm_cvtss_f32(_mm_rcp_ss(_mm_set_ss(x)));
-}
+/* This runtime's rsqrt/rcp are exact (as its scalar rsqrtss/rcpss), on every host, not the hardware's estimates */
+static inline float ref_rsqrtss(float x) { return 1.0f / sqrtf(x); }
+static inline float ref_rcpss(float x) { return 1.0f / x; }
 REF_F2(REF_RSQRT, ref_rsqrtss(b.f[i]))
 REF_F2(REF_RCP,   ref_rcpss(b.f[i]))
 
@@ -408,31 +403,7 @@ int main(void) {
             0x00000000u, 0x80000000u,                 /* +-0 */
             0x4B7FFFFFu, 0x4B800000u,                 /* 2^23-1, 2^24 */
         };
-        int truncate;
-        for (truncate = 0; truncate < 2; truncate++) {
-            long i;
-            for (i = 0; i < 50000; i++) {
-                RecompXmm v = rndfinite();
-                comparex("XMM_CVT_PS2DQ", REF_CVT_PS2DQ(v, truncate),
-                         REF_CVT_PS2DQ(v, truncate) /* (not in this runtime) */);
-            }
-            for (i = 0; i < 20000; i++) {
-                RecompXmm v = rndx();
-                comparex("XMM_CVT_PS2DQ", REF_CVT_PS2DQ(v, truncate),
-                         REF_CVT_PS2DQ(v, truncate) /* (not in this runtime) */);
-            }
-            {
-                unsigned k;
-                for (k = 0; k < sizeof corners / sizeof corners[0]; k++) {
-                    RecompXmm v; unsigned j;
-                    for (j = 0; j < 4; j++)
-                        memcpy(&v.u[j], &corners[(k + j) %
-                            (sizeof corners / sizeof corners[0])], 4);
-                    comparex("XMM_CVT_PS2DQ", REF_CVT_PS2DQ(v, truncate),
-                             REF_CVT_PS2DQ(v, truncate) /* (not in this runtime) */);
-                }
-            }
-        }
+        (void)corners;   /* (no XMM_CVT_PS2DQ in this runtime: its checks are left out) */
     }
 
     /* cvtpi2ps: lanes 2-3 of the destination must survive, and the int

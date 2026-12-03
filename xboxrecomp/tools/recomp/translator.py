@@ -2402,11 +2402,19 @@ class FunctionTranslator:
         # the original would read them. (Ninja Gaiden Black's character state
         # machine, sub_00016300, has three such joins on its hot path.)
         from .lifter import _make_condition, _EFLAGS_PRESERVE
+        # Blocks that may be entered from an edge the predecessor list does not hold in a form that can carry the
+        # assignment -- a switch table's or a register jump's (a code address taken as an immediate): the jmp lifts
+        # to several gotos, and a predecessor's assignment, put before its last statement, ran on none of them. The
+        # join then read a variable that edge never set. They keep the fallback. (upstream 57f47ff's unseen_entries)
+        unseen_entries = set(self.lifter.imm_code_refs)
+        for insn in instructions:
+            if insn.mnemonic == "jmp" and not insn.jump_target and insn.operands:
+                unseen_entries.update(self.lifter._analyze_switch_table(insn.operands) or ())
         join_plan = {}      # block start -> sorted jcc list
         pred_assign = {}    # pred start -> list of (var, expr)
         block_by_start = {bb.start: bb for bb in blocks}
         for bb in blocks:
-            if bb.start == start or not preds[bb.start]:
+            if bb.start == start or not preds[bb.start] or bb.start in unseen_entries:
                 continue
             if _incoming_flag_state(preds[bb.start], settled_state, False):
                 continue

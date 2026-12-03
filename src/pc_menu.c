@@ -900,9 +900,10 @@ void ngb_recomp_menu_tick(void)
  * or ours. */
 static const uint8_t *page_rows(int *n)
 {
-    if (is_ours(page_now())) {
-        *n = s_ours[page_now() - PAGE_GFX].n;
-        return s_ours[page_now() - PAGE_GFX].kinds;
+    const int page = page_now();   /* (read once: the mouse asks from the render thread, the page may change) */
+    if (is_ours(page)) {
+        *n = s_ours[page - PAGE_GFX].n;
+        return s_ours[page - PAGE_GFX].kinds;
     }
     if (MEM8(0xD21748) & 1)   { *n = N_WS; return s_rows_ws; }
     *n = N_STD;
