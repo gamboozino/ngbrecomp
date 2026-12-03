@@ -281,8 +281,8 @@ code sets (0x7F1A94 + n); a cheat that writes sets them all. Unlocks also has Al
 Costumes (saved): the Costume Selection at New Game offers every costume, as after clearing
 the game, through the same flag function as All Difficulties (flags 1-4). The game has eight costumes (chr_ryu.afs, chr_ryua-g.afs) and its Costume Selection
 lists five (0 and 4-7, the table at 0x3E9D10), the locked ones as white shapes, as here too
-(`src/costume_menu.c`; until 0.9.73 the locked ones were left out, #246). After the game's five come costumes 1
-(SHINOBI, NG2004's Shinobi Shozoku) and 2 (FUTURE, the Ninja of the Future), always listed: locked, as the game's
+(`src/costume_menu.c`; until 0.9.73 the locked ones were left out, #246). After the game's five come costumes 2
+(FUTURE, NG2004's Ninja of the Future) and 1 (SHINOBI, the Shinobi Shozoku), always listed: locked, as the game's
 own, with the game's unused first two shapes of cos_menu.spr (0x755-0x756); unlocked, the default costume's
 picture as a silhouette with the name across it (made at run time from the player's copy, `src/pause_tab.c`), or
 the player's own picture, without the name, from the texture packs' folder: `costume_shinobi` and
