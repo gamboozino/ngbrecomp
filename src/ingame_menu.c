@@ -970,6 +970,14 @@ static volatile uint64_t s_move_ms;   /* when the mouse last moved */
  * brightest being its cursor -- a press of the pad at a time, when the
  * mouse has moved onto another item; a click moves there, then presses A
  * (on no item: A, for screens that wait for any button). */
+/* A click's press on the row reached: A -- or on a RECOMP SETTINGS value row Right, which A leaves alone there (the
+ * values change with Left/Right, as the game's Options' own), so a click stepped nothing (src/pc_menu.c) */
+static void confirm_press(void)
+{
+    extern int ngb_pc_value_row_now(void);
+    pulse_push(ngb_pc_value_row_now() ? XBOX_GAMEPAD_DPAD_RIGHT : 0x100 | 0x01);
+}
+
 static void hover_tick(void)
 {
     static unsigned seen_move, seen_click;
@@ -1137,7 +1145,7 @@ static void hover_tick(void)
         if (row >= 0 && cnt >= 2 && cnt == rows && row < cnt) {
             if (row == idx) {
                 if (confirm)
-                    pulse_push(0x100 | 0x01);
+                    confirm_press();
                 done_group = target_group;
                 done_id = target_id;
                 target_group = 0;
@@ -1163,7 +1171,7 @@ static void hover_tick(void)
         if (mono_ms() - since < 1200)
             return;
         if (confirm && tgt >= 0 && target_kind != 2)   /* never A on a row not reached */
-            pulse_push(0x100 | 0x01);
+            confirm_press();
         done_group = target_group;
         done_id = target_id;
         target_group = 0;
@@ -1172,7 +1180,7 @@ static void hover_tick(void)
     }
     if (it[sel].str == target_id) {                    /* there */
         if (confirm)
-            pulse_push(0x100 | 0x01);
+            confirm_press();
         done_group = target_group;
         done_id = target_id;
         target_group = 0;

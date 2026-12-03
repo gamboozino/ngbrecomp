@@ -994,6 +994,18 @@ static uint32_t pc_value_id(int row, uint32_t movie_id)
 
 /* Left/right on a PC row (delta from the menu engine); false for the
  * page's own rows. */
+static int pc_value_change(int row, int delta);
+
+/* For the mouse (src/ingame_menu.c): the cursor on a RECOMP SETTINGS row with a value (changed with Left/Right), not an
+ * action */
+int ngb_pc_value_row_now(void)
+{
+    if (!s_recomp || !is_ours(page_now()))
+        return 0;
+    pc_menu_init();
+    return pc_value_change(MEM8(MENU_STATE + 1), 0);
+}
+
 static int pc_value_change(int row, int delta)
 {
     int kind = row_kind(row);
