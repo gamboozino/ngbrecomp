@@ -151,9 +151,14 @@ REF_U2(REF_XOR,  a.u[i] ^ b.u[i])
 REF_U2(REF_ANDN, (~a.u[i]) & b.u[i])
 
 REF_F2(REF_SQRT,  sqrtf(b.f[i]))
-/* This runtime's rsqrt/rcp are exact (as its scalar rsqrtss/rcpss), on every host, not the hardware's estimates */
-static inline float ref_rsqrtss(float x) { return 1.0f / sqrtf(x); }
-static inline float ref_rcpss(float x) { return 1.0f / x; }
+/* The packed forms are the per-lane .ss approximation, which is what
+ * the scalar helpers always were. */
+static inline float ref_rsqrtss(float x) {
+    return _mm_cvtss_f32(_mm_rsqrt_ss(_mm_set_ss(x)));
+}
+static inline float ref_rcpss(float x) {
+    return _mm_cvtss_f32(_mm_rcp_ss(_mm_set_ss(x)));
+}
 REF_F2(REF_RSQRT, ref_rsqrtss(b.f[i]))
 REF_F2(REF_RCP,   ref_rcpss(b.f[i]))
 
