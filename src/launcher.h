@@ -36,6 +36,10 @@ typedef struct NgbSettings {
     int touch_layout;       /* Android: the touch controls' layout, 0 the other one, 1 Classic, the default (src/touch_pad.c, #285) */
     int touch_opacity;      /* Android: the touch controls' opacity, percent, 30..100 (their button, #285) */
     int touch_autohide;     /* Android: 1 the touch controls hidden when untouched 3 s (their button, #285) */
+    int fov;                /* Display > Field of View: the vertical one in play, degrees; 0 the game's own 50 (src/pc_menu.c) */
+    int menu_aspect;        /* Display > Menus and Screens: 0 stretched as the game's widescreen mode draws them, 1 at 4:3
+                             * with the bars filled (#301: ngb_menu_box, src/pc_menu.c) */
+    int boss_names;         /* Display > Boss Names: 0 off, 1 centred over the boss's bar, 2 at its left (src/hud.c) */
     int shuriken_icon;      /* Gameplay > Shuriken Icon: the HUD's projectile box for the Shuriken and Windmill Shuriken too (src/hud.c, #276) */
     int cheats_unlocked;    /* the Cheats asked for once ("Use cheats?" Yes): until then they stay locked (src/pause_tab.c) */
     int hud_aspect;         /* Display > HUD Aspect: 0 stretched as the game's widescreen mode draws it, 1 its own shape (the renderer narrows only the HUD's elements: src/d3d/vk/backend.cpp, #220 #219) */
@@ -51,6 +55,7 @@ typedef struct NgbSettings {
 } NgbSettings;
 
 void ngb_settings_load(NgbSettings *s);
+void ngb_settings_defaults(NgbSettings *s);
 void ngb_settings_save(const NgbSettings *s);
 
 /* The settings shown on the settings screens, in order: aspect, window

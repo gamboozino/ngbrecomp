@@ -20,6 +20,7 @@ int ngb_menu_up(void);
 /* The menu engine's row on its open page, if it ran just now; else -1. */
 int ngb_engine_row(void);
 int ngb_engine_rows(int *first);
+int ngb_pc_menu_scrolled(int *first);   /* src/pc_menu.c: a RECOMP SETTINGS page scrolled, its first row shown and how many */
 void ngb_menu_add_item(float x0, float y0, float x1, float y1, float bright,
                        uint32_t group, uint32_t id, int kind);
 

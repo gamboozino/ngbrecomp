@@ -133,8 +133,60 @@ int ngb_glow_step(int v, int step)
     return v == 3 ? 2 : 3;
 }
 
+/* A setting's value in s, by the numbers ngb_pc_setting has (those kept in settings.ini) */
+static int setting_of(const NgbSettings *s, int which)
+{
+    switch (which) {
+    case 0:  return s->scale;
+    case 1:  return s->anisotropy;
+    case 2:  return s->shadow_scale;
+    case 3:  return s->fullscreen;
+    case 4:  return s->vsync;
+    case 6: {                                  /* the window size: aspect * 8 + its index */
+        int i = ngb_settings_size_index(s);
+        return s->aspect * 8 + (i < 0 ? 0 : i);
+    }
+    case 7:  return s->aspect;
+    case 8:  return s->skip_intro;
+    case 9:  return s->show_launcher;
+    case 10: return s->msaa;
+    case 18: return s->smooth_glow;
+    case 19: return s->quick_menu_freeze;
+    case 20: return s->quick_menu_scale;
+    case 23: return s->positional_audio;
+    case 24: return s->show_hud;
+    case 41: return s->hud_style;
+    case 42: return s->hud_aspect;
+    case 43: return s->talisman;
+    case 44: return s->bow_crosshair;
+    case 45: return s->frame_interp;
+    case 46: return s->cheats_unlocked;
+    case 47: return s->shuriken_icon;
+    case 51: return s->fov;
+    case 52: return s->boss_names;
+    case 53: return s->menu_aspect;
+    case 48: return s->touch_layout;
+    case 49: return ngb_touch_opacity_value(s->touch_opacity);
+    case 50: return s->touch_autohide;
+    case 29: return s->detail_under_load;
+    case 30: return s->render_thread;
+    case 31: return s->intercept;
+    case 33: return s->essence_charging;
+    case 34: return s->skip_cutscenes;
+    case 36: return s->responsive_menus;
+    case 25: return s->audio_output;
+    default: return s->show_fps;
+    }
+}
+
+int ngb_volume(int k);                 /* src/pause_tab.c: the game's own volumes, settings 60-62 */
+int ngb_volume_default(int k);
+void ngb_volume_set(int k, int v);
+
 int ngb_pc_setting(int which)
 {
+    if (which >= 60 && which <= 62)
+        return ngb_volume(which - 60);
     if (which >= 11 && which <= 13)
         return ngb_cheat(which - 11);
     if (which == 15)
@@ -155,48 +207,41 @@ int ngb_pc_setting(int which)
         ngb_settings_load(&s_running);
         s_have_running = true;
     }
-    switch (which) {
-    case 0:  return s_running.scale;
-    case 1:  return s_running.anisotropy;
-    case 2:  return s_running.shadow_scale;
-    case 3:  return s_running.fullscreen;
-    case 4:  return s_running.vsync;
-    case 6: {                                  /* the window size: aspect * 8 + its index */
-        int i = ngb_settings_size_index(&s_running);
-        return s_running.aspect * 8 + (i < 0 ? 0 : i);
-    }
-    case 7:  return s_running.aspect;
-    case 8:  return s_running.skip_intro;
-    case 9:  return s_running.show_launcher;
-    case 10: return s_running.msaa;
-    case 18: return s_running.smooth_glow;
-    case 19: return s_running.quick_menu_freeze;
-    case 20: return s_running.quick_menu_scale;
-    case 23: return s_running.positional_audio;
-    case 24: return s_running.show_hud;
-    case 41: return s_running.hud_style;
-    case 42: return s_running.hud_aspect;
-    case 43: return s_running.talisman;
-    case 44: return s_running.bow_crosshair;
-    case 45: return s_running.frame_interp;
-    case 46: return s_running.cheats_unlocked;
-    case 47: return s_running.shuriken_icon;
-    case 48: return s_running.touch_layout;
-    case 49: return ngb_touch_opacity_value(s_running.touch_opacity);
-    case 50: return s_running.touch_autohide;
-    case 29: return s_running.detail_under_load;
-    case 30: return s_running.render_thread;
-    case 31: return s_running.intercept;
-    case 33: return s_running.essence_charging;
-    case 34: return s_running.skip_cutscenes;
-    case 36: return s_running.responsive_menus;
-    case 25: return s_running.audio_output;
-    default: return s_running.show_fps;
-    }
+    return setting_of(&s_running, which);
+}
+
+void ngb_pc_set_setting(int which, int value);
+
+/* Default Settings (the menus' rows): a setting as a first start has it; the cheats and unlocks off, the volumes the
+ * game's own 60 */
+int ngb_pc_setting_default(int which)
+{
+    if (which >= 60 && which <= 62)
+        return ngb_volume_default(which - 60);
+    if ((which >= 11 && which <= 17) || which == 21 || which == 22 || (which >= 26 && which <= 28) || which == 32 ||
+        (which >= 37 && which <= 39))
+        return 0;
+    NgbSettings d;
+    ngb_settings_defaults(&d);
+    return setting_of(&d, which);
+}
+
+/* Lock Cheats (Cheats' row): every cheat and unlock off, and the cheats hidden again until "Do you want to use
+ * cheats?" is answered Yes */
+void ngb_cheats_lock(void)
+{
+    static const int all[] = { 11, 12, 13, 14, 15, 16, 21, 22, 26, 27, 28, 32, 37, 38, 39 };
+    for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
+        ngb_pc_set_setting(all[i], 0);
+    ngb_pc_set_setting(46, 0);
 }
 
 void ngb_pc_set_setting(int which, int value)
 {
+    if (which >= 60 && which <= 62) {
+        ngb_volume_set(which - 60, value);
+        return;
+    }
     if ((which >= 11 && which <= 13) || which == 15 || which == 21 || which == 22 || which == 32 || which == 37 ||
         which == 38 || which == 39) {
         ngb_cheat_set(which == 32 ? 6 : which >= 37 ? which - 30 : which == 15 ? 3 : which >= 21 ? which - 17 :
@@ -233,6 +278,9 @@ void ngb_pc_set_setting(int which, int value)
     case 45: s_running.frame_interp = value < 0 ? 0 : value > 3 ? 3 : value; break;   /* at the next frame (src/d3d/hle.cpp) */
     case 46: s_running.cheats_unlocked = !!value; break;
     case 47: s_running.shuriken_icon = !!value; break;
+    case 51: s_running.fov = value == 0 || (value >= 55 && value <= 100) ? value : 0; break;
+    case 52: s_running.boss_names = value < 0 || value > 2 ? 0 : value; break;
+    case 53: s_running.menu_aspect = !!value; break;
     case 48: s_running.touch_layout = value == 1; break;   /* (src/touch_pad.c's switch) */
     case 49: s_running.touch_opacity = ngb_touch_opacity_value(value); break;   /* (src/touch_pad.c, at once) */
     case 50: s_running.touch_autohide = value == 1; break;   /* (src/touch_pad.c's hide button) */
@@ -414,14 +462,6 @@ static uint64_t s_tab_rat;
  * Enter) gives its page the pad, B (Esc) gives it back; while the page has
  * it the game sees no pad, and the key for the page (KEY_UP .. KEY_BACK, the
  * back already acted on) is returned. */
-/* The page keeps the pad after a back it acted on itself (src/pause_tab.c: B on Cheats' Unlocks page
- * goes back to Cheats, not out of the page). */
-void ngb_pause_tab_hold(void)
-{
-    s_tab_focus = 1;
-    s_wait_release = false;
-}
-
 int ngb_pause_tab_key(int *focus)
 {
     static const struct { uint32_t bit; int key; } map[] = {
@@ -736,7 +776,8 @@ static void restart_program(void)
  * menu is up (src/main_menu.c says so), for 60 s at most. */
 static volatile int s_main_menu_seen;
 static volatile uint64_t s_title_at;
-void ngb_main_menu_seen(void) { s_main_menu_seen = 1; }
+static volatile int s_title_left;   /* the main menu up since the title's prompt (ngb_title_recent) */
+void ngb_main_menu_seen(void) { s_main_menu_seen = 1; s_title_left = 1; }
 void ngb_title_seen(void)
 {
     extern void ngb_boot_over(void);   /* src/pc_menu.c */
@@ -744,6 +785,24 @@ void ngb_title_seen(void)
     if (!s_title_at && getenv("NGB_MENU_LOG"))
         fprintf(stderr, "[MENU] title up\n");
     s_title_at = mono_ms();
+    s_title_left = 0;
+}
+
+/* The title's PRESS START BUTTON drawn in the last 1.5 s (Menus and Screens leaves the title as it is: src/pc_menu.c) */
+int ngb_title_recent(void)
+{
+    uint64_t at = s_title_at;
+    return at && !s_title_left && mono_ms() - at < 1500;
+}
+
+/* Game Over's words drawn (src/pause_tab.c): its screen in the menus' box with Menus and Screens Corrected, from its
+ * first frame -- before the game stops drawing the 3D it was taken for play, and stretched (src/d3d/vk/backend.cpp) */
+static volatile uint64_t s_gameover_at;
+void ngb_gameover_seen(void) { s_gameover_at = mono_ms(); }
+int ngb_gameover_recent(void)
+{
+    uint64_t at = s_gameover_at;
+    return at && mono_ms() - at < 300;
 }
 
 /* Holds Start+Back for the reset; the title not up 8 s on, the program starts again. */
@@ -810,6 +869,7 @@ static void to_menu_tick(void)
 int ngb_menu_up(void);                              /* src/menu_mouse.c */
 int ngb_menu_up_controls(void);   /* src/menu_mouse.c: by the frames (#218) */
 int ngb_pause_tab_hit(float x, float y, int *zone); /* src/pause_tab.c */
+int ngb_scroll_mark_hit(float x, float y);          /* src/pause_tab.c: -1 the up mark, 1 the down one, 0 neither */
 int ngb_pause_exit_hit(float x, float y);
 int ngb_pause_tab_page(void);
 int ngb_confirm_hit(float x, float y);
@@ -1068,8 +1128,12 @@ static void hover_tick(void)
                     target_group, target_kind, row, idx, cnt);
         lrow = row;
         lidx = idx;
-        int first = 0, rows = ngb_engine_rows(&first);
+        int first = 0, rows = ngb_engine_rows(&first), shown_first = 0, shown = ngb_pc_menu_scrolled(&shown_first);
         row -= first;
+        if (shown) {                                   /* (a page scrolled: its rows shown are the items) */
+            row -= shown_first;
+            rows = shown;
+        }
         if (row >= 0 && cnt >= 2 && cnt == rows && row < cnt) {
             if (row == idx) {
                 if (confirm)
@@ -1154,11 +1218,10 @@ static void game_point(Uint32 window_id, int x, int y, float *gx, float *gy)
          * ngb_2d_stretched), else narrowed about the middle on a wider screen (ngb_hud_shape) */
         extern float ngb_hud_shape(void);
         extern int ngb_2d_stretched(void);
+        extern void ngb_menu_box(float *kx, float *ky);
         float k = ngb_hud_shape(), ky = 1.0f;
-        if (ngb_2d_stretched()) {   /* kept 16:9: narrowed on a wider screen, shortened on a narrower */
-            ky = 0.75f / k < 1.0f ? 0.75f / k : 1.0f;
-            k = k * 4.0f / 3.0f < 1.0f ? k * 4.0f / 3.0f : 1.0f;
-        }
+        if (ngb_2d_stretched())     /* kept 16:9 (or 4:3, Menus and Screens): narrowed or shortened to it */
+            ngb_menu_box(&k, &ky);
         if (*gx >= 0 && k > 0)
             *gx = 360.0f + (*gx - 360.0f) / k;
         *gy = ph > 0 ? (dy - py0) * 480.0f / ph : -1;
@@ -1248,6 +1311,8 @@ static bool tab_item_at(float x, float y)
 
 /* Main thread: the mouse while the game is in one of its menus. True when
  * the event was used. */
+static int s_take_pending;   /* a KEY_OK pushed to give the page the pad, not taken yet (main thread) */
+static uint64_t s_take_at;   /* when: not taken in 400 ms (B, Esc, the menu closed, the queue emptied) it is over */
 static bool game_mouse(const SDL_Event *ev)
 {
     static int hover = -1;
@@ -1265,14 +1330,27 @@ static bool game_mouse(const SDL_Event *ev)
     }
     if (s_open || !ngb_menu_up_controls())   /* (by the frames, as the keys and pad: #218) */
         return false;
+    if (s_take_pending && (s_tab_focus || !tab_shown() || mono_ms() - s_take_at > 400))
+        s_take_pending = 0;               /* (the page has the pad now, or is gone) */
     if (tab_shown()) {                    /* the pause menu's Options page */
         float gx, gy;
         int zone, row = -1;
         if (ev->type == SDL_MOUSEMOTION) {
             game_point(ev->motion.windowID, ev->motion.x, ev->motion.y, &gx, &gy);
             row = tab_hit(gx, gy, &zone);
-            if (row >= 0 && s_tab_focus && row != hover)
+            if (row >= 0 && s_tab_focus && row != hover && row != 100 && row != 101)   /* (an arrow plate: clicked only) */
                 tab_push(TAB_ROW | row);
+            else if (row >= 0 && !s_tab_focus && row != hover && (row < 64 || row >= 128) && ngb_pause_tab_page() <= 1) {
+                /* a row of the page (not the strip's, nor an arrow plate) before the page has the pad: it takes it
+                 * and goes to the row, as a click does without choosing it. Once until it has (s_take_pending):
+                 * the pad's taken a frame later, and a second A in the meantime would choose the row. */
+                if (!s_take_pending) {
+                    s_take_pending = 1;
+                    s_take_at = mono_ms();
+                    tab_push(KEY_OK);
+                }
+                tab_push(TAB_ROW | row);
+            }
             hover = row;
             s_mx = (int)gx;                       /* the tabs, for hover_tick */
             s_my = (int)gy;
@@ -1301,23 +1379,29 @@ static bool game_mouse(const SDL_Event *ev)
         if (ev->type == SDL_MOUSEBUTTONDOWN) {
             game_point(ev->button.windowID, ev->button.x, ev->button.y, &gx, &gy);
             row = tab_hit(gx, gy, &zone);
+            if (mouse_log())
+                fprintf(stderr, "[MOUSE] pause page %d: %.0f,%.0f -> row %d zone %d\n", ngb_pause_tab_page(), gx, gy, row, zone);
             if (ev->button.button == SDL_BUTTON_LEFT && row >= 0 && ngb_pause_tab_page() == 2) {
                 tab_push(TAB_ROW | row);  /* the box's Yes or No: chosen */
                 tab_push(KEY_OK);
                 return true;
             }
             if (ev->button.button == SDL_BUTTON_LEFT && row >= 0) {
-                if (!s_tab_focus)
-                    tab_push(KEY_OK);     /* takes the pad, then the row */
+                if (!s_tab_focus && !s_take_pending)
+                    tab_push(KEY_OK);     /* takes the pad, then the row (not twice: a hover's on its way) */
+                s_take_pending = !s_tab_focus;
+                s_take_at = mono_ms();
                 tab_push(TAB_ROW | row);
                 /* and does it: Exit's rows chosen; a setting's value back on its "<" half,
                  * else on (a category in the strip is only gone to) */
-                if (ngb_pause_tab_page() == 1)
+                if (row == 100 || row == 101)
+                    ;                             /* an arrow plate: the row past those shown */
+                else if (ngb_pause_tab_page() == 1)
                     tab_push(KEY_OK);
                 else if (row >= 128 && (row - 128) % 4 < 3)
                     tab_push(KEY_OK);             /* Controls' cell: waits for its new key */
-                else if (row < 64)
-                    tab_push(zone < 0 ? KEY_LEFT : KEY_RIGHT);
+                else if (row < 64)               /* (on the name: A, as Right on a value; a page's actions A only) */
+                    tab_push(zone < 0 ? KEY_LEFT : zone > 0 ? KEY_RIGHT : KEY_OK);
                 return true;
             }
             if (ev->button.button == SDL_BUTTON_RIGHT && s_tab_focus) {
@@ -1351,6 +1435,11 @@ static bool game_mouse(const SDL_Event *ev)
         if (ev->button.button == SDL_BUTTON_LEFT) {
             float gx, gy;
             game_point(ev->button.windowID, ev->button.x, ev->button.y, &gx, &gy);
+            int mark = ngb_scroll_mark_hit(gx, gy);      /* RECOMP SETTINGS' scroll marks: a row up or down */
+            if (mark) {
+                pulse_push(mark < 0 ? XBOX_GAMEPAD_DPAD_UP : XBOX_GAMEPAD_DPAD_DOWN);
+                return true;
+            }
             s_mx = (int)gx;
             s_my = (int)gy;
             s_click_seq++;                         /* hover_tick: go there, A */

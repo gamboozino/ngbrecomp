@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "xbox_memory_layout.h"
 
@@ -1477,6 +1478,20 @@ static void cheat_tick(void)
             s_cheat[i] = e[i] == '1' || (i == 6 && e[i] == '2') ? e[i] - '0' : 0;   /* (All Weapons: 2 Max Level) */
         env_read = 1;
     }
+    {   /* NGB_TEST_DIE=<file>: debugging, Ryu's health to nothing once while the file exists (the file removed), the
+         * game's own check kept right -- a Game Over for tests */
+        static const char *die = (const char *)1;
+        if (die == (const char *)1)
+            die = getenv("NGB_TEST_DIE");
+        if (die && MEM16(0x58A564) && MEM16(0x58A564) < 0x8000 && access(die, F_OK) == 0) {
+            remove(die);
+            for (int i = 0; i < 8; i++)
+                if (MEM16(0x58A524 + 2 * i) != 0xFFFF)
+                    MEM16(0x58A534 + 2 * i) = 0;
+            MEM16(0x58A566) = 0;
+            cheat_wrote();
+        }
+    }
     if (health_fill()) {                               /* Infinite Health */
         static int told;
         if (!told++ && getenv("NGB_CHEAT_LOG"))
@@ -1556,6 +1571,7 @@ void ngb_frame_tick(void)
     { extern void ngb_tab_game_frame(void); ngb_tab_game_frame(); }   /* src/ingame_menu.c: the pause tab's page (#261) */
     { extern void ngb_camera_frame(void); ngb_camera_frame(); }   /* src/camera.c: which view the stick turns */
     { extern void ngb_quick_tick(void); ngb_quick_tick(); }
+    { extern void ngb_volume_tick(void); ngb_volume_tick(); }   /* src/pause_tab.c: a volume changed there, saved */
     { extern void ngb_render_list_frame(void); ngb_render_list_frame(); }   /* src/render_list.c: its nodes back */
     pos_tick();
     { extern void ngb_intercept_frame(void); ngb_intercept_frame(); }   /* src/intercept.c: Ryu's Intercept moves */

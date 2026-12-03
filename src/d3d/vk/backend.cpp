@@ -58,6 +58,7 @@ int ngb_fps_cap(int h, float* scale);
 int ngb_version_shown(void);
 int ngb_version_picture(uint32_t* out, size_t max, int* w, int* h, unsigned* serial);
 int ngb_bow_aiming(void);   // src/camera.c: Bow Crosshair
+float ngb_fov_screen_scale(void);   // src/pc_menu.c: Field of View
 }
 constexpr int kCrosshairSize = 64;   // Bow Crosshair's picture (src/quick_ui.c ngb_crosshair_picture)
 constexpr int kFpsWidth = 1024, kFpsHeight = 128;   // the counter's picture, at most (src/fps_text.c's)
@@ -483,6 +484,8 @@ static bool touch_shown() { return false; }   // (no touch controls; macOS's lin
 #endif
 extern "C" int nv2a_dirty_stamp(const void* host, size_t len, uint64_t* stamp);   // xboxrecomp nv2a_dirty.c
 extern "C" float ngb_hud_shape(void);   // src/pc_menu.c: the menus' and HUD's narrowing
+extern "C" void ngb_menu_box(float* kx, float* ky);
+extern "C" int ngb_gameover_recent(void);   // src/ingame_menu.c: Game Over's words drawn just now   // src/pc_menu.c: the full 2D screens' box
 extern "C" double ngb_aspect_21_9(void);   // src/pc_menu.c: the screen's shape with "21:9" (2:1 to 12:5)
 extern "C" int ngb_2d_stretched(void);
 static bool hud_picture(float x0, float x1, float y0, float y1, float w, float h);   // (below, HudPlace)
@@ -752,6 +755,11 @@ private:
     uint32_t edge_frames_ = 0;
     bool edge_use_ = false;   // (else the bars black: null2d_, cleared)
     bool barred_last_ = false;   // the frame before shown with bars (a 2D screen of its own art)
+    bool barred_cover_last_ = false;
+    uint32_t bar_since_ = 0;        // the first frame of the bars now shown
+    bool bar_from_play_ = false;    // and they came straight after play (bar_black)
+    bool picture_now_ = false;      // this frame drew an opaque picture across the screen (a chapter's clear, its card)
+    bool picture_prev_ = false;     // the frame before did   // and that barred frame covered the screen itself (the pause menu's art)
     uint32_t fed_frames_ = 0;    // frames the bars were kept over a fading menu
     bool edge_fast_ = false;     // the fill follows the picture at once (a menu fading out)
     void EdgeSample(Image& src, float bars, float bars_y);
@@ -799,6 +807,8 @@ private:
     // the screen the 2D drawn over it covers -- little, and the game shows across the screen instead of bars
     bool paused_now_ = false;
     bool covered_now_ = false;   // this frame drew an opaque colour over the whole screen (so far)
+    bool span_cover_now_ = false;   // this frame drew a colour over the whole screen, opaque or fading (so far)
+    bool item_backdrop_ = false;    // and after it a picture over the whole screen: an item's or a tip's screen
     uint32_t pic_tex_ = 0;   // this frame's opaque picture across the screen so far: its texture, its right end
     float pic_x1_ = -1;
     float paused_cover_ = 0;   // how much of the screen the frame before's HUD pieces covered (the trace's)
@@ -3269,6 +3279,7 @@ void VulkanBackend::CapturePeek(const State& s, Peek& p) {
     p.stretched = uint8_t(ngb_2d_stretched());
     p.screen = uint8_t(ngb_2d_screen_flags());
     p.hud_shape = ngb_hud_shape();
+    ngb_menu_box(&p.menu_kx, &p.menu_ky);
 }
 
 void VulkanBackend::CaptureQuick(QuickPeek& q) {
@@ -3301,6 +3312,7 @@ void VulkanBackend::CaptureQuick(QuickPeek& q) {
         }
     }
     q.crosshair = uint8_t(ngb_bow_aiming());
+    q.crosshair_k = q.crosshair ? ngb_fov_screen_scale() : 1.0f;
     q.crosshair_px.clear();
     static bool crosshair_made;   // (the title's thread: made once, the game's files read)
     if (q.crosshair && !crosshair_made) {
@@ -4007,10 +4019,18 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
                 // level just ended -- a 2D screen, though the level's 3D was drawn this frame (a tip's, an item's
                 // screen over a black cover is see-through, the game's: those fill the screen as in play)
                 if (opaque && s.textures[0] && !rt_tex) {
+                    // (its first piece too, once the frame before was such a screen: drawn before the picture is whole,
+                    // it was taken for play's and put in play's 16:9 box, the rest in the screen's -- apart with Menus
+                    // and Screens Corrected, #301)
+                    if (x0 <= 1 && picture_prev_) {
+                        threed_ = 0;
+                        ngb_frame_3d_draws = 0;
+                    }
                     if (x0 <= 1) pic_x1_ = x1;
                     else if (s.textures[0] == pic_tex_ && x0 <= pic_x1_ + 1) pic_x1_ = std::max(pic_x1_, x1);
                     pic_tex_ = s.textures[0];
                     if (x0 <= pic_x1_ + 1 && pic_x1_ >= w - 4) {
+                        picture_now_ = true;   // (a screen of its own: its bars' fill at once, bar_black)
                         threed_ = 0;
                         ngb_frame_3d_draws = 0;
                     }
@@ -4061,7 +4081,25 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
                 // (21:9) narrowed to the middle 16:9 (kx), on a narrower one (16:10) shortened to it (ky);
                 // a 2D screen (menus, the title, chapter cards) whole, clipped there; in play the HUD's
                 // elements to the screen's sides and corners (HudPlace)
-                float km = std::min(1.0f, k * 4.0f / 3.0f), ky = std::min(1.0f, 0.75f / k);
+                // (a 2D screen in ngb_menu_box's box: the same 16:9, or 4:3 with Menus and Screens Corrected, #301;
+                // the present's bars and the mouse follow that box too)
+                // An item's or a tip's screen over play (drawn over an opaque cover) the same with Menus and Screens
+                // Corrected: its picture, name and panel in that box -- what covers most of the screen, its background,
+                // across it as drawn (spans, below), so no bars
+                // -- and as it fades in or out, its cover not yet opaque: a cover across the screen drawn before it this
+                // frame, and not a piece of the HUD (a flash or tint over play has the HUD's own pieces after it)
+                // -- and as it fades in or out: such a screen is a cover across the screen (opaque or fading), then its
+                // own picture across it (the item's backdrop); the HUD in play draws neither so. What comes after both
+                // is the screen's: its panel's lines, the item, its name
+                const bool cover_draw = !s.textures[0] && x0 <= 1 && x1 >= w - 1 && y0 <= 1 && y1 >= h - 1;
+                if (span_cover_now_ && s.textures[0] && !rt_tex && x0 <= 1 && x1 >= w - 1 && y0 <= 1 && y1 >= h - 2)
+                    item_backdrop_ = true;
+                const bool item_box = live && !rt_tex && !cover_draw && ngb_pc_setting(53) &&
+                                      (covered_now_ || item_backdrop_ || ngb_gameover_recent()) &&
+                                      !(x1 - x0 >= w * 0.85f && y1 - y0 >= h * 0.75f);
+                if (cover_draw) span_cover_now_ = true;
+                float km = live && !item_box ? std::min(1.0f, k * 4.0f / 3.0f) : pk_.menu_kx;
+                float ky = live && !item_box ? std::min(1.0f, 0.75f / k) : pk_.menu_ky;
                 bool spans = !s.textures[0] && x0 <= 1 && x1 >= w - 1;   // a fade, a letterbox bar: the screen
                 // in play, a screen effect -- the water's surface seen from under it, a flash, a vignette, a
                 // distortion reading the frame (a render target) -- fills the screen as drawn: anything
@@ -4854,7 +4892,8 @@ void VulkanBackend::HudPlace(float x0, float x1, float y0, float y1, float w, fl
     // a screen of panels drawn over the game (a chapter's clear, an item's picture) whole, about the middle, as
     // a 2D screen
     float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, best = 1e30f;
-    if (covered_now_) {   // over an opaque cover (an item's screen): no game, no HUD, the screen's art whole
+    if (covered_now_ || (item_backdrop_ && ngb_pc_setting(53))) {   // over an opaque cover (an item's screen) -- or
+        // its backdrop as it fades in, with Menus and Screens Corrected: no game, no HUD, the screen's art whole
         ax = w / 2;
         ay = h / 2;
         return;
@@ -5357,7 +5396,7 @@ void VulkanBackend::Present(const Surface& front) {
             float bars = 0, bars_y = 0;
             bool fed_back = false;
             if (pk_.stretched && ScreenFrame(threed_) && t->gw >= 640) {   // (not in play: 3D the screen's shape)
-                float km = pk_.hud_shape * 4.0f / 3.0f, ky = 0.75f / pk_.hud_shape;
+                float km = pk_.menu_kx, ky = pk_.menu_ky;   // (16:9, or 4:3 with Menus and Screens Corrected)
                 if (km < 0.999f) bars = (1 - km) / 2;
                 if (ky < 0.999f) bars_y = (1 - ky) / 2;
                 // a menu drawn over the paused game (the save statue's) shows the game around it; the menus with
@@ -5367,11 +5406,28 @@ void VulkanBackend::Present(const Surface& front) {
                 // paused game. The bars stay until a frame of the game's 3D, their fill following the fade.
                 // (for a fade's length at most: a menu over the paused game entered from a barred screen keeps
                 // no bars after it)
-                fed_back = paused_now_ && barred_last_ && fed_frames_ < 30;
+                // (only after the pause menu's own picture, which covers the screen: a menu over the paused game whose
+                // first frame had bars -- Muramasa's shop -- drops them at once, not after a fade's length)
+                fed_back = paused_now_ && barred_last_ && barred_cover_last_ && fed_frames_ < 30;
                 fed_frames_ = fed_back ? fed_frames_ + 1 : 0;
-                if (paused_now_ && !fed_back) bars = bars_y = 0;
+                // (not under a picture across the screen -- a chapter's clear over the level's last frame: that frame's
+                // own screen effects read a render target as the paused game does, and its bars went unfilled)
+                if (paused_now_ && !fed_back && !picture_now_) bars = bars_y = 0;
             }
+            // A 2D screen entered straight from play, not covering the screen itself (as the pause menu's art does):
+            // its bars black for its first 45 frames -- Muramasa's shop shows its board alone for a moment before the
+            // paused game around it, and the bars' fill (its board's edges) came and went. A covered frame since the
+            // start gives the fill at once; chapter cards and clear screens fade in from black, then have it.
+            if ((bars > 0 || bars_y > 0) && !barred_last_) {
+                bar_since_ = presents_;
+                bar_from_play_ = presents_ - play_present_ <= 8;
+            }
+            if (covered_now_ || picture_now_) bar_from_play_ = false;
+            const bool bar_black = bar_from_play_ && presents_ - bar_since_ < 45;
             barred_last_ = bars > 0 || bars_y > 0;
+            // (with a picture of its own: a fade's black frames cover the screen too, and after them Muramasa's shop
+            // over the paused game kept bars, filled with its board's colours, for those 30 frames)
+            if (barred_last_ && !fed_back) barred_cover_last_ = covered_now_ && hud_cover_ >= 0.3f;
             edge_fast_ = fed_back;
             if (t->gw >= 640) HudGroup(float(t->gw), float(t->gh));
             static int edge_fill = -1;   // NGB_BAR_FILL=0: black bars
@@ -5379,7 +5435,7 @@ void VulkanBackend::Present(const Surface& front) {
             if (!(bars > 0 || bars_y > 0)) edge_frames_ = 0;   // the next 2D screen samples its own
             if (d.image && (gamma_on_ || bars > 0 || bars_y > 0)) {
                 EndRendering();
-                edge_use_ = edge_fill != 0;
+                edge_use_ = edge_fill != 0 && !bar_black;
                 if (edge_fill && (bars > 0 || bars_y > 0)) EdgeSample(t->img, bars, bars_y);
                 GammaCopy(t->img, d, bars, bars_y);
                 Barrier(d, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
@@ -5437,6 +5493,10 @@ void VulkanBackend::Present(const Surface& front) {
     threed_ = 0;
     paused_now_ = false;
     covered_now_ = false;
+    span_cover_now_ = false;
+    item_backdrop_ = false;
+    picture_prev_ = picture_now_;
+    picture_now_ = false;
     paused_cover_ = 0;
     pic_tex_ = 0;
     pic_x1_ = -1;
