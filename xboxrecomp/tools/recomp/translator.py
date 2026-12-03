@@ -28,6 +28,10 @@ from .lifter import (Lifter, lift_basic_block, detect_seh_helpers,
                      detect_setjmp_helpers, _func_ident, _operand_width)
 
 
+import os as _os
+_JOIN_DEBUG = _os.environ.get('RECOMP_JOIN_DEBUG') is not None
+
+
 def _merge_flag_states(states):
     """Merge comparable snapshots without requiring identical source operands.
 
@@ -1339,6 +1343,13 @@ class FunctionTranslator:
         """
         if self._func_has_prologue(instructions):
             return True
+        # MSVC's offset frame, "push ebp; lea ebp, [esp +/- N]" (upstream c9c9701): ebp biased into a large frame
+        # so more locals fit an 8-bit displacement, "add ebp, N; leave" at the end -- as real a frame, published
+        # across calls the same way (setjmp saves g_seh_ebp; 20 such functions in NGB's XDK libraries)
+        if (len(instructions) >= 2 and instructions[0].mnemonic == "push" and instructions[0].op_str == "ebp"
+                and instructions[1].mnemonic == "lea"
+                and instructions[1].op_str.replace(" ", "").startswith(("ebp,[esp+", "ebp,[esp-"))):
+            return True
         seh_prologs = _seh_prologs_of(self.lifter)
         if not seh_prologs:
             return False
@@ -2352,15 +2363,16 @@ class FunctionTranslator:
         # rewrites the same entries. unimplemented appends, and its counts are
         # a report about the title rather than about how many times the lifter
         # ran, so they are saved and restored around the probe.
-        # Without a back edge, address order already visits every predecessor
-        # before the block it reaches, so the emit pass settles the state as
-        # it goes and the probe would only repeat its work. Aliasing
-        # settled_state onto the dict that pass fills is what makes the two
-        # cases one loop: it then reads exactly the states it has computed
-        # itself, which is what this function did before the probe existed.
+        # Without a back edge the emit pass alone would settle each state in
+        # address order, but the join planner below runs before it and needs
+        # them all, so the probe runs for every function (two passes there:
+        # the first exact, the second finds nothing changed).
         out_state = {}
         settled_state = out_state
-        if any(p >= bb.start for bb in blocks for p in preds[bb.start]):
+        # (always, not only with a back edge: the join planner below reads settled_state before the emit pass
+        # fills it, so without the probe every join of a function with no loop was planned from an empty table
+        # and its jcc kept the never-taken fallback -- Ninja Gaiden Black's 0x1E017F and 0x3AA6B8)
+        if blocks:
             saved_unimplemented = {
                 k: list(v) for k, v in self.lifter.unimplemented.items()
             }
@@ -2400,6 +2412,9 @@ class FunctionTranslator:
                 continue
             if not all(settled_state.get(pp) and settled_state[pp][0]
                        for pp in preds[bb.start]):
+                if _JOIN_DEBUG and any(i.is_cond_jump for i in bb.instructions[:3]):
+                    print(f"[join] {bb.start:08X}: unknown pred state "
+                          f"{[(hex(pp), settled_state.get(pp)) for pp in preds[bb.start]]}")
                 continue
             needed = []
             for insn in bb.instructions:
@@ -2420,6 +2435,8 @@ class FunctionTranslator:
                 for jcc in sorted(set(needed)):
                     cond = _make_condition(jcc, setter, ops)
                     if not cond:
+                        if _JOIN_DEBUG:
+                            print(f"[join] {bb.start:08X}: pred {pp:08X} {setter} {[str(o) for o in ops]} has no {jcc}")
                         ok = False
                         break
                     exprs.append((f"_jcv_{jcc}", cond[0]))
@@ -2458,6 +2475,9 @@ class FunctionTranslator:
 
             stmts, out_state[bb.start] = lift_basic_block(
                 self.lifter, bb, flag_state=incoming)
+            if _JOIN_DEBUG and any("_flags /*" in st for st in stmts):
+                print(f"[fallback] {bb.start:08X}: incoming {incoming!r:.200} preds "
+                      f"{[(hex(pp), (settled_state.get(pp) or (None,))[0]) for pp in preds[bb.start]]}")
             if bb.start in pred_assign:
                 assigns = [f"{v} = {e}; /* flags for the join */"
                            for v, e in pred_assign[bb.start]]
@@ -3100,11 +3120,36 @@ class BatchTranslator:
             stub_lines.append(
                 " * esp off by N on every call. */")
             stub_lines.append("")
+            # A stub skips whatever code really lives at its address, so one reached at run time may be a silent
+            # bug. RECOMP_STUB_LOG=1 names each stub the first time it runs, with the return address on the guest
+            # stack (for a tail jump, the caller's caller). Off by default: one cached getenv. (upstream d8e24ad)
+            stub_lines += [
+                "#include <stdio.h>",
+                "#include <stdlib.h>",
+                "",
+                "static int recomp_stub_log_on(void)",
+                "{",
+                "    static int on = -1;",
+                "    if (on < 0) {",
+                '        const char *e = getenv("RECOMP_STUB_LOG");',
+                "        on = e && *e && *e != '0';",
+                "    }",
+                "    return on;",
+                "}",
+                "",
+                "#define RECOMP_STUB_HIT(va) do { static int _seen; \\",
+                "    if (!_seen && recomp_stub_log_on()) { _seen = 1; \\",
+                '        fprintf(stderr, "[STUB] unresolved 0x%08X reached, " \\',
+                '                "return 0x%08X esp 0x%08X\\n", (unsigned)(va), \\',
+                "                (unsigned)MEM32(g_esp), (unsigned)g_esp); \\",
+                "        fflush(stderr); } } while (0)",
+                "",
+            ]
             for addr in sorted(unresolved):
                 popped = self.translator._stub_ret_bytes(addr)
                 note = (f"ret {popped}" if popped else "not detected")
                 stub_lines.append(
-                    f"void {unresolved[addr]}(void) {{ g_esp += {4 + popped}; "
+                    f"void {unresolved[addr]}(void) {{ RECOMP_STUB_HIT(0x{addr:08X}u); g_esp += {4 + popped}; "
                     f"/* 0x{addr:08X}: {note} */ }}"
                 )
             stub_lines.append("")
