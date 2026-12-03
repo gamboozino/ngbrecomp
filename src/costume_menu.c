@@ -111,9 +111,8 @@ static void costume_count_now(void)
  * Doku's curse is Ryu's model variant 1 (object 0 +0x277A, set through sub_00308630), which the saved game keeps
  * at 0x5896FC (sub_002FBF50 copies it there; sub_002FC190 gives it back to Ryu as each area starts) -- each
  * costume's model has it. A costume chosen with the right trigger or Shift held is worn cursed: the variant is
- * written into the saved game as the next area starts; with the left trigger or Ctrl it is cleared (not in chapter
- * 15, where the story's own curse is on him: Doku's at the end of chapter 14), and with neither the save keeps what
- * it has. As it is chosen Doku plays a pain sound (chr_doku.afs: doku.wva's 33rd line, doku_j.wva's 47th
+ * written into the saved game as the next area starts; without it the curse is cleared (not in chapter 15, where the
+ * story's own curse is on him: Doku's at the end of chapter 14). As it is chosen Doku plays a pain sound (chr_doku.afs: doku.wva's 33rd line, doku_j.wva's 47th
  * with the Japanese voices, 0xDB9413 0). The game's choice chosen with the left trigger or Ctrl is the Legendary
  * Black Falcon itself, and at New Game Ryu plays a confirmation line (cmn.afs: ryu.wva's 72nd line, ryu_j.wva's
  * 77th). NGB_QUIET_CONFIRM=1 keeps them both quiet. */
@@ -243,16 +242,16 @@ static int quiet(void)
     return q && *q && *q != '0';
 }
 
-/* A costume chosen (the menu's A, its own checks passed). With the right trigger (Shift) held it is worn cursed;
- * with the left (Ctrl) without the curse, and the game's choice is then the Legendary Black Falcon itself. Without
- * either the saved game keeps the curse as it has it (the story's own too). */
+/* A costume chosen (the menu's A, its own checks passed). With the right trigger (Shift) held it is worn cursed,
+ * without it not (chapter 15 keeps the story's own curse, below). The game's choice chosen with the left trigger
+ * (Ctrl) is the Legendary Black Falcon itself. */
 static void costume_chosen(void)
 {
     const int curse = curse_unlocked(), rt = ngb_curse_modifier_held(), lt = ngb_falcon_modifier_held();
     const int cursed = curse && rt;   /* (costume 3 below is cursed with variant 0: Doku all the same) */
-    s_curse_pending = cursed ? 1 : curse && lt ? 0 : -1;
+    s_curse_pending = cursed ? 1 : curse ? 0 : -1;   /* (no curse to choose: the save's left as it is) */
     s_curse_costume = -1;
-    fprintf(stderr, "[COSTUME] costume %u chosen%s\n", LO8(edx), cursed ? ", cursed" : s_curse_pending == 0 ? ", not cursed" : "");
+    fprintf(stderr, "[COSTUME] costume %u chosen%s\n", LO8(edx), cursed ? ", cursed" : "");
     if (cursed && LO8(edx) == 0xFF) {
         /* The game's choice (the Legendary Black Falcon's picture: the game picks the costume by the chapter, the
          * Shinobi Shozoku for a New Game's first) cursed: the game's own cursed Ryu, costume 3, its model cursed
@@ -282,12 +281,12 @@ void ngb_costume_menu_left(void)
     s_curse_costume = -1;
 }
 
-/* Chapter 15 (0xDB9AC6 counts them from 0: 0 in chapter 1, 1 in chapter 2; read from the save by the area start, 0
- * as the costume is chosen): Doku's curse at the end of chapter 14 is on Ryu for all of it; a costume chosen without
+/* Chapter 15 (0xDB9AC6 15: it counts them from 1, as a chapter 15 save loaded shows; read from the save by the area
+ * start, 0 as the costume is chosen): Doku's curse at the end of chapter 14 is on Ryu for all of it; a costume chosen without
  * the curse leaves it. */
 static int story_cursed_chapter(void)
 {
-    return MEM8(0xDB9AC6) == 14;
+    return MEM8(0xDB9AC6) == 15;
 }
 
 static void give_variant(uint32_t model, int v)
