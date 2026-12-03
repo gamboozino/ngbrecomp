@@ -3882,9 +3882,7 @@ static void sel_glow(int focused)
         upload(&s_gl_tex, gp);
         s_glow_dirty = 0;
     }
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    double t = ts.tv_sec + ts.tv_nsec * 1e-9;
+    double t = SDL_GetTicks64() / 1000.0;   /* (SDL's clock: clock_gettime is not Windows') */
     float a = 0.86f + 0.14f * (float)sin(t * 6.2831853 / 1.3);   /* (the game's: a gentle pulse, never faint) */
     float x = PG_X + s_glow[0] * PG_S, y = PG_Y + s_glow[1] * PG_S;
     float w = (s_glow[2] - s_glow[0]) * PG_S, h = (s_glow[3] - s_glow[1]) * PG_S;
@@ -3905,9 +3903,7 @@ void ngb_scroll_marks(int above, int below, int x, int first_y, int last_y)
         sprite(SM_SPRITE, cx, first_y - SM_H - 2, 0x1C2, 0, 1.0f, 1.0f, 1.0f, 1.0f);
     if (below)
         sprite(SM_SPRITE2, cx, last_y + h + 2, 0x1C2, 0, 1.0f, 1.0f, 1.0f, 1.0f);
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    s_sm_ms = (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
+    s_sm_ms = SDL_GetTicks64();
     s_sm_at[0] = above ? (float)(first_y - SM_H / 2 - 2) : -1000;
     s_sm_at[1] = below ? (float)(last_y + h + 2 + SM_H / 2) : -1000;
     s_sm_cx = (float)(cx + SM_W / 2);
@@ -3916,9 +3912,7 @@ void ngb_scroll_marks(int above, int below, int x, int first_y, int last_y)
 /* For the mouse (the main thread): -1 on the up mark, 1 on the down one, while they are drawn; else 0 */
 int ngb_scroll_mark_hit(float x, float y)
 {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    uint64_t now = (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
+    uint64_t now = SDL_GetTicks64();   /* (the same clock as s_sm_ms) */
     if (now - s_sm_ms > 150 || fabsf(x - s_sm_cx) > SM_W)
         return 0;
     for (int k = 0; k < 2; k++)
