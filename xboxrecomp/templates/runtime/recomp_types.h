@@ -681,18 +681,10 @@ static inline RecompXmm XMM_CMP_PRED(RecompXmm a, RecompXmm b, int p) {
 }
 /* Packed unary ops; the first argument is unused, as for the binary forms. */
 RECOMP_XMM_INTRIN1(XMM_SQRT,  _mm_sqrt_ps)
-/* rsqrtps/rcpps exact here as on every other host (and as this runtime's scalar rsqrtss/rcpss): the hardware's
- * 12-bit estimates made the packed form differ from the scalar one and from arm64 */
-static inline RecompXmm XMM_RSQRT(RecompXmm a, RecompXmm b) {
-    RecompXmm r; int i; (void)a;
-    for (i = 0; i < 4; ++i) r.f[i] = 1.0f / sqrtf(b.f[i]);
-    return r;
-}
-static inline RecompXmm XMM_RCP(RecompXmm a, RecompXmm b) {
-    RecompXmm r; int i; (void)a;
-    for (i = 0; i < 4; ++i) r.f[i] = 1.0f / b.f[i];
-    return r;
-}
+/* rsqrtps/rcpps: the hardware's estimates, per lane exactly what this runtime's scalar rsqrtss/rcpss give here
+ * (recomp_rsqrtss/recomp_rcpss); other hosts use those for both forms too */
+RECOMP_XMM_INTRIN1(XMM_RSQRT, _mm_rsqrt_ps)
+RECOMP_XMM_INTRIN1(XMM_RCP,   _mm_rcp_ps)
 
 /** movmskps: the four lane sign bits, packed into the low nibble. */
 static inline uint32_t XMM_MOVEMASK(RecompXmm a) {
@@ -754,8 +746,8 @@ static inline RecompXmm XMM_CMP_PRED(RecompXmm a, RecompXmm b, int p) {
 }
 /* Packed unary ops; the first argument is unused, as for the binary forms. */
 RECOMP_XMM_LANEWISE(XMM_SQRT,  sqrtf(b.f[i]))
-RECOMP_XMM_LANEWISE(XMM_RSQRT, 1.0f / sqrtf(b.f[i]))
-RECOMP_XMM_LANEWISE(XMM_RCP,   1.0f / b.f[i])
+RECOMP_XMM_LANEWISE(XMM_RSQRT, recomp_rsqrtss(b.f[i]))   /* (as the scalar forms: one answer per host) */
+RECOMP_XMM_LANEWISE(XMM_RCP,   recomp_rcpss(b.f[i]))
 
 /** movmskps: the four lane sign bits, packed into the low nibble. */
 static inline uint32_t XMM_MOVEMASK(RecompXmm a) {
