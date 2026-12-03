@@ -67,9 +67,12 @@ def test_loop_head_inherits_flags_from_both_predecessors():
     assert "CMP_EQ" in code or "== 0" in code, code
 
 
-def test_disagreeing_predecessors_keep_the_fallback():
+def test_disagreeing_predecessors_evaluate_per_edge():
     # Two predecessors reach the jz: one after `sub`, one after `inc`, whose
-    # flags come from a different operand. The join must refuse.
+    # flags come from a different operand. Neither edge's flags may be read
+    # as the other's: each edge computes the join's condition from its own
+    # result (the snapshot it just took) into the join's variable, which the
+    # jz tests -- not the never-taken `_flags` fallback.
     #   +0  sub eax, ecx
     #   +2  jmp +3            -> the jz at +5
     #   +4  inc edx           (falls through to the jz, different flag source)
@@ -81,10 +84,15 @@ def test_disagreeing_predecessors_keep_the_fallback():
              b"\x74\x00"          # jz +0 -> +7
              b"\xC3")             # ret
     code = _translate(image)
-    assert "_flags /*" in code, code
+    assert "_flags /*" not in code, code
+    assert "if (_jcv_je) goto" in code, code
+    # one assignment per edge, each right after that edge's own setter
+    assert code.count("_jcv_je = (_fa == 0); /* flags for the join */") == 2, code
+    assert code.index("eax = eax - ecx;") < code.index("_jcv_je = (_fa == 0)"), code
+    assert code.rindex("_jcv_je = (_fa == 0)") > code.index("edx++;"), code
 
 
 if __name__ == "__main__":
     test_loop_head_inherits_flags_from_both_predecessors()
-    test_disagreeing_predecessors_keep_the_fallback()
+    test_disagreeing_predecessors_evaluate_per_edge()
     print("ok")

@@ -905,6 +905,16 @@ def _make_condition(jcc, flag_setter, flag_ops):
             return f"({slhs} < 0)", desc
         if jcc == "jns":
             return f"({slhs} >= 0)", desc
+        # The signed orderings from SF and OF (OF kept in _fb by the lift): jl is SF != OF, jle that or ZF.
+        # (They lifted to the never-taken fallback: a 64-bit `sub; sbb; js; jg` clamp's jg, 0x34C3BA in NGB.)
+        if jcc in ("jl", "jnge"):
+            return f"(({slhs} < 0) != (_fb != 0))", desc
+        if jcc in ("jge", "jnl"):
+            return f"(({slhs} < 0) == (_fb != 0))", desc
+        if jcc in ("jle", "jng"):
+            return f"(({lhs} == 0) || (({slhs} < 0) != (_fb != 0)))", desc
+        if jcc in ("jg", "jnle"):
+            return f"(({lhs} != 0) && (({slhs} < 0) == (_fb != 0)))", desc
         return None
 
     # ── and/or/xor: result-based, CF=0, OF=0 ──
@@ -2104,7 +2114,7 @@ class Lifter:
         if preserve_carry or self.needs_cf:
             # neg sets CF iff the operand was non-zero (neg/sbb sign-extract).
             out.append(f"_cf = (int)(({val}) != 0);")
-        out.append(_fmt_operand_write(ops[0], f"(uint32_t)(-(int32_t){val})"))
+        out.append(_fmt_operand_write(ops[0], f"(uint32_t)(0u - (uint32_t)({val}))"))   # (unsigned: -INT_MIN is undefined)
         out.append(self._result_snapshot(ops, "neg"))
         return out
 
@@ -2296,6 +2306,10 @@ class Lifter:
             return [f"/* shift: bad operands */"]
         dst = _fmt_operand_read(ops[0])
         cnt = _fmt_operand_read(ops[1])
+        # A count from a register is masked to five bits, as x86 does: C leaves a shift of 32 or more undefined
+        # (and the compiler may assume it never happens). sar already does this; an immediate needs nothing.
+        if ops[1].type != "imm":
+            cnt = f"(({cnt}) & 31u)"
         out = []
         if self.needs_cf:
             w = (_operand_width(ops[0]) or 4) * 8
