@@ -949,6 +949,7 @@ static SDL_Haptic *device_vibrator(void)
     return h;
 }
 
+static int s_vibrated;   /* the device's vibrator has been played (so a stop is ever needed) */
 static void device_rumble(WORD l, WORD r)
 {
     static WORD last = 0;
@@ -963,8 +964,10 @@ static void device_rumble(WORD l, WORD r)
         rlog = getenv("NGB_RUMBLE_LOG") != NULL;
     if (rlog && v != last)
         fprintf(stderr, "[RUMBLE] device vibrator %u\n", (unsigned)v);
-    if (v)
+    if (v) {
         SDL_HapticRumblePlay(h, v / 65535.0f, 1000);
+        s_vibrated = 1;
+    }
     else
         SDL_HapticRumbleStop(h);
     last = v;
@@ -993,7 +996,7 @@ DWORD xbox_InputSetState(DWORD dwPort, const XBOX_VIBRATION *pVibration)
         SDL_UnlockMutex(g_pad_lock);
         return ERROR_SUCCESS;
     }
-    if (dwPort == 0)
+    if (dwPort == 0 && s_vibrated)
         device_rumble(0, 0);   /* (a controller that rumbles took over: the phone's stopped at once, not after its 1 s) */
 #endif
     if (c) {
