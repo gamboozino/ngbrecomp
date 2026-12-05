@@ -293,7 +293,7 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { T_BOSS, "Boss Names" },
     { D_BOSS, "The boss's name by its health bar in a boss fight: over its middle or at its left." },
     { T_MENUASPECT, "Menus and Screens" },
-    { D_MENUASPECT, "Corrected: the menus, chapter cards and other full screens at 4:3 on a wide screen, the sides filled." },
+    { D_MENUASPECT, "Corrected: the menus, chapter cards and other full screens in their own 3:2 shape on a wide screen, the sides filled." },
     { T_BOSS0, "Off" }, { T_BOSS0 + 1, "Centered" }, { T_BOSS0 + 2, "Left" },
     { T_INTERP, "Frame Interpolation" },
     { D_INTERP, "Experimental. Pictures between the game's frames, on a 120 Hz or faster display." },
@@ -2397,7 +2397,8 @@ float ngb_hud_shape(void)
 
 /* The full 2D screens' box on a wide screen (the menus, chapter cards: the renderer's ScreenFrame), as shares of the
  * screen's width and height: the game draws them for a 16:9 TV, kept 16:9 (narrowed on a wider screen, shortened on
- * 16:10) -- or with Menus and Screens Corrected (setting 53, #301) 4:3, their shape in the game's 4:3 mode. The
+ * 16:10) -- or with Menus and Screens Corrected (setting 53, #301) 3:2: the art's own shape, drawn in the 720x480
+ * screen's square pixels (a 4:3 TV narrowed it by 11%; its round button icons are round at 3:2), as HUD Aspect's. The
  * renderer fills the rest with the screen's edges (EdgeSample), and the mouse maps through the same box. */
 void ngb_menu_box(float *kx, float *ky)
 {
@@ -2407,7 +2408,7 @@ void ngb_menu_box(float *kx, float *ky)
     extern int ngb_title_recent(void);
     /* (nor a movie: it has its own Movie Display Ratio, 4:3 with bars or across, and was narrowed twice) */
     const int movie = s_movie_ms && now_ms() - s_movie_ms < 200;
-    const float want = ngb_pc_setting(53) && g_xbox_mem_offset && MEM32(0x45A7F8) != 1 && !ngb_title_recent() && !movie ? 4.0f / 3 : 16.0f / 9;
+    const float want = ngb_pc_setting(53) && g_xbox_mem_offset && MEM32(0x45A7F8) != 1 && !ngb_title_recent() && !movie ? 3.0f / 2 : 16.0f / 9;
     if (screen >= want) {
         *kx = want / screen;
         *ky = 1.0f;
