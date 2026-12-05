@@ -130,5 +130,7 @@ Driving and watching a headless run:
 - A behaviour change gets checked in a headless run — measured (positions, timings, logs), not
   assumed — at the aspect ratios it touches (4:3, 16:9, 16:10, 21:9, 32:9).
 - Commits are small and describe the change; no build output, captures or game data in them.
+- Commits and pull requests credit only the people who made them: no AI or LLM tool as a co-author
+  (no `Co-Authored-By:` trailer naming one) and no "Generated with ..." line in PR descriptions.
 - Shell scripts that loop over word lists should run under bash (`zsh` does not split `$var`), and
   a `pgrep -f` pattern matches its own command line.
