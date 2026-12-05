@@ -3902,7 +3902,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
     if (glow_pass) c.bump[3][2]=GlowStrength(); // unused by this single-texture draw
     // The 2D (screen-space draws into the back buffer) on a wider screen. The game's 2D screens -- menus,
     // the title, chapter cards (src/pc_menu.c says which) -- in its 16:9 look, stretched no wider than 16:9,
-    // or with Menus 4:3 the console's 4:3 picture in the middle. In play stretched alike, the HUD's elements
+    // or with Menus and Screens Corrected in their own 3:2 shape in the middle. In play stretched alike, the HUD's elements
     // to the screen's sides and corners (HudPlace); with HUD Aspect Corrected those elements in their own
     // shape (ngb_hud_shape: 4:3 over the screen's shape), words and subtitles stretched as the menus;
     // what spans the screen (fades, letterbox bars) and what is off it as drawn.
@@ -4081,7 +4081,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
                 // (21:9) narrowed to the middle 16:9 (kx), on a narrower one (16:10) shortened to it (ky);
                 // a 2D screen (menus, the title, chapter cards) whole, clipped there; in play the HUD's
                 // elements to the screen's sides and corners (HudPlace)
-                // (a 2D screen in ngb_menu_box's box: the same 16:9, or 4:3 with Menus and Screens Corrected, #301;
+                // (a 2D screen in ngb_menu_box's box: the same 16:9, or 3:2 with Menus and Screens Corrected, #301;
                 // the present's bars and the mouse follow that box too)
                 // An item's or a tip's screen over play (drawn over an opaque cover) the same with Menus and Screens
                 // Corrected: its picture, name and panel in that box -- what covers most of the screen, its background,
@@ -5396,7 +5396,7 @@ void VulkanBackend::Present(const Surface& front) {
             float bars = 0, bars_y = 0;
             bool fed_back = false;
             if (pk_.stretched && ScreenFrame(threed_) && t->gw >= 640) {   // (not in play: 3D the screen's shape)
-                float km = pk_.menu_kx, ky = pk_.menu_ky;   // (16:9, or 4:3 with Menus and Screens Corrected)
+                float km = pk_.menu_kx, ky = pk_.menu_ky;   // (16:9, or 3:2 with Menus and Screens Corrected)
                 if (km < 0.999f) bars = (1 - km) / 2;
                 if (ky < 0.999f) bars_y = (1 - ky) / 2;
                 // a menu drawn over the paused game (the save statue's) shows the game around it; the menus with

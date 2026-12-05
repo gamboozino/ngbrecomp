@@ -1228,7 +1228,7 @@ static void game_point(Uint32 window_id, int x, int y, float *gx, float *gy)
         extern int ngb_2d_stretched(void);
         extern void ngb_menu_box(float *kx, float *ky);
         float k = ngb_hud_shape(), ky = 1.0f;
-        if (ngb_2d_stretched())     /* kept 16:9 (or 4:3, Menus and Screens): narrowed or shortened to it */
+        if (ngb_2d_stretched())     /* kept 16:9 (or 3:2, Menus and Screens): narrowed or shortened to it */
             ngb_menu_box(&k, &ky);
         if (*gx >= 0 && k > 0)
             *gx = 360.0f + (*gx - 360.0f) / k;

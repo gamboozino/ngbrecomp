@@ -25,7 +25,7 @@ struct Peek {
     uint8_t stretched = 0;     // the game's 2D in its widescreen mode (ngb_2d_stretched)
     uint8_t screen = 0;        // ngb_2d_screen_flags: 1 a menu now, 2 the last frame's menu or a 2D screen
     float hud_shape = 1;       // ngb_hud_shape
-    float menu_kx = 1, menu_ky = 1;   // ngb_menu_box: the full 2D screens' box (16:9, or 4:3: Menus and Screens)
+    float menu_kx = 1, menu_ky = 1;   // ngb_menu_box: the full 2D screens' box (16:9, or 3:2: Menus and Screens)
 };
 // The quick menu as the frame is presented (src/quick_ui.c draws it on the CPU)
 struct QuickPeek {
