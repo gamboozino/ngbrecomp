@@ -343,8 +343,9 @@ of its width and nearly half its height, across its middle -- an area's name is 
 running; over after 8 without) is kept whole in
 the middle, as a menu: what is inside the panel's box goes with it, the HUD around it stays where it is. At 4:3 the game is in its 4:3 mode and everything is its 4:3 picture.
 Display > "Menus and Screens" Corrected (setting 53, `menu_aspect`, #301) draws those 2D screens -- the menus,
-the pause menu, chapter cards, clear screens -- at 4:3 instead of 16:9, the shape they have in the game's 4:3
-mode: the same box (`ngb_menu_box`, src/pc_menu.c) narrows their draws, places the filled bars and maps the
+the pause menu, chapter cards, clear screens, item screens, Game Over -- at 3:2 instead of 16:9: the art's own
+shape, drawn in the 720x480 screen's square pixels (round icons are round there; a 4:3 TV narrowed them by 11%), as
+HUD Aspect Corrected keeps the HUD's. The title screen is left 16:9 (its art is the game's 16:9 picture). The same box (`ngb_menu_box`, src/pc_menu.c) narrows their draws, places the filled bars and maps the
 mouse. A menu over the paused game (the save statue's) is narrowed with the paused game left around it.
 Display > "HUD Aspect" Corrected (setting 42, `NGB_HUD_FIXED=1` too) keeps that same widescreen mode and
 only narrows the HUD's elements -- each about its side or corner, as "HUD Style" Compact makes them smaller

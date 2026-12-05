@@ -158,7 +158,7 @@ static const char *const s_help[S_COUNT] = {
     "On: the HUD shows the Shuriken or Windmill Shuriken when one is equipped.",
     [S_FOV] = "How much the camera shows in play, from top to bottom. 50 is the game's own (Original); the cutscenes keep it.",
     [S_BOSSNAMES] = "The boss's name by its health bar in a boss fight: over its middle or at its left.",
-    [S_MENUASPECT] = "Corrected: the menus, chapter cards and other full screens at 4:3 on a wide screen, the sides filled.",
+    [S_MENUASPECT] = "Corrected: the menus, chapter cards and other full screens in their own 3:2 shape on a wide screen, the sides filled.",
     [S_MUSICVOL] = "Sets the music volume.",       /* (the game's own words, OPTIONS' Audio Settings) */
     [S_SEVOL] = "Sets the sound effects volume.",
     [S_VOICEVOL] = "Sets the voice volume.",
