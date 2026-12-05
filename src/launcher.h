@@ -37,7 +37,7 @@ typedef struct NgbSettings {
     int touch_opacity;      /* Android: the touch controls' opacity, percent, 30..100 (their button, #285) */
     int touch_autohide;     /* Android: 1 the touch controls hidden when untouched 3 s (their button, #285) */
     int fov;                /* Display > Field of View: the vertical one in play, degrees; 0 the game's own 50 (src/pc_menu.c) */
-    int menu_aspect;        /* Display > Menus and Screens: 0 stretched as the game's widescreen mode draws them, 1 at 4:3
+    int menu_aspect;        /* Display > Menus and Screens: 0 stretched as the game's widescreen mode draws them, 1 at 3:2
                              * with the bars filled (#301: ngb_menu_box, src/pc_menu.c) */
     int boss_names;         /* Display > Boss Names: 0 off, 1 centred over the boss's bar, 2 at its left (src/hud.c) */
     int shuriken_icon;      /* Gameplay > Shuriken Icon: the HUD's projectile box for the Shuriken and Windmill Shuriken too (src/hud.c, #276) */

@@ -923,7 +923,8 @@ int xbox_InputControllerPresent(void)
 #ifdef __ANDROID__
 /* A handheld's built-in controller (an AYN Thor's, #321) can have no motor of its own as Android reports it: its
  * vibration is the device's own vibrator, which SDL offers as the haptic device "VIBRATOR_SERVICE". Player 1's
- * rumble goes there when the controller cannot rumble. The strength is the stronger motor's; on a vibrator
+ * rumble goes there when the controller cannot rumble, and when there is no controller at all: the touch controls
+ * are player 1 then (#328). The strength is the stronger motor's; on a vibrator
  * without amplitude control any strength is full. */
 static SDL_Haptic *device_vibrator(void)
 {
@@ -944,7 +945,7 @@ static SDL_Haptic *device_vibrator(void)
             }
         }
     }
-    fprintf(stderr, "[INPUT] the device's vibrator: %s\n", h ? "for a controller without rumble" : "none");
+    fprintf(stderr, "[INPUT] the device's vibrator: %s\n", h ? "for the touch controls or a controller without rumble" : "none");
     return h;
 }
 
@@ -957,6 +958,11 @@ static void device_rumble(WORD l, WORD r)
     Uint32 now = SDL_GetTicks();
     if (!h || (v == last && (v == 0 || now - at < 500)) || (v != last && v && now - at < 40))
         return;                                        /* (stopped once; a change at most every 40 ms) */
+    static int rlog = -1;   /* NGB_RUMBLE_LOG=1: each strength sent to the device's vibrator */
+    if (rlog < 0)
+        rlog = getenv("NGB_RUMBLE_LOG") != NULL;
+    if (rlog && v != last)
+        fprintf(stderr, "[RUMBLE] device vibrator %u\n", (unsigned)v);
     if (v)
         SDL_HapticRumblePlay(h, v / 65535.0f, 1000);
     else
@@ -981,11 +987,14 @@ DWORD xbox_InputSetState(DWORD dwPort, const XBOX_VIBRATION *pVibration)
      * controller (a fraction of a millisecond, under the lock the pad reads
      * take too). */
 #ifdef __ANDROID__
-    if (c && dwPort == 0 && !SDL_GameControllerHasRumble(c)) {
+    /* (no controller at all: the touch controls, #328 -- not a slot 0 left empty while another pad plays on) */
+    if (dwPort == 0 && (c ? !SDL_GameControllerHasRumble(c) : !xbox_InputControllerPresent())) {
         device_rumble(pVibration->wLeftMotorSpeed, pVibration->wRightMotorSpeed);
         SDL_UnlockMutex(g_pad_lock);
         return ERROR_SUCCESS;
     }
+    if (dwPort == 0)
+        device_rumble(0, 0);   /* (a controller that rumbles took over: the phone's stopped at once, not after its 1 s) */
 #endif
     if (c) {
         static SDL_GameController *last_pad[XBOX_MAX_CONTROLLERS];
