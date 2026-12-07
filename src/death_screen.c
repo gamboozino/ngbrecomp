@@ -71,7 +71,13 @@ void ngb_death_frame(void)
 static void cards_input(void)
 {
     if (MEM8(0xDB9894) == 0x80 && MEM16(0x8DB146) == 2 && ngb_pc_setting(54)) {
-        MEM32(MEM8(0xDB932E) * 0x78u + 0xD219A8) |= 0x100;   /* the Game Over's Continue?: Yes, as NG2's */
+        /* the Game Over's Continue?: Yes, as NG2's. The menu moves its cursor on a direction's repeat
+         * (+0x10, 0xC000C: still held from the fight) before it reads A, so the cursor is put on Yes and
+         * the repeat taken away first: A must never pick No (back to the title) */
+        uint32_t pad = MEM8(0xDB932E) * 0x78u + 0xD219A8;
+        MEM16(0x8DB148) = 0;
+        MEM32(pad + 8) &= ~0xC000Cu;
+        MEM32(pad) |= 0x100;
         return;
     }
     if (MEM8(0xDB9894) != 1)                          /* only while a stage starts, where the cards are */

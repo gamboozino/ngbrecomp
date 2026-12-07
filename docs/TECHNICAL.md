@@ -620,6 +620,14 @@ shown in turn by a pacer thread (present_sdl.c), which costs up to a frame less 
 latency. `NGB_INTERP_LOG=1` logs the pairing, `NGB_INTERP_T=1.0` draws each replay as the frame was (a test:
 the two pictures must be the same).
 
+Display > Keep 60 FPS (setting 58, `keep_60fps` in settings.ini, off by default; `src/keep_60fps.c`, #193). The
+game's logic runs in ticks of 1/60 s, sub_0030C9D0 running MEM32(0xD21E70) of them a frame. A few scenes ask for
+two a frame with a presentation interval of two (0x97767C = 5), the game's own 30 FPS at full speed: an object's
+state on map 0x10 (sub_0005C640, by #193 the engines Ryu hits in Chapter 3), parts of some in-game cutscenes and two
+camera moves. With the option on a frame runs one tick and the interval stays one, every tick shown; the game's
+requests are left alone, so turning it off goes back to the half rate. Ryu's death before Game Over is slow
+motion (each frame held two vblanks by sub_00312D90), not a half rate, and stays as it is.
+
 ## The renderer
 
 The game is drawn by a renderer that implements its Direct3D calls on Vulkan (`src/d3d`,

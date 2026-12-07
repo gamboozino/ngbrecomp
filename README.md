@@ -57,6 +57,7 @@ release** (NTSC-U, title ID `5443000D`) and checks for it.
   7.1 output
 - Smooth frame pacing and low input latency; shaders prepared in the background
 - Frame Interpolation (experimental): higher frame rates while the game logic stays at 60 Hz
+- Keep 60 FPS (Display, off by default): the scenes the game itself drops to 30 FPS shown at 60, at the same speed
 
 ## Getting started
 
@@ -226,8 +227,8 @@ of the pause menu. Changes apply at once and are saved.
   taken at once at the title, in a cutscene's opening wait and in the pause menu after equipping, where the game
   ignores it for a while (#116); **Bow Crosshair**, a dot where the arrow will land while aiming a bow in first
   person, the game's own glow from an arrow's head (#228); **Shuriken Icon**, the HUD's projectile box for the
-  Shuriken and the Windmill Shuriken too, their pictures without a count (#276); **Skip Death Screen**, after a death
-  "Continue?" answered Yes at once and the lore text after it gone on by itself, as NG2's option (#283); **Auto Chapter Screen**, the
+  Shuriken and the Windmill Shuriken too, their pictures without a count (#276); **Skip Death Screen**, after a death the Game Over's
+  waits cut and "Continue?" answered Yes at once and the lore text after it gone on by itself, as NG2's option (#283); **Auto Chapter Screen**, the
   chapter card and the lore text after a load going on by themselves, without a button (#205). The Talisman of Rebirth is equipped or unequipped on the
   pause menu's Item page (unequipped, Ryu dies and keeps his talismans)
 - **Cheats** (for the session only; locked until "Do you want to use cheats?" is answered Yes in RECOMP SETTINGS,

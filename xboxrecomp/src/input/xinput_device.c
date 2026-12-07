@@ -710,6 +710,8 @@ void xbox_InputMouseTake(int *dx, int *dy)
 {
     *dx = __atomic_exchange_n(&g_take_dx, 0, __ATOMIC_RELAXED);
     *dy = __atomic_exchange_n(&g_take_dy, 0, __ATOMIC_RELAXED);
+    if (!SDL_GetRelativeMouseMode())   /* the pointer not captured (NGB_NO_MOUSE_CAPTURE): its moves turn nothing */
+        *dx = *dy = 0;
 }
 
 /* Must run on the thread that pumps SDL events (the window's). */
