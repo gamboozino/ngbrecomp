@@ -1089,6 +1089,25 @@ int ngb_falcon_modifier_held(void)
     return (s_menu_lt && menu_trigger_fresh()) || (k && (k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_RCTRL]));
 }
 
+/* Right Stick Aims the Bow (Controls, setting 59, #140), getting to the aim: the game takes a bow to its
+ * first-person aim when the left stick is pushed with the bow drawn (Projectile Weapon held). With the option on,
+ * while that button is held with a bow equipped, the left stick idle and the aim not up yet, the right stick's
+ * push is the left one's (and not the camera's). From there the aim's routine reads the right stick itself
+ * (src/camera.c). `st` is the pad as the game gets it, after the bindings. */
+static void bow_aim_entry(XBOX_INPUT_STATE *st)
+{
+    extern int ngb_bow_aim_wanted(void);   /* src/camera.c */
+    int b = ngb_game_button_for(4);         /* the game's Projectile Weapon */
+    if (b < 0 || st->Gamepad.bAnalogButtons[b] <= 40 || !ngb_bow_aim_wanted())
+        return;
+    int lx = st->Gamepad.sThumbLX, ly = st->Gamepad.sThumbLY, rx = st->Gamepad.sThumbRX, ry = st->Gamepad.sThumbRY;
+    if (abs(lx) > 8000 || abs(ly) > 8000 || (abs(rx) <= 12000 && abs(ry) <= 12000))
+        return;
+    st->Gamepad.sThumbLX = (SHORT)rx;
+    st->Gamepad.sThumbLY = (SHORT)ry;
+    st->Gamepad.sThumbRX = st->Gamepad.sThumbRY = 0;
+}
+
 void xbox_pad_remap(XBOX_INPUT_STATE *st, DWORD port)
 {
     if (ngb_quick_frozen()) {
@@ -1138,6 +1157,7 @@ void xbox_pad_remap(XBOX_INPUT_STATE *st, DWORD port)
     if (!quick && ((s_pad_identity && game_buttons_default()) || getenv("NGB_NO_PAD_REMAP"))) {
         hold_back_reset(port);
         s_menu_held[port < 5 ? port : 4] = 0;   /* (as it is: the same button in play, nothing to hold back) */
+        bow_aim_entry(st);
         return;
     }
     menu_held_drop(st, port);
@@ -1232,6 +1252,7 @@ void xbox_pad_remap(XBOX_INPUT_STATE *st, DWORD port)
     for (int i = 0; i < 8; i++)
         if (held_back[i])
             an[i] = 0;
+    bow_aim_entry(st);
 }
 
 /* ---------- waiting for an input ---------- */

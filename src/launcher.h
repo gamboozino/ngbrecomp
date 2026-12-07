@@ -43,6 +43,7 @@ typedef struct NgbSettings {
                              * with the bars filled (#301: ngb_menu_box, src/pc_menu.c) */
     int keep_60fps;         /* Display > Keep 60 FPS: the scenes the game shows at 30 FPS shown at 60 (src/keep_60fps.c, #193) */
     int boss_names;         /* Display > Boss Names: 0 off, 1 centred over the boss's bar, 2 at its left (src/hud.c) */
+    int right_stick_bow_aim; /* Controls > Right Stick Aims the Bow: the right stick turns a bow's first-person aim too (src/camera.c, #140) */
     int mouse_bow_aim;      /* Controls > Mouse Aims the Bow: the mouse turns a bow's first-person aim itself (src/camera.c, #218) */
     int shuriken_icon;      /* Gameplay > Shuriken Icon: the HUD's projectile box for the Shuriken and Windmill Shuriken too (src/hud.c, #276) */
     int skip_death_screen;  /* Gameplay > Skip Death Screen: GAME OVER's waits cut short, the text card after Continue goes on (src/death_screen.c, #283) */

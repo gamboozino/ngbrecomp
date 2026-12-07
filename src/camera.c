@@ -35,6 +35,21 @@ int ngb_camera_first_person(void)
  * aimed -- with the HUD on. 2 for the Strongbow, whose arrows fly straight to the middle (#230), 1 another bow. The
  * renderer asks as each frame is presented (src/d3d/vk/backend.cpp), on the title's thread. */
 int ngb_pc_setting(int which);
+
+/* Right Stick Aims the Bow, getting to the aim (src/bindings.c): a bow equipped and its first-person view not up
+ * yet. The game goes to that view when the left stick is pushed with the bow drawn; there the right stick's push
+ * is handed on as the left one's. */
+int ngb_bow_aim_wanted(void)
+{
+    if (!ngb_pc_setting(59) || s_frame - s_fp_seen <= 1 || MEM8(0x4B7640) >= 0x20)
+        return 0;
+    switch (MEM16(0x58A572 + MEM8(0x4B7640) * 0x210u)) {
+    case 0xF8: case 0x27: case 0x29: case 0x8D: case 0xE2:
+        return 1;
+    }
+    return 0;
+}
+
 int ngb_bow_aiming(void)
 {
     if (!ngb_pc_setting(44) || !ngb_pc_setting(24) || s_frame - s_fp_seen > 1)
@@ -152,6 +167,11 @@ loc_0004F800: ;
     ebx = ebx + 0x1220;
     _fa = (uint32_t)(ebx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
     int left_stick = MEM8(ebx + 0x13B) != 2;   /* the view turned by the left stick, as below: aiming (mouse_aim) */
+    /* Right Stick Aims the Bow (Controls, setting 59, #140): the right stick turns that view too, whichever of
+     * the two is pushed further, each way. It comes as the first-person look's does: Invert First-Person X and
+     * Camera Sensitivity already in it (src/bindings.c apply_invert), up and down by the game's 1st Person Camera
+     * Control below. Not on the keyboard and mouse, whose right stick is the mouse: Mouse Aims the Bow's. */
+    int right_aim = left_stick && ngb_pc_setting(59) && !xbox_InputKeyboardActive();
     esi = edi + 0x40;
     MEM32(esp + 0x18) = ebx;
     MEM8(esp + 0x17) = LO8(eax);
@@ -171,7 +191,15 @@ loc_0004F860: ;
     _fb = (uint32_t)(edx) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
     eax = eax + edx;
     _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    eax = (uint32_t)(int32_t)SMEM16(eax * 2 + 0xD219C8);
+    {
+        uint32_t axis = eax;
+        eax = (uint32_t)(int32_t)SMEM16(axis * 2 + 0xD219C8);
+        if (right_aim) {
+            int32_t r = SMEM16(axis * 2 + 0xD219CC), l = (int32_t)eax;
+            if ((r < 0 ? -r : r) > (l < 0 ? -l : l))
+                eax = (uint32_t)r;
+        }
+    }
     goto loc_0004F87C;
 
 loc_0004F86F: ;

@@ -254,6 +254,8 @@ void ngb_settings_load(NgbSettings *s)
             s->boss_names = atoi(val) < 0 || atoi(val) > 2 ? 0 : atoi(val);
         } else if (!strcmp(key, "mouse_bow_aim")) {
             s->mouse_bow_aim = atoi(val) != 0;
+        } else if (!strcmp(key, "right_stick_bow_aim")) {
+            s->right_stick_bow_aim = atoi(val) != 0;
         } else if (!strcmp(key, "shuriken_icon")) {
             s->shuriken_icon = atoi(val) != 0;
         } else if (!strcmp(key, "skip_death_screen")) {
@@ -372,6 +374,7 @@ void ngb_settings_save(const NgbSettings *s)
     fprintf(f, "skip_death_screen = %d\n", s->skip_death_screen);
     fprintf(f, "auto_chapter_screen = %d\n", s->auto_chapter_screen);
     fprintf(f, "mouse_bow_aim = %d\n", s->mouse_bow_aim);
+    fprintf(f, "right_stick_bow_aim = %d\n", s->right_stick_bow_aim);
     fprintf(f, "fov = %d\n", s->fov);
     fprintf(f, "boss_names = %d\n", s->boss_names);
     fprintf(f, "menu_aspect = %d\n", s->menu_aspect);

@@ -492,7 +492,10 @@ first-person routine (`0x0004F800`) turns the view by the left stick, not the ri
 nothing there; Mouse Aims the Bow (Controls, setting 56, `mouse_bow_aim`, on by default, #218) adds the mouse's
 counts since the last tick straight to the view's pitch and yaw (`+0x20`, `+0x24` of its block, 0x10000 a turn)
 before the routine's own pitch limits, at 0.05 degrees a count times Camera Sensitivity and the game's zoom
-factor (src/camera.c). The pointer is shown only in the
+factor (src/camera.c). Right Stick Aims the Bow (Controls, setting 59, `right_stick_bow_aim`, off by default, #140)
+has the same routine read the right stick beside the left one, whichever is pushed further on each axis; it
+comes with Invert First-Person X and Camera Sensitivity already applied, as when looking around (not on the
+keyboard and mouse, whose right stick is the mouse). The pointer is shown only in the
 menus while the keyboard and mouse are in use. While the keyboard is in use the
 game's button prompts are keys and mouse buttons instead -- keycaps made at run time from the game's own
 button art and menu font (`src/game_prompts.c`: the L / R plate wiped, the key's legend in the game's letters;

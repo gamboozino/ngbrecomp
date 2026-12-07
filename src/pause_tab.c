@@ -208,26 +208,28 @@ static signed char s_cat_rows[CATS][CAT_ROWS] = {   /* (GPU Driver taken out whe
 /* The list's rows: first the settings (#274: below the actions they went unseen) -- On/Off rows: Invert Camera
  * X and Y (the third-person camera, #26), Invert First-Person X (#33, #63; its up/down is the game's own 1st
  * Person Camera Control), Start in Third Person (#23), D-Pad Camera While Charging (#150), then Camera
- * Sensitivity -- the camera's together --, Mouse Aims the Bow (On/Off, setting 56: the mouse's, after its speed);
+ * Sensitivity -- the camera's together --, Mouse Aims the Bow (On/Off, setting 56: the mouse's, after its speed),
+ * Right Stick Aims the Bow (On/Off, setting 59, #140);
  * Start+Back Reset (On/Off too), Button Prompts and Button Resolution; then the actions, from CTL_BIND0 (action = row -
  * CTL_BIND0); then Default Controls */
 #define CTL_INVX 0
 #define CTL_MOUSE 5               /* Camera Sensitivity: a value, Left / Right (#67); 4 is D-Pad Camera While Charging (#150) */
 #define CTL_BOWAIM 6              /* Mouse Aims the Bow (#218): an On/Off row, settings.ini's (src/camera.c) */
-#define CTL_RESET 7               /* Start+Back Reset (#195): an On/Off row after the camera's */
-#define CTL_PROMPTS 8             /* Button Prompts: Auto, Xbox, PlayStation, Nintendo, PC (#113, #170) */
-#define CTL_RES 9                 /* Button Resolution: Original, High (src/bindings.c) */
-#define CTL_BIND0 10              /* the first action's row */
+#define CTL_STICKAIM 7            /* Right Stick Aims the Bow (#140): an On/Off row, settings.ini's (src/camera.c) */
+#define CTL_RESET 8               /* Start+Back Reset (#195): an On/Off row after the camera's */
+#define CTL_PROMPTS 9             /* Button Prompts: Auto, Xbox, PlayStation, Nintendo, PC (#113, #170) */
+#define CTL_RES 10                /* Button Resolution: Original, High (src/bindings.c) */
+#define CTL_BIND0 11              /* the first action's row */
 #define CTL_DEF  (CTL_BIND0 + A_COUNT)
 #define CTL_ROWS (CTL_DEF + 1)
 #define CTL_IS_BIND(r) ((r) >= CTL_BIND0 && (r) < CTL_DEF)
-#define CTL_TOGGLE(r) (((r) >= CTL_INVX && (r) <= CTL_INVX + 4) || (r) == CTL_RESET || (r) == CTL_BOWAIM)
-#define CTL_TOGGLE_K(r) ((r) == CTL_RESET ? 5 : (r) == CTL_BOWAIM ? 6 : (r) - CTL_INVX)   /* (its place in the two lists below) */
-static const char *const s_ctl_toggle_name[7] = {
+#define CTL_TOGGLE(r) (((r) >= CTL_INVX && (r) <= CTL_INVX + 4) || (r) == CTL_RESET || (r) == CTL_BOWAIM || (r) == CTL_STICKAIM)
+#define CTL_TOGGLE_K(r) ((r) == CTL_RESET ? 5 : (r) == CTL_BOWAIM ? 6 : (r) == CTL_STICKAIM ? 7 : (r) - CTL_INVX)   /* (its place in the two lists below) */
+static const char *const s_ctl_toggle_name[8] = {
     "Invert Camera X", "Invert Camera Y", "Invert First-Person X", "Start in Third Person",
-    "D-Pad Camera While Charging", "Start+Back Reset", "Mouse Aims the Bow",
+    "D-Pad Camera While Charging", "Start+Back Reset", "Mouse Aims the Bow", "Right Stick Aims the Bow",
 };
-static const char *const s_ctl_toggle_help[7] = {
+static const char *const s_ctl_toggle_help[8] = {
     "Turns the third-person camera the other way left and right (play only).",
     "Turns the third-person camera the other way up and down (play only).",
     "Turns the first-person view the other way left and right (play only).",
@@ -235,17 +237,20 @@ static const char *const s_ctl_toggle_help[7] = {
     "While charging an Ultimate Technique the d-pad turns the camera; the left stick still aims the release.",
     "Holding Start and Back (Select) goes back to the title screen. Off: the game ignores it.",
     "Aiming a bow in first person, the mouse turns the aim directly, at Camera Sensitivity. Off: only the keys aim.",
+    "Aiming a bow in first person, the right stick turns the aim too, at Camera Sensitivity. Off: only the left stick aims.",
 };
 static int ctl_toggle_get(int r)
 {
     int k = CTL_TOGGLE_K(r);
-    return k == 6 ? ngb_pc_setting(56) : k == 5 ? ngb_bind_soft_reset() : k == 4 ? ngb_bind_dpad_camera() : k == 3 ? ngb_bind_third_person_start()
+    return k == 7 ? ngb_pc_setting(59) : k == 6 ? ngb_pc_setting(56) : k == 5 ? ngb_bind_soft_reset() : k == 4 ? ngb_bind_dpad_camera() : k == 3 ? ngb_bind_third_person_start()
          : k == 2 ? ngb_bind_invert(1, 0) : ngb_bind_invert(0, k);
 }
 static void ctl_toggle_flip(int r)
 {
     int k = CTL_TOGGLE_K(r);
-    if (k == 6)
+    if (k == 7)
+        ngb_pc_set_setting(59, !ngb_pc_setting(59));
+    else if (k == 6)
         ngb_pc_set_setting(56, !ngb_pc_setting(56));
     else if (k == 5)
         ngb_bind_set_soft_reset(!ngb_bind_soft_reset());
@@ -3304,6 +3309,7 @@ static int ctl_keys(int key, int *row, int strip)
         } else if (*row == CTL_DEF) {
             ngb_bind_defaults();
             ngb_pc_set_setting(56, ngb_pc_setting_default(56));   /* (Mouse Aims the Bow: settings.ini's, not the bindings') */
+            ngb_pc_set_setting(59, ngb_pc_setting_default(59));   /* (Right Stick Aims the Bow, the same) */
             ngb_bind_set(0, 0, ngb_bind_get(0, 0));   /* saved */
             play_sound(6);
         } else if (CTL_IS_BIND(*row) && !(s_ctl_col == 2 && ngb_bind_pad_fixed(*row - CTL_BIND0))) {
