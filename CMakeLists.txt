@@ -167,6 +167,7 @@ add_library(ngb_gen OBJECT ${RECOMP_GEN_SOURCES}
     ${CMAKE_CURRENT_SOURCE_DIR}/src/auto_guard.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ut_charge.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cutscene_skip.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/keep_60fps.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/talisman.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/responsive.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/death_screen.c

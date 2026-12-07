@@ -88,6 +88,7 @@ enum { S_RENDER, S_TEXTURE, S_SHADOW, S_DISPLAY, S_VSYNC, S_FPS, S_WINDOW, S_ASP
        S_FOV = 51, S_BOSSNAMES, S_MENUASPECT,   /* Display's Field of View, Boss Names, Menus and Screens (#301) */
        S_SKIPDEATH, S_AUTOCHAPTER,          /* Gameplay's Skip Death Screen, Auto Chapter Screen (src/death_screen.c) */
        S_AUTOGUARD = 57,                    /* Cheats' Auto Guard (src/auto_guard.c, #142) */
+       S_KEEP60 = 58,                       /* Display's Keep 60 FPS (src/keep_60fps.c, #193) */
        S_MUSICVOL = 60, S_SEVOL, S_VOICEVOL,   /* the game's own volumes (ngb_volume; 48-50 are the touch controls') */
        S_DEFAULTS, S_LOCKCHEATS,            /* not settings: a page's Default Settings, Cheats' Lock Cheats (A only) */
        S_COUNT };
@@ -109,6 +110,7 @@ static const char *const s_label[S_COUNT] = {
     [S_FOV] = "Field of View", [S_BOSSNAMES] = "Boss Names", [S_MENUASPECT] = "Menus and Screens",
     [S_SKIPDEATH] = "Skip Death Screen", [S_AUTOCHAPTER] = "Auto Chapter Screen",
     [S_AUTOGUARD] = "Auto Guard",
+    [S_KEEP60] = "Keep 60 FPS",
     [S_MUSICVOL] = "Music Volume", [S_SEVOL] = "Sound Effects Volume", [S_VOICEVOL] = "Voice Volume",
     [S_DEFAULTS] = "Default Settings", [S_LOCKCHEATS] = "Lock Cheats",
 };
@@ -167,6 +169,7 @@ static const char *const s_help[S_COUNT] = {
     [S_SKIPDEATH] = "GAME OVER comes straight to Continue, and the text after continuing goes on by itself.",
     [S_AUTOCHAPTER] = "The chapter card and the text after loading go on by themselves, without a button.",
     [S_AUTOGUARD] = "Ryu blocks every hit he could block, as if Block were pressed. For this session only.",
+    [S_KEEP60] = "On: the scenes the game shows at 30 FPS, such as the airship engines' sparks, shown at 60. The game's speed is the same.",
     [S_MUSICVOL] = "Sets the music volume.",       /* (the game's own words, OPTIONS' Audio Settings) */
     [S_SEVOL] = "Sets the sound effects volume.",
     [S_VOICEVOL] = "Sets the voice volume.",
@@ -184,7 +187,7 @@ static const char *const s_help[S_COUNT] = {
 static const char *const s_cat_name[CATS] = { "Graphics", "Display", "Sound", "Gameplay", "Cheats", "Controls" };
 static const signed char s_cat_rows[CATS][CAT_ROWS] = {
     { S_RENDER, S_TEXTURE, S_MSAA, S_SHADOW, S_GLOW, S_LOADDETAIL, S_RTHREAD, S_DEFAULTS, -1 },   /* -1 ends a page shorter than CAT_ROWS */
-    { S_ASPECT, S_WINDOW, S_DISPLAY, S_VSYNC, S_INTERP, S_FOV, S_FPS, S_HUD, S_HUDSTYLE, S_HUDASPECT, S_MENUASPECT, S_SKIP,   /* (Boss Names: not yet) */
+    { S_ASPECT, S_WINDOW, S_DISPLAY, S_VSYNC, S_INTERP, S_KEEP60, S_FOV, S_FPS, S_HUD, S_HUDSTYLE, S_HUDASPECT, S_MENUASPECT, S_SKIP,   /* (Boss Names: not yet) */
       S_DEFAULTS, -1 },
     { S_MUSICVOL, S_SEVOL, S_VOICEVOL, S_POSAUDIO, S_AUDIOOUT, S_DEFAULTS, -1 },
     /* (no Talisman of Rebirth: equipped from the item page, src/talisman.c) */
