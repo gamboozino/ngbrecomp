@@ -220,6 +220,14 @@ with a countdown: sub_002EBB00) is paid on every difficulty, not only Very Hard 
 battle's results show the "Intercept" line again (sub_00208120, from the counts Black still keeps at
 0x8DB734; Black only stopped drawing it).
 
+Auto Guard (Cheats; `src/auto_guard.c`, #142): the hit's reaction is picked in sub_0001ACD0 -- guarding
+(states 3, 12, 13 of the player block's +6) blocks, and from most other states so does Block pressed that tick
+(0x47A568, set by sub_00015FB0 when Ryu's move lets a guard cut in: its move data's kinds 0xB-0xD, a hit's
+reaction after 10 frames, a jump after its first); a hit flagged unblockable (flags' 8) lands anyway. With the
+cheat on, sub_00015FB0 notes where it asks for the button (on the ground: the object's +0x279C not 1, the air
+left out), and sub_0001ACD0 takes that as Block pressed; nothing is pressed, so his moves (which also read
+0x47A568 to cancel into the guard) are left alone.
+
 Essence-Only Charging (Gameplay; `src/ut_charge.c`, #120): while Ryu is in a charging action (kind 0xB9,
 the player block's +4 at 0x4968B0), sub_00023520 counts its frames in 0x5895E4 and raises the charge
 level 0x5895E2 when the count reaches either of two marks (0x5895E6, 0x5895E8: about 100 and 220 frames,

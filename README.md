@@ -230,7 +230,8 @@ of the pause menu. Changes apply at once and are saved.
   pause menu's Item page (unequipped, Ryu dies and keeps his talismans)
 - **Cheats** (for the session only; locked until "Do you want to use cheats?" is answered Yes in RECOMP SETTINGS,
   and only then in the pause menu): infinite health, ninpo, essence, items, projectiles; golden scarabs; one
-  hit kill (any hit that hurts an enemy or a boss kills it).
+  hit kill (any hit that hurts an enemy or a boss kills it); auto guard (Ryu blocks every hit he could block, as
+  if Block were pressed as it lands; on the ground only, and what the game makes unblockable still lands, #142).
   Its **Unlocks** page: all difficulties from the start, all costumes, and the main menu's Missions (with every
   mission), Arcade Ninja Gaiden and Movie Theater without earning them (saved); All Weapons (every melee and
   projectile weapon at Level 1 or at its highest level, the Plasma Saber in any costume), All Armlets (the armlets and bands) and All Scrolls (the Izuna Drop,
