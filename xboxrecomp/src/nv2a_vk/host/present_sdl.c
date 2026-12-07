@@ -92,6 +92,7 @@ static void external_show(VkImage image, uint32_t width, uint32_t height);
 /* Frame interpolation: the pictures shown (external_show), the longest gap between two in the window (us), and
  * whether any was made between frames (set_external_at): the counter then counts what is shown. */
 static volatile unsigned s_shown;
+static volatile unsigned s_presents;   /* pictures the swapchain took (nv2a_present_count) */
 static volatile int64_t s_shown_gap_us;
 static volatile int s_interp_seen;
 
@@ -2326,6 +2327,8 @@ static void present_pixels_now(PGRAPHVkState *r, VkBuffer buf, int w, int h)
     };
     res = vkQueuePresentKHR(r->queue, &pi);
     nv2a_vk_queue_unlock();
+    if (res == VK_SUCCESS || res == VK_SUBOPTIMAL_KHR)
+        __atomic_add_fetch(&s_presents, 1, __ATOMIC_RELAXED);
     if (res == VK_ERROR_OUT_OF_DATE_KHR || (res == VK_SUBOPTIMAL_KHR && !s_system_turns))
         s_resized = true;
     if (res == VK_ERROR_SURFACE_LOST_KHR)
@@ -2812,6 +2815,8 @@ static void present_frame(PGRAPHState *pg, bool on_pfifo)
         };
         res = vkQueuePresentKHR(r->queue, &pi);
         nv2a_vk_queue_unlock();
+        if (res == VK_SUCCESS || res == VK_SUBOPTIMAL_KHR)
+            __atomic_add_fetch(&s_presents, 1, __ATOMIC_RELAXED);
         if (res == VK_ERROR_OUT_OF_DATE_KHR || (res == VK_SUBOPTIMAL_KHR && !s_system_turns))
             s_resized = true;
         if (res == VK_ERROR_SURFACE_LOST_KHR)
@@ -2857,4 +2862,11 @@ void nv2a_host_vk_finalize(PGRAPHState *pg)
         ANativeWindow_release(s_surface_window);
     s_surface_window = NULL;
 #endif
+}
+
+/* How many pictures the window has been handed so far: for a title that waits for the screen to really show something
+ * (Android's start with a chosen driver: frames the game runs do not prove the picture reaches the screen) */
+unsigned nv2a_present_count(void)
+{
+    return __atomic_load_n(&s_presents, __ATOMIC_RELAXED);
 }

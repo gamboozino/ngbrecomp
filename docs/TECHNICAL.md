@@ -141,9 +141,10 @@ from Linux x86-64:
   and passes them too; elsewhere the row is taken out of both menus and the choice is as before (#151: a choice
   of a driver that does not work kept the game from starting, the menu included). A start with Turnip chosen
   writes `gpu-turnip-start.txt` in the save folder before Vulkan starts and removes it after 300 of the game's
-  frames; found at the next start, the phone's driver is used and the setting set back. The look at Turnip on
-  a phone that never loaded it before leaves `gpu-turnip-probe.txt` while it runs: left by a crash, Turnip is
-  not looked at again until it is deleted. In order: `NGB_GPU_DRIVER_FILE` (the player's own `.so` from
+  frames and 300 pictures handed to the screen; found at the next start, the phone's driver is used and the
+  setting set back. The look at Turnip on a phone that never loaded it before leaves `gpu-turnip-probe.txt`
+  while it runs (and is skipped when it cannot be written): left by a crash, that version does not look again
+  until it is deleted; an update tries again. In order: `NGB_GPU_DRIVER_FILE` (the player's own `.so` from
   `drivers/`, copied first into the app's private storage since nothing loads from shared storage, falling back
   to the usual choice when it fails), `NGB_GPU_DRIVER=system|turnip` (for testing; no row), then the above.
   `NGB_TEST_GPU_BOTH=1` (testing) takes an Adreno's own driver that lacks the features for one that has them,

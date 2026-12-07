@@ -14,10 +14,11 @@
  * at too, loads and passes them as well. Anywhere else the row is not shown and the choice is made as above: a
  * setting there could only pick a driver that keeps the game from starting, with the menu to change it back (#151).
  * Where both work, a choice of Turnip that still fails cannot lock the player out: a start with it writes
- * gpu-turnip-start.txt in the save folder before Vulkan starts and removes it once the game has drawn 300 frames; found
- * at the next start, that start never got there, so the phone's driver is used and the setting set back (the log says
- * so). The look at Turnip beside a working driver is new to such phones, so gpu-turnip-probe.txt is there while it
- * runs: left behind by a crash, Turnip is not looked at again (and the row not offered) until it is deleted.
+ * gpu-turnip-start.txt in the save folder before Vulkan starts and removes it once the game has drawn 300 frames and
+ * the screen been handed 300 pictures; found at the next start, that start never got there, so the phone's driver is
+ * used and the setting set back (the log says so). The look at Turnip beside a working driver is new to such phones,
+ * so gpu-turnip-probe.txt is there while it runs (no look without it): left behind by a crash, Turnip is not looked
+ * at again by that version (and the row not offered) until it is deleted or the app updated.
  *
  * In order: NGB_GPU_DRIVER_FILE (below) when it loads and works, then NGB_GPU_DRIVER=system|turnip from env.txt (for
  * testing; the row is not offered), then the above. NGB_TEST_GPU_BOTH=1 (testing) takes a phone's own driver that
@@ -285,12 +286,15 @@ static int marker_write(const char *path, const char *text)
     return fclose(f) == 0 && ok;
 }
 
-/* Each frame the game draws (src/android_main.c's ngb_android_frame): after START_FRAMES the Turnip start chosen
- * in GPU Driver has shown the game, its marker goes */
+unsigned nv2a_present_count(void);   /* xboxrecomp's present_sdl.c: pictures the window was handed */
+
+/* Each frame the game draws (src/android_main.c's ngb_android_frame): after START_FRAMES, and as many pictures
+ * handed to the screen (the game's frames alone go on with a GPU thread stuck in the driver), the Turnip start
+ * chosen in GPU Driver has shown the game, its marker goes */
 void ngb_gpu_frame(void)
 {
     static int frames;
-    if (!s_marker[0] || ++frames < START_FRAMES)
+    if (!s_marker[0] || ++frames < START_FRAMES || nv2a_present_count() < START_FRAMES)
         return;
     if (remove(s_marker) != 0 && errno != ENOENT)
         fprintf(stderr, "[GPU] %s not removed (%s)\n", s_marker, strerror(errno));
@@ -315,19 +319,31 @@ static PFN_vkGetInstanceProcAddr turnip_load(char *name)
  * remembered by PROBE_MARKER, left behind: not tried again while it is there (deleting it tries again). */
 static PFN_vkGetInstanceProcAddr turnip_probe(void)
 {
-    char marker[1024], name[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
-    int have = save_file(marker, sizeof marker, PROBE_MARKER);
-    if (have && access(marker, F_OK) == 0) {
-        fprintf(stderr, "[GPU] a look at Turnip did not finish before (%s there): not tried again\n", PROBE_MARKER);
+    char marker[1024], name[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE], seen[64] = "";
+    /* the marker names the version that left it: a newer one (another Turnip, perhaps) tries again */
+    static const char note[] = NGB_VERSION ": a look at Turnip beside the phone's own Vulkan driver did not finish: "
+                               "while this file is here it is not tried again by this version (no Graphics > GPU "
+                               "Driver). Delete it to try again.\n";
+    if (!save_file(marker, sizeof marker, PROBE_MARKER)) {
+        fprintf(stderr, "[GPU] no save folder for the look at Turnip's marker: Turnip not looked at\n");
         return NULL;
     }
-    if (have && !marker_write(marker, "A look at Turnip beside the phone's own Vulkan driver did not finish: while this "
-                                      "file is here it is not tried again (no Graphics > GPU Driver). Delete it to try "
-                                      "again.\n"))
-        have = 0;
+    FILE *old = fopen(marker, "r");
+    if (old) {
+        if (!fgets(seen, sizeof seen, old))
+            seen[0] = 0;
+        fclose(old);
+        if (!strncmp(seen, NGB_VERSION ":", strlen(NGB_VERSION ":"))) {
+            fprintf(stderr, "[GPU] a look at Turnip did not finish before (%s there): not tried again\n", PROBE_MARKER);
+            return NULL;
+        }
+    }
+    if (!marker_write(marker, note)) {   /* (unprotected, a look that crashed would crash every start) */
+        fprintf(stderr, "[GPU] %s could not be written: Turnip not looked at\n", PROBE_MARKER);
+        return NULL;
+    }
     PFN_vkGetInstanceProcAddr gipa = turnip_load(name);
-    if (have)
-        remove(marker);
+    remove(marker);
     /* (libadrenotools falls back to the phone's driver when Turnip does not load: Turnip's devices are named so) */
     if (gipa && strncmp(name, "Turnip", 6)) {
         fprintf(stderr, "[GPU] Turnip did not load (the phone's driver answered instead)\n");
