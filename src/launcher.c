@@ -243,6 +243,8 @@ void ngb_settings_load(NgbSettings *s)
             s->fov = (atoi(val) + 2) / 5 * 5;   /* (the menus step in fives) */
             if (s->fov != 0 && (s->fov < 55 || s->fov > 100))
                 s->fov = 0;
+        } else if (!strcmp(key, "no_30fps_drops")) {
+            s->keep_60fps = atoi(val) != 0;
         } else if (!strcmp(key, "menu_aspect")) {
             s->menu_aspect = atoi(val) != 0;
         } else if (!strcmp(key, "boss_names")) {
@@ -361,6 +363,7 @@ void ngb_settings_save(const NgbSettings *s)
     fprintf(f, "fov = %d\n", s->fov);
     fprintf(f, "boss_names = %d\n", s->boss_names);
     fprintf(f, "menu_aspect = %d\n", s->menu_aspect);
+    fprintf(f, "no_30fps_drops = %d\n", s->keep_60fps);
     fprintf(f, "touch_layout = %d\n", s->touch_layout);
     fprintf(f, "touch_opacity = %d\n", ngb_touch_opacity_value(s->touch_opacity));
     fprintf(f, "touch_autohide = %d\n", s->touch_autohide);

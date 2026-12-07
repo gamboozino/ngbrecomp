@@ -71,6 +71,7 @@ enum { ROW_SCREEN, ROW_MOVIE, ROW_PC, ROW_DEFAULT, ROW_EXIT,
        ROW_PCDEF, ROW_LOCK,                     /* our pages' Default Settings, Cheats' Lock Cheats: actions */
        ROW_FOV, ROW_BOSSNAMES,                  /* Display's Field of View, Boss Names (settings 51, 52) */
        ROW_MENUASPECT,                          /* Display's Menus and Screens (setting 53, #301) */
+       ROW_KEEP60,                              /* Display's Keep 60 FPS (setting 58, #193) */
 };
 #define IS_VOL_ROW(k) ((k) >= ROW_MUSICVOL && (k) <= ROW_VOICEVOL)
 
@@ -86,7 +87,7 @@ static const uint8_t s_rows_std[] = { ROW_SCREEN, ROW_EXIT };
 /* (each page ends in Default Settings and Exit, as the game's own: they scroll) */
 static const uint8_t s_rows_gfx[] = { ROW_RENDER, ROW_TEXTURE, ROW_MSAA, ROW_SHADOW, ROW_GLOW, ROW_LOADDETAIL,
                                       ROW_RTHREAD, ROW_PCDEF, ROW_EXIT };
-static const uint8_t s_rows_disp[] = { ROW_ASPECT, ROW_WINDOW, ROW_DISPLAY, ROW_VSYNC, ROW_INTERP, ROW_FOV, ROW_FPS, ROW_HUD, ROW_HUDSTYLE, ROW_HUDASPECT, ROW_MENUASPECT, ROW_SKIP,   /* (Boss Names: not yet) */
+static const uint8_t s_rows_disp[] = { ROW_ASPECT, ROW_WINDOW, ROW_DISPLAY, ROW_VSYNC, ROW_INTERP, ROW_KEEP60, ROW_FOV, ROW_FPS, ROW_HUD, ROW_HUDSTYLE, ROW_HUDASPECT, ROW_MENUASPECT, ROW_SKIP,   /* (Boss Names: not yet) */
                                        ROW_PCDEF, ROW_EXIT };
 static const uint8_t s_rows_sound[] = { ROW_MUSICVOL, ROW_SEVOL, ROW_VOICEVOL, ROW_POSAUDIO, ROW_AUDIOOUT, ROW_PCDEF,
                                         ROW_EXIT };
@@ -157,6 +158,8 @@ void ngb_cheats_lock(void);   /* src/ingame_menu.c */
 #define D_BOSS     0x2022E
 #define T_MENUASPECT 0x20232          /* Menus and Screens (#301), its description */
 #define D_MENUASPECT 0x20233
+#define T_KEEP60   0x20258            /* Keep 60 FPS (src/keep_60fps.c, #193), its description */
+#define D_KEEP60   0x20259
 #define T_BOSS0    0x2022F            /* + 0..2 */
 #define D_MUSICVOL 0x2021A            /* + 0..2 */
 #define T_AUDIOOUT 0x201CF            /* Audio Output: Auto, Stereo, 5.1 (src/audio) */
@@ -295,6 +298,8 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { T_MENUASPECT, "Menus and Screens" },
     { D_MENUASPECT, "Corrected: the menus, chapter cards and other full screens in their own 3:2 shape on a wide screen, the sides filled." },
     { T_BOSS0, "Off" }, { T_BOSS0 + 1, "Centered" }, { T_BOSS0 + 2, "Left" },
+    { T_KEEP60, "Keep 60 FPS" },
+    { D_KEEP60, "On: the scenes the game shows at 30 FPS, such as the airship engines' sparks, shown at 60. The game's speed is the same." },
     { T_INTERP, "Frame Interpolation" },
     { D_INTERP, "Experimental. Pictures between the game's frames, on a 120 Hz or faster display." },
     { T_INTERP0 + 0, "Off" }, { T_INTERP0 + 1, "Full Rate" }, { T_INTERP0 + 2, "Half Rate" }, { T_INTERP0 + 3, "2x" },
@@ -484,7 +489,7 @@ static uint32_t make_labels(const uint8_t *kinds, int n)
                                    T_INTERCEPT, T_ALLWEAP, T_ESSCHARGE, T_CUTSKIP, T_RESPONSIVE, T_ALLARM,
                                    T_ALLSCROLL, T_ONEHIT, T_HUDSTYLE, T_HUDASPECT, T_TALISMAN,
                                    T_CROSSHAIR, T_INTERP, T_SHURIKEN, T_MUSICVOL, T_MUSICVOL + 1, T_MUSICVOL + 2,
-                                   0x20004 /* (the game's Default Settings) */, T_LOCK, T_FOV, T_BOSS, T_MENUASPECT };
+                                   0x20004 /* (the game's Default Settings) */, T_LOCK, T_FOV, T_BOSS, T_MENUASPECT, T_KEEP60 };
     uint32_t va = xbox_HeapAlloc(4 * n, 4);
     for (int i = 0; i < n; i++)
         MEM32(va + 4 * i) = id[kinds[i]];
@@ -932,6 +937,7 @@ static uint32_t pc_value_id(int row, uint32_t movie_id)
     case ROW_HUDSTYLE: return ngb_pc_setting(41) ? T_COMPACT : T_ORIGINAL;
     case ROW_HUDASPECT: return ngb_pc_setting(42) ? T_CORRECTED : T_STRETCHED;
     case ROW_MENUASPECT: return ngb_pc_setting(53) ? T_CORRECTED : T_STRETCHED;
+    case ROW_KEEP60: return ngb_pc_setting(58) ? T_ON : T_OFF;
     case ROW_TALISMAN: return ngb_pc_setting(43) ? T_ON : T_OFF;
     case ROW_CROSSHAIR: return ngb_pc_setting(44) ? T_ON : T_OFF;
     case ROW_SHURIKEN: return ngb_pc_setting(47) ? T_ON : T_OFF;
@@ -1022,6 +1028,7 @@ static int pc_value_change(int row, int delta)
     case ROW_HUDSTYLE: ngb_pc_set_setting(41, !ngb_pc_setting(41)); break;
     case ROW_HUDASPECT: ngb_pc_set_setting(42, !ngb_pc_setting(42)); break;
     case ROW_MENUASPECT: ngb_pc_set_setting(53, !ngb_pc_setting(53)); break;
+    case ROW_KEEP60: ngb_pc_set_setting(58, !ngb_pc_setting(58)); break;
     case ROW_TALISMAN: ngb_pc_set_setting(43, !ngb_pc_setting(43)); break;
     case ROW_CROSSHAIR: ngb_pc_set_setting(44, !ngb_pc_setting(44)); break;
     case ROW_SHURIKEN: ngb_pc_set_setting(47, !ngb_pc_setting(47)); break;
@@ -1641,6 +1648,7 @@ static const uint8_t s_kind_setting[] = {
     [ROW_ALLSCROLL] = 39, [ROW_ONEHIT] = 40, [ROW_HUDSTYLE] = 42, [ROW_HUDASPECT] = 43, [ROW_TALISMAN] = 44,
     [ROW_CROSSHAIR] = 45, [ROW_INTERP] = 46, [ROW_SHURIKEN] = 48, [ROW_MUSICVOL] = 61, [ROW_SEVOL] = 62,
     [ROW_VOICEVOL] = 63, [ROW_FOV] = 52, [ROW_BOSSNAMES] = 53, [ROW_MENUASPECT] = 54,
+    [ROW_KEEP60] = 59,
 };
 int ngb_pc_setting_default(int which);   /* src/ingame_menu.c */
 void ngb_cheats_lock(void);
@@ -2318,7 +2326,8 @@ void sub_00220870(void)
                                            D_HUDASPECT & 0xFFFF, D_TALISMAN & 0xFFFF, D_CROSSHAIR & 0xFFFF,
                                            D_INTERP & 0xFFFF, D_SHURIKEN & 0xFFFF, D_MUSICVOL & 0xFFFF,
                                            (D_MUSICVOL + 1) & 0xFFFF, (D_MUSICVOL + 2) & 0xFFFF, D_PCDEF & 0xFFFF,
-                                           D_LOCK & 0xFFFF, D_FOV & 0xFFFF, D_BOSS & 0xFFFF, D_MENUASPECT & 0xFFFF };
+                                           D_LOCK & 0xFFFF, D_FOV & 0xFFFF, D_BOSS & 0xFFFF, D_MENUASPECT & 0xFFFF,
+                                           D_KEEP60 & 0xFFFF };
     RECOMP_ENTRY(0x00220870u);
     uint32_t out = ecx;
     uint32_t level = MEM16(0x8DE430), tab = MEM16(0x8DE4CC), row = MEM16(0x8DE468);
