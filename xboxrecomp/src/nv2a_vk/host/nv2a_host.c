@@ -671,7 +671,8 @@ void nv2a_vk_set_display_mode(uint32_t mode, uint32_t format, uint32_t pitch,
 static double s_refresh_hz = 60.0;
 volatile unsigned nv2a_pcrtc_start_writes;
 /* When each of the last 8 flips happened (CLOCK_MONOTONIC ns), by flip count & 7: written before the count
- * moves, so the slot of the count read is whole. The FPS counter measures between flips with these. */
+ * moves, so the slot of the count read is whole. The FPS counter measures between flips with these. One writer:
+ * PCRTC_START is written under the BQL (nv2a_vk_mmio_write), so the count needs no atomic add. */
 volatile uint64_t nv2a_pcrtc_start_ns[8];
 
 void nv2a_pcrtc_note_flip(void)

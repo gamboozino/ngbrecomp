@@ -495,7 +495,10 @@ before the routine's own pitch limits, at 0.05 degrees a count times Camera Sens
 factor (src/camera.c). Right Stick Aims the Bow (Controls, setting 59, `right_stick_bow_aim`, off by default, #140)
 has the same routine read the right stick beside the left one, whichever is pushed further on each axis; it
 comes with Invert First-Person X and Camera Sensitivity already applied, as when looking around (not on the
-keyboard and mouse, whose right stick is the mouse). The pointer is shown only in the
+keyboard and mouse, whose right stick is the mouse). The game goes to that aim only when the left stick is pushed
+with the bow drawn, so with the option on the bindings hand the right stick's push on as the left one's
+(`bow_aim_entry`, src/bindings.c) while Projectile Weapon has been held alone for 0.2 s with a bow equipped, the
+left stick idle and the aim not up yet. The pointer is shown only in the
 menus while the keyboard and mouse are in use. While the keyboard is in use the
 game's button prompts are keys and mouse buttons instead -- keycaps made at run time from the game's own
 button art and menu font (`src/game_prompts.c`: the L / R plate wiped, the key's legend in the game's letters;

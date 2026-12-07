@@ -1091,14 +1091,27 @@ int ngb_falcon_modifier_held(void)
 
 /* Right Stick Aims the Bow (Controls, setting 59, #140), getting to the aim: the game takes a bow to its
  * first-person aim when the left stick is pushed with the bow drawn (Projectile Weapon held). With the option on,
- * while that button is held with a bow equipped, the left stick idle and the aim not up yet, the right stick's
- * push is the left one's (and not the camera's). From there the aim's routine reads the right stick itself
- * (src/camera.c). `st` is the pad as the game gets it, after the bindings. */
+ * while that button has been held a moment (alone: not a tap to shoot, nor Ninpo's pair) with a bow equipped, the
+ * left stick idle and the aim not up yet, the right stick's push is the left one's (and not the camera's). From
+ * there the aim's routine reads the right stick itself (src/camera.c). `st` is the pad as the game gets it, after
+ * the bindings: the right stick as the camera would be turned, which way matters little to get to the aim. */
 static void bow_aim_entry(XBOX_INPUT_STATE *st)
 {
     extern int ngb_bow_aim_wanted(void);   /* src/camera.c */
+    static Uint64 held_since;
     int b = ngb_game_button_for(4);         /* the game's Projectile Weapon */
-    if (b < 0 || st->Gamepad.bAnalogButtons[b] <= 40 || !ngb_bow_aim_wanted())
+    int alone = b >= 0 && st->Gamepad.bAnalogButtons[b] > 40;
+    for (int i = 0; alone && i < 6; i++)    /* (A, B, X, Y, Black, White: the triggers may be held, Guard's) */
+        if (i != b && st->Gamepad.bAnalogButtons[i] > 40)
+            alone = 0;
+    Uint64 now = SDL_GetTicks64();
+    if (!alone) {
+        held_since = 0;
+        return;
+    }
+    if (!held_since)
+        held_since = now;
+    if (now - held_since < 200 || !ngb_bow_aim_wanted())
         return;
     int lx = st->Gamepad.sThumbLX, ly = st->Gamepad.sThumbLY, rx = st->Gamepad.sThumbRX, ry = st->Gamepad.sThumbRY;
     if (abs(lx) > 8000 || abs(ly) > 8000 || (abs(rx) <= 12000 && abs(ry) <= 12000))

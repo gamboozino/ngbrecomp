@@ -1160,8 +1160,8 @@ static DWORD WINAPI ohci_thread(LPVOID unused)
          * a frame ever starting, enumeration stops one transfer past
          * SET_ADDRESS with the driver waiting for time to pass.
          *
-         * Twenty frames a tick because a frame is 1 ms and this loop sleeps
-         * 20. The count is what drivers compare; the rate is what they feel,
+         * OHCI_TICK_MS frames a tick because a frame is 1 ms and this loop sleeps
+         * that long. The count is what drivers compare; the rate is what they feel,
          * and both are closer to right this way than a counter that never
          * moves. */
         {
