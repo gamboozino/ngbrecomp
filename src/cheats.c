@@ -121,9 +121,9 @@ static void poke_tick(void)
     }
 }
 
-#define N_CHEATS 10
+#define N_CHEATS 11
 /* infinite health, infinite ninpo, infinite essence, golden scarabs, infinite items, infinite projectiles,
- * all weapons, all armlets, all technique scrolls, one hit kill */
+ * all weapons, all armlets, all technique scrolls, one hit kill, auto guard (src/auto_guard.c) */
 static int s_cheat[N_CHEATS];
 
 int ngb_cheat(int which) { return which >= 0 && which < N_CHEATS ? s_cheat[which] : 0; }
@@ -131,7 +131,7 @@ void ngb_cheat_set(int which, int on)
 {
     static const char *const name[N_CHEATS] = { "infinite health", "infinite ninpo", "infinite essence", "golden scarabs",
                                                 "infinite items", "infinite projectiles", "all weapons",
-                                                "all armlets", "all technique scrolls", "one hit kill" };
+                                                "all armlets", "all technique scrolls", "one hit kill", "auto guard" };
     if (which < 0 || which >= N_CHEATS)
         return;
     s_cheat[which] = which == 6 ? (on < 0 ? 0 : on > 2 ? 2 : on) : !!on;   /* All Weapons: 1 Level 1, 2 Max Level */

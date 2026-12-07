@@ -26,6 +26,7 @@
 #include "recomp_funcs.h"
 
 int ngb_pc_setting(int which);   /* src/ingame_menu.c: 31 Intercept, 0 off, 1 Black, 2 Hurricane Pack */
+int ngb_auto_guard(uint32_t block, int guarding);   /* src/auto_guard.c */
 
 /* Ryu's Intercept moves in chr_dat2: four 12-byte records 0x30 apart from 0xF120, their bytes 2-3 the move
  * and 6-7 its kind; and the kind again at five more places, each after a 0x17 */
@@ -520,6 +521,8 @@ loc_0001AF23: ;
 
 loc_0001AF2D: ;
     eax = MEM32(0x47A568);
+    if (!eax && ngb_auto_guard(esi, 0))   /* Auto Guard (src/auto_guard.c): as if Block were pressed this tick */
+        eax = 1;
     _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
     _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0 (32-bit) */
     _cf = 0; /* nothing borrows from zero */
@@ -571,6 +574,8 @@ loc_0001AF7F: ;
     _cf = (int)((((uint64_t)(esp) + (uint64_t)(4)) >> 32) & 1);
     esp = esp + 4;
     _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
+    if (!eax && ngb_auto_guard(esi, 1))   /* Auto Guard: in his guard, as if Block were held */
+        eax = 1;
     goto loc_0001AE43;
 
 loc_0001AF87: ;

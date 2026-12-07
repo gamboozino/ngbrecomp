@@ -164,6 +164,7 @@ add_library(ngb_gen OBJECT ${RECOMP_GEN_SOURCES}
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fps_text.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/hud.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/intercept.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/auto_guard.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ut_charge.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cutscene_skip.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/talisman.c
