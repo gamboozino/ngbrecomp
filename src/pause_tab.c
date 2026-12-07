@@ -237,7 +237,7 @@ static const char *const s_ctl_toggle_help[8] = {
     "While charging an Ultimate Technique the d-pad turns the camera; the left stick still aims the release.",
     "Holding Start and Back (Select) goes back to the title screen. Off: the game ignores it.",
     "Aiming a bow in first person, the mouse turns the aim directly, at Camera Sensitivity. Off: only the keys aim.",
-    "Aiming a bow in first person, the right stick turns the aim too, at Camera Sensitivity. Off: only the left stick aims.",
+    "Aiming a bow in first person, the right stick aims too. Off: only the left stick aims.",
 };
 static int ctl_toggle_get(int r)
 {
@@ -3783,6 +3783,8 @@ void ngb_controls_panel_tick(int want)
     }
     int shown = ((s_ov_row + 1) & 0xFF) << 20 | (s_ctl_col & 3) << 18 | (s_ctl_top & 0x3F) << 12;   /* as the tab's */
     shown ^= (int)(pic_gen() & 0x7FF) << 1 ^ ngb_bind_capturing() ^ ngb_pad_set_pad() << 25;
+    /* and the two rows that are settings.ini's, not the bindings' (they flipped with the row still reading as before) */
+    shown ^= (int)((unsigned)(ngb_pc_setting(56) != 0) << 29 | (unsigned)(ngb_pc_setting(59) != 0) << 30);
     if (shown != s_ov_drawn) {
         ov_draw();
         s_ov_drawn = shown;
