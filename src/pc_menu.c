@@ -289,7 +289,7 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { T_SHURIKEN, "Shuriken Icon" },
     { D_SHURIKEN, "On: the HUD shows the Shuriken or Windmill Shuriken when one is equipped." },
     { T_SKIPDEATH, "Skip Death Screen" },
-    { D_SKIPDEATH, "GAME OVER comes straight to Continue, and the text after continuing goes on by itself." },
+    { D_SKIPDEATH, "After dying, Continue is chosen at once and the stage starts again, as NG2's option." },
     { T_AUTOCHAPTER, "Auto Chapter Screen" },
     { D_AUTOCHAPTER, "The chapter card and the text after loading go on by themselves, without a button." },
     { T_MUSICVOL, "Music Volume" },
@@ -1669,8 +1669,7 @@ static const uint8_t s_kind_setting[] = {
     [ROW_ALLSCROLL] = 39, [ROW_ONEHIT] = 40, [ROW_HUDSTYLE] = 42, [ROW_HUDASPECT] = 43, [ROW_TALISMAN] = 44,
     [ROW_CROSSHAIR] = 45, [ROW_INTERP] = 46, [ROW_SHURIKEN] = 48, [ROW_MUSICVOL] = 61, [ROW_SEVOL] = 62,
     [ROW_VOICEVOL] = 63, [ROW_FOV] = 52, [ROW_BOSSNAMES] = 53, [ROW_MENUASPECT] = 54,
-    [ROW_SKIPDEATH] = 55, [ROW_AUTOCHAPTER] = 56,
-    [ROW_VOICEVOL] = 63, [ROW_FOV] = 52, [ROW_BOSSNAMES] = 53, [ROW_MENUASPECT] = 54, [ROW_AUTOGUARD] = 58,
+    [ROW_SKIPDEATH] = 55, [ROW_AUTOCHAPTER] = 56, [ROW_AUTOGUARD] = 58,
     [ROW_KEEP60] = 59,
 };
 int ngb_pc_setting_default(int which);   /* src/ingame_menu.c */

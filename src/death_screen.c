@@ -13,9 +13,11 @@
  * fade-in, 3 shown; sub_001F3AD0; 0x8DAF24 set, the card itself taking no button) and waits for A, X or Start,
  * read from the pad every frame, at the start of every stage.
  *
- * Skip Death Screen (54, skip_death_screen): the Game Over's count goes from its first frames to 60 (where it quiets
- * the stage's sounds, kept) and then to its end, and the menu's waits in state 1 and after the choice are cut to a
- * frame: the choice is the player's. The lore card after a Yes then goes on by itself once the load is done. A
+ * Skip Death Screen (54, skip_death_screen): the Game Over's count goes from its first frames to 59 (the game's own
+ * next step makes it 60, where it quiets the stage's sounds, kept) and then to its end, and the menu's waits in state 1 and after the choice are cut to a
+ * frame, and Continue? is answered Yes for the player as soon as it is shown (as the NG2 port's option): the stage
+ * starts again at once. The lore card and the chapter card after the Yes then go on by themselves, as with
+ * Auto Chapter Screen: from the death back to play with no button. A
  * Talisman of Rebirth brings Ryu back before any of this (src/cheats.c's sub_002FD3E0) and is left as it is.
  *
  * Auto Chapter Screen (55, auto_chapter_screen): the chapter card goes on by itself once shown (after its fade-in:
@@ -33,7 +35,7 @@ int ngb_pc_setting(int which);   /* src/ingame_menu.c: 54 Skip Death Screen, 55 
 
 static int s_continued;   /* Yes chosen at the Game Over with Skip Death Screen on: the reload's lore card goes on */
 
-/* The lore card goes on by itself once loaded */
+/* The cards go on by themselves (the lore card once loaded, the chapter card once shown) */
 static int text_goes_on(void)
 {
     return ngb_pc_setting(55) || (ngb_pc_setting(54) && s_continued);
@@ -43,8 +45,8 @@ static int text_goes_on(void)
 static void game_over_frame(uint16_t state)
 {
     int32_t count = (int32_t)MEM32(0x424050);
-    if (count > 0 && count < 0x3C)                    /* (sub_000FDEB0 quiets the stage at 60) */
-        MEM32(0x424050) = 0x3C;
+    if (count > 0 && count < 0x3B)                    /* (sub_000FDEB0 quiets the stage at exactly 60: */
+        MEM32(0x424050) = 0x3B;                       /* the game's own step takes it there, either order) */
     else if (count > 0x3C && count < 0xB3)            /* its next step ends it */
         MEM32(0x424050) = 0xB3;
     if ((state == 1 || state == 4 || state == 5) && MEM16(0x8DB144) > 1)
@@ -68,10 +70,14 @@ void ngb_death_frame(void)
 /* The pads just read (sub_0030DA60): a card waiting for A gets it */
 static void cards_input(void)
 {
+    if (MEM8(0xDB9894) == 0x80 && MEM16(0x8DB146) == 2 && ngb_pc_setting(54)) {
+        MEM32(MEM8(0xDB932E) * 0x78u + 0xD219A8) |= 0x100;   /* the Game Over's Continue?: Yes, as NG2's */
+        return;
+    }
     if (MEM8(0xDB9894) != 1)                          /* only while a stage starts, where the cards are */
         return;
     if ((MEM32(0x8DB160) == 3 && MEM32(0x8DB248) && text_goes_on()) ||           /* the lore card, loaded */
-        (MEM32(0x8DB028) == 3 && MEM32(0x8DAF24) && ngb_pc_setting(55)))          /* the chapter card, shown */
+        (MEM32(0x8DB028) == 3 && MEM32(0x8DAF24) && text_goes_on()))              /* the chapter card, shown */
         MEM32(MEM8(0xDB932E) * 0x78u + 0xD219A8) |= 0x100;
 }
 
