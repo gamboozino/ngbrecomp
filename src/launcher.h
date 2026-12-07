@@ -41,6 +41,8 @@ typedef struct NgbSettings {
                              * with the bars filled (#301: ngb_menu_box, src/pc_menu.c) */
     int boss_names;         /* Display > Boss Names: 0 off, 1 centred over the boss's bar, 2 at its left (src/hud.c) */
     int shuriken_icon;      /* Gameplay > Shuriken Icon: the HUD's projectile box for the Shuriken and Windmill Shuriken too (src/hud.c, #276) */
+    int skip_death_screen;  /* Gameplay > Skip Death Screen: GAME OVER's waits cut short, the text card after Continue goes on (src/death_screen.c, #283) */
+    int auto_chapter_screen; /* Gameplay > Auto Chapter Screen: the chapter card and the text card after a load go on by themselves (src/death_screen.c, #205) */
     int cheats_unlocked;    /* the Cheats asked for once ("Use cheats?" Yes): until then they stay locked (src/pause_tab.c) */
     int hud_aspect;         /* Display > HUD Aspect: 0 stretched as the game's widescreen mode draws it, 1 its own shape (the renderer narrows only the HUD's elements: src/d3d/vk/backend.cpp, #220 #219) */
     int audio_output;       /* 0 auto (5.1 on a 5.1 or 7.1 device), 1 stereo, 2 5.1 (src/audio/dsound_hle.cpp) */

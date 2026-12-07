@@ -1577,6 +1577,7 @@ void ngb_frame_tick(void)
     { extern void ngb_intercept_frame(void); ngb_intercept_frame(); }   /* src/intercept.c: Ryu's Intercept moves */
     { extern void ngb_ut_charge_frame(void); ngb_ut_charge_frame(); }   /* src/ut_charge.c: Essence-Only Charging */
     { extern void ngb_responsive_frame(void); ngb_responsive_frame(); }   /* src/responsive.c: Responsive Menus */
+    { extern void ngb_death_frame(void); ngb_death_frame(); }   /* src/death_screen.c: Skip Death Screen, Auto Chapter Screen */
     { extern void ngb_fps_tick(void); ngb_fps_tick(); }   /* src/fps_text.c: the frame counter's lettering */
     { extern void ngb_version_tick(void); ngb_version_tick(); }   /* src/fps_text.c: the version in the main menu */
 #ifdef __ANDROID__

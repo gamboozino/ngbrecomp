@@ -71,6 +71,7 @@ enum { ROW_SCREEN, ROW_MOVIE, ROW_PC, ROW_DEFAULT, ROW_EXIT,
        ROW_PCDEF, ROW_LOCK,                     /* our pages' Default Settings, Cheats' Lock Cheats: actions */
        ROW_FOV, ROW_BOSSNAMES,                  /* Display's Field of View, Boss Names (settings 51, 52) */
        ROW_MENUASPECT,                          /* Display's Menus and Screens (setting 53, #301) */
+       ROW_SKIPDEATH, ROW_AUTOCHAPTER,          /* Gameplay's Skip Death Screen, Auto Chapter Screen (settings 54, 55) */
 };
 #define IS_VOL_ROW(k) ((k) >= ROW_MUSICVOL && (k) <= ROW_VOICEVOL)
 
@@ -91,7 +92,7 @@ static const uint8_t s_rows_disp[] = { ROW_ASPECT, ROW_WINDOW, ROW_DISPLAY, ROW_
 static const uint8_t s_rows_sound[] = { ROW_MUSICVOL, ROW_SEVOL, ROW_VOICEVOL, ROW_POSAUDIO, ROW_AUDIOOUT, ROW_PCDEF,
                                         ROW_EXIT };
 static const uint8_t s_rows_game[] = { ROW_QUICKSCALE, ROW_QUICKFREEZE, ROW_INTERCEPT, ROW_ESSCHARGE, ROW_CUTSKIP, ROW_RESPONSIVE, ROW_CROSSHAIR,
-                                      ROW_SHURIKEN, ROW_PCDEF, ROW_EXIT };   /* (Talisman of Rebirth: equipped from the item page, src/talisman.c) */
+                                      ROW_SHURIKEN, ROW_SKIPDEATH, ROW_AUTOCHAPTER, ROW_PCDEF, ROW_EXIT };   /* (Talisman of Rebirth: equipped from the item page, src/talisman.c) */
 /* (the unlocks on Cheats' own page, which scrolls: no page of their own) */
 static const uint8_t s_rows_cheat[] = { ROW_HEALTH, ROW_NINPO, ROW_ESSENCE, ROW_SCARABS, ROW_INFITEMS, ROW_INFAMMO,
                                         ROW_ONEHIT, ROW_ALLDIFF, ROW_ALLCOST, ROW_MISSIONS, ROW_ARCADE, ROW_MOVIES,
@@ -157,6 +158,10 @@ void ngb_cheats_lock(void);   /* src/ingame_menu.c */
 #define D_BOSS     0x2022E
 #define T_MENUASPECT 0x20232          /* Menus and Screens (#301), its description */
 #define D_MENUASPECT 0x20233
+#define T_SKIPDEATH 0x20254           /* Skip Death Screen (src/death_screen.c, #283), its description */
+#define D_SKIPDEATH 0x20255
+#define T_AUTOCHAPTER 0x20256         /* Auto Chapter Screen (src/death_screen.c, #205), its description */
+#define D_AUTOCHAPTER 0x20257
 #define T_BOSS0    0x2022F            /* + 0..2 */
 #define D_MUSICVOL 0x2021A            /* + 0..2 */
 #define T_AUDIOOUT 0x201CF            /* Audio Output: Auto, Stereo, 5.1 (src/audio) */
@@ -277,6 +282,10 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { D_CROSSHAIR, "On: a dot in the middle of the screen while aiming a bow in first person." },
     { T_SHURIKEN, "Shuriken Icon" },
     { D_SHURIKEN, "On: the HUD shows the Shuriken or Windmill Shuriken when one is equipped." },
+    { T_SKIPDEATH, "Skip Death Screen" },
+    { D_SKIPDEATH, "GAME OVER comes straight to Continue, and the text after continuing goes on by itself." },
+    { T_AUTOCHAPTER, "Auto Chapter Screen" },
+    { D_AUTOCHAPTER, "The chapter card and the text after loading go on by themselves, without a button." },
     { T_MUSICVOL, "Music Volume" },
     { T_MUSICVOL + 1, "Sound Effects Volume" },
     { T_MUSICVOL + 2, "Voice Volume" },
@@ -484,7 +493,8 @@ static uint32_t make_labels(const uint8_t *kinds, int n)
                                    T_INTERCEPT, T_ALLWEAP, T_ESSCHARGE, T_CUTSKIP, T_RESPONSIVE, T_ALLARM,
                                    T_ALLSCROLL, T_ONEHIT, T_HUDSTYLE, T_HUDASPECT, T_TALISMAN,
                                    T_CROSSHAIR, T_INTERP, T_SHURIKEN, T_MUSICVOL, T_MUSICVOL + 1, T_MUSICVOL + 2,
-                                   0x20004 /* (the game's Default Settings) */, T_LOCK, T_FOV, T_BOSS, T_MENUASPECT };
+                                   0x20004 /* (the game's Default Settings) */, T_LOCK, T_FOV, T_BOSS, T_MENUASPECT,
+                                   T_SKIPDEATH, T_AUTOCHAPTER };
     uint32_t va = xbox_HeapAlloc(4 * n, 4);
     for (int i = 0; i < n; i++)
         MEM32(va + 4 * i) = id[kinds[i]];
@@ -935,6 +945,8 @@ static uint32_t pc_value_id(int row, uint32_t movie_id)
     case ROW_TALISMAN: return ngb_pc_setting(43) ? T_ON : T_OFF;
     case ROW_CROSSHAIR: return ngb_pc_setting(44) ? T_ON : T_OFF;
     case ROW_SHURIKEN: return ngb_pc_setting(47) ? T_ON : T_OFF;
+    case ROW_SKIPDEATH: return ngb_pc_setting(54) ? T_ON : T_OFF;
+    case ROW_AUTOCHAPTER: return ngb_pc_setting(55) ? T_ON : T_OFF;
     case ROW_INTERP: return T_INTERP0 + (uint32_t)ngb_pc_setting(45);
     case ROW_FOV: return T_FOV0 + (uint32_t)(ngb_pc_setting(51) ? (ngb_pc_setting(51) - 50) / 5 : 0);
     case ROW_BOSSNAMES: return T_BOSS0 + (uint32_t)ngb_pc_setting(52);
@@ -1025,6 +1037,8 @@ static int pc_value_change(int row, int delta)
     case ROW_TALISMAN: ngb_pc_set_setting(43, !ngb_pc_setting(43)); break;
     case ROW_CROSSHAIR: ngb_pc_set_setting(44, !ngb_pc_setting(44)); break;
     case ROW_SHURIKEN: ngb_pc_set_setting(47, !ngb_pc_setting(47)); break;
+    case ROW_SKIPDEATH: ngb_pc_set_setting(54, !ngb_pc_setting(54)); break;
+    case ROW_AUTOCHAPTER: ngb_pc_set_setting(55, !ngb_pc_setting(55)); break;
     case ROW_FOV: {                                    /* 50 (the game's: 0), 55 ... 100 */
         int d = (ngb_pc_setting(51) ? ngb_pc_setting(51) : 50) + 5 * step;
         d = d < 50 ? 100 : d > 100 ? 50 : d;
@@ -1641,6 +1655,7 @@ static const uint8_t s_kind_setting[] = {
     [ROW_ALLSCROLL] = 39, [ROW_ONEHIT] = 40, [ROW_HUDSTYLE] = 42, [ROW_HUDASPECT] = 43, [ROW_TALISMAN] = 44,
     [ROW_CROSSHAIR] = 45, [ROW_INTERP] = 46, [ROW_SHURIKEN] = 48, [ROW_MUSICVOL] = 61, [ROW_SEVOL] = 62,
     [ROW_VOICEVOL] = 63, [ROW_FOV] = 52, [ROW_BOSSNAMES] = 53, [ROW_MENUASPECT] = 54,
+    [ROW_SKIPDEATH] = 55, [ROW_AUTOCHAPTER] = 56,
 };
 int ngb_pc_setting_default(int which);   /* src/ingame_menu.c */
 void ngb_cheats_lock(void);
@@ -2318,7 +2333,8 @@ void sub_00220870(void)
                                            D_HUDASPECT & 0xFFFF, D_TALISMAN & 0xFFFF, D_CROSSHAIR & 0xFFFF,
                                            D_INTERP & 0xFFFF, D_SHURIKEN & 0xFFFF, D_MUSICVOL & 0xFFFF,
                                            (D_MUSICVOL + 1) & 0xFFFF, (D_MUSICVOL + 2) & 0xFFFF, D_PCDEF & 0xFFFF,
-                                           D_LOCK & 0xFFFF, D_FOV & 0xFFFF, D_BOSS & 0xFFFF, D_MENUASPECT & 0xFFFF };
+                                           D_LOCK & 0xFFFF, D_FOV & 0xFFFF, D_BOSS & 0xFFFF, D_MENUASPECT & 0xFFFF,
+                                           D_SKIPDEATH & 0xFFFF, D_AUTOCHAPTER & 0xFFFF };
     RECOMP_ENTRY(0x00220870u);
     uint32_t out = ecx;
     uint32_t level = MEM16(0x8DE430), tab = MEM16(0x8DE4CC), row = MEM16(0x8DE468);

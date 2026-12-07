@@ -244,6 +244,18 @@ the watched test passed while the option is on; a cutscene its script never make
 the watched bytes are not written, so saves do not change. The same option lets Start end a movie
 (`src/movie_skip.c`). Off unless chosen (0.9.43 alone had it on).
 
+Skip Death Screen and Auto Chapter Screen (Gameplay; `src/death_screen.c`, #283, #205). At Ryu's death
+sub_002E06E0 runs the Game Over; its menu (the object at 0x8DB138, state at 0x8DB146) shows "Continue?" once its
+own 100 frames and the Game Over's count (0x424050, up to 180, then -1) are over, 6 s after the death, and a choice
+waits 90 frames more. Skip Death Screen moves the count to 60 (its sounds' step, kept) and on to its end and cuts
+the menu's waits to a frame: "Continue?" 0.3 s after the death, the load at once after the choice. The stage then
+loads behind a lore card (0x8DB160: a 200-frame fade-in, then A once loaded, 0x8DB248 set) and shows the chapter
+card (0x8DB028, put up and waited on by sub_002DF930, 0x8DAF24 set); both wait for A, X or Start. With Skip Death
+Screen the lore card after a Yes goes on once loaded; with Auto Chapter Screen every lore card does, and the
+chapter card once its fade-in is over (3.3 s, or the load's end). They are pressed on with A among the player's
+new presses (0xD219A8) just after the game makes them (sub_0030DE40, the rumble step after sub_0030DA60, taken).
+A Talisman of Rebirth brings Ryu back before the Game Over and is left alone. Off unless chosen.
+
 Responsive Menus (Gameplay; `src/responsive.c`, #116), presses the game ignores for a while taken at once. The
 title reads no button until its frame count (0x45A7F4, while 0x45A7F8 is 1) passes 0x43B688 + 0x43B694 (40
 frames of fade-in, then 60 with PRESS START up); once the prompt is drawn the count is set to the mark. A
