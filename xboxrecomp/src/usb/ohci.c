@@ -1098,9 +1098,12 @@ static DWORD WINAPI ohci_thread(LPVOID unused)
 
         /* Operational is HCFS == 10b in bits 7:6. Interrupting a controller
          * the driver has not started yet is not a test of anything. */
+        /* However long the driver takes to start: this gave up after 1500 passes, 30 s when a pass was 20 ms
+         * and 6 s since it is 4, and a title slower than that to reach its USB start (its files on a network
+         * drive, #317) then ran its whole session without a controller. A pass that finds nothing started
+         * costs a read. */
         if ((control & 0xC0u) != 0x80u) {
-            if (++waited > 1500)              /* 30 s and it never started */
-                break;
+            waited++;
             continue;
         }
         if (!(enable & INTR_MIE))
@@ -1125,7 +1128,7 @@ static DWORD WINAPI ohci_thread(LPVOID unused)
             s_plugged_pads = 1;
             first_port = port;
             fprintf(stderr, "  [OHCI0] operational after %u ms; device "
-                            "arriving on port 1\n", waited * 20);
+                            "arriving on port 1\n", waited * OHCI_TICK_MS);
             fflush(stderr);
         }
 
