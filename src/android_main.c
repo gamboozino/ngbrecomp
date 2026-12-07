@@ -174,11 +174,14 @@ static int64_t now_ns(void)
     return (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
 }
 
+void ngb_gpu_frame(void);   /* src/android_gpu.c: a start with Turnip chosen, proven */
+
 void ngb_android_frame(void)
 {
     static int tried;
     static int64_t last, renamed;
     int64_t t = now_ns();
+    ngb_gpu_frame();
     if (!tried) {
         tried = 1;
         const char *off = getenv("NGB_PERF_HINT");

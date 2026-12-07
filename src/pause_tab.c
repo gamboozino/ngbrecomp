@@ -81,7 +81,7 @@ enum { S_RENDER, S_TEXTURE, S_SHADOW, S_DISPLAY, S_VSYNC, S_FPS, S_WINDOW, S_ASP
        S_SKIP, S_LAUNCHER, S_MSAA, S_HEALTH, S_NINPO, S_ESSENCE, S_ALLDIFF, S_SCARABS, S_ALLCOST, S_EXTRACOST,
        S_GLOW, S_QUICKFREEZE, S_QUICKSCALE, S_INFITEMS, S_INFAMMO, S_POSAUDIO, S_HUD, S_AUDIOOUT,
        S_MISSIONS, S_ARCADE, S_MOVIES, S_LOADDETAIL, S_RTHREAD, S_INTERCEPT, S_ALLWEAP,
-       S_ESSCHARGE, S_CUTSKIP, S_UNUSED35 /* (the GPU driver was) */, S_RESPONSIVE, S_ALLARM, S_ALLSCROLL,
+       S_ESSCHARGE, S_CUTSKIP, S_GPUDRV /* (Android, where both drivers work) */, S_RESPONSIVE, S_ALLARM, S_ALLSCROLL,
        S_ONEHIT, S_UNUSED40 /* (Cheats' Unlocks row was) */,
        S_HUDSTYLE, S_HUDASPECT, S_TALISMAN, S_CROSSHAIR, S_INTERP,
        S_UNUSED46 /* (taken, with no row: cheats_unlocked, src/ingame_menu.c) */, S_SHURIKEN,
@@ -103,7 +103,7 @@ static const char *const s_label[S_COUNT] = {
     "Golden Scarabs", "All Costumes", "Extra Costume", "Bloom", "Quick Menu Pause",
     "Quick Menu", "Infinite Items", "Infinite Projectiles", "Positional Audio", "HUD",
     "Audio Output", "Missions", "Arcade Ninja Gaiden", "Movie Theater", "Lower Detail Under Load",
-    "Multithreaded Renderer", "Intercept", "All Weapons", "Essence-Only Charging", "Skip Any Cutscene", "",
+    "Multithreaded Renderer", "Intercept", "All Weapons", "Essence-Only Charging", "Skip Any Cutscene", "GPU Driver",
     "Responsive Menus", "All Armlets", "All Scrolls",
     "One Hit Kill", "", "HUD Style", "HUD Aspect", "Talisman of Rebirth",
     "Bow Crosshair", "Frame Interpolation", "", "Shuriken Icon",
@@ -150,7 +150,7 @@ static const char *const s_help[S_COUNT] = {
     "Every weapon, at Level 1 or at its highest level, with its ammunition. Turned off, they are taken back.",
     "Holding attack no longer charges an Ultimate Technique: only absorbing essence does.",
     "Start skips any movie or in-game cutscene, watched before or not. Off: as on the Xbox.",
-    "",
+    "Phone: the phone's own Vulkan driver. Turnip: Mesa's, built into the app. Needs a restart of the game.",
     "Start at the title, in a cutscene's opening wait and after equipping in the pause menu works at once.",
     "Every armlet and band. Turned off, they are taken back.",
     "The Izuna Drop, Counter Attack and Guillotine Throw scrolls. Turned off, they are taken back.",
@@ -185,8 +185,12 @@ static const char *const s_help[S_COUNT] = {
 #define CAT_CHEAT 4
 /* Gameplay: optional changes to how the game plays (off unless chosen; docs/quick-menu.md) */
 static const char *const s_cat_name[CATS] = { "Graphics", "Display", "Sound", "Gameplay", "Cheats", "Controls" };
-static const signed char s_cat_rows[CATS][CAT_ROWS] = {
+static signed char s_cat_rows[CATS][CAT_ROWS] = {   /* (GPU Driver taken out where not offered: ngb_pause_tab_init) */
+#ifdef __ANDROID__
+    { S_RENDER, S_TEXTURE, S_MSAA, S_SHADOW, S_GLOW, S_LOADDETAIL, S_RTHREAD, S_GPUDRV, S_DEFAULTS, -1 },
+#else
     { S_RENDER, S_TEXTURE, S_MSAA, S_SHADOW, S_GLOW, S_LOADDETAIL, S_RTHREAD, S_DEFAULTS, -1 },   /* -1 ends a page shorter than CAT_ROWS */
+#endif
     { S_ASPECT, S_WINDOW, S_DISPLAY, S_VSYNC, S_INTERP, S_KEEP60, S_FOV, S_FPS, S_HUD, S_HUDSTYLE, S_HUDASPECT, S_MENUASPECT, S_SKIP,   /* (Boss Names: not yet) */
       S_DEFAULTS, -1 },
     { S_MUSICVOL, S_SEVOL, S_VOICEVOL, S_POSAUDIO, S_AUDIOOUT, S_DEFAULTS, -1 },
@@ -294,6 +298,7 @@ static void value_text(int row, char *out, size_t n)
     case S_AUDIOOUT: snprintf(out, n, "%s", v == 2 ? "5.1" : v ? "Stereo" : "Auto"); break;
     case S_INTERCEPT: snprintf(out, n, "%s", v == 2 ? "Hurricane" : v ? "Black" : "Off"); break;
     case S_HUDSTYLE: snprintf(out, n, "%s", v ? "Compact" : "Original"); break;
+    case S_GPUDRV: snprintf(out, n, "%s", v == 1 ? "Turnip" : "Phone"); break;
     case S_GLOW: snprintf(out, n, "%s", v == 3 ? "Off" : "On"); break;
     case S_INTERP: snprintf(out, n, "%s", v == 3 ? "2x" : v == 2 ? "Half Rate" : v ? "Full Rate" : "Off"); break;
     case S_HUDASPECT:
@@ -327,6 +332,9 @@ static void change(int row, int step)
     }
     case S_BOSSNAMES:
         ngb_pc_set_setting(S_BOSSNAMES, (v + (step > 0 ? 1 : 2)) % 3);
+        break;
+    case S_GPUDRV:
+        ngb_pc_set_setting(S_GPUDRV, v != 1);
         break;
     case S_RENDER:
         v += step;
@@ -4562,6 +4570,16 @@ static uint32_t s_pages;
 
 void ngb_pause_tab_init(void)
 {
+#ifdef __ANDROID__
+    extern int ngb_gpu_choice_offered(void);   /* src/android_gpu.c: both drivers work here (decided now if not yet) */
+    if (!ngb_gpu_choice_offered()) {
+        signed char *r = s_cat_rows[0];
+        for (int i = 0, j = 0; i < CAT_ROWS; i++)
+            if (r[i] != S_GPUDRV)
+                r[j++] = r[i];
+        r[CAT_ROWS - 1] = -1;
+    }
+#endif
     if (getenv("NGB_NO_SETTINGS_TAB"))  /* the game's six tabs */
         return;
     int n = 0;

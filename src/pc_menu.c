@@ -74,6 +74,7 @@ enum { ROW_SCREEN, ROW_MOVIE, ROW_PC, ROW_DEFAULT, ROW_EXIT,
        ROW_SKIPDEATH, ROW_AUTOCHAPTER,          /* Gameplay's Skip Death Screen, Auto Chapter Screen (settings 54, 55) */
        ROW_AUTOGUARD,                           /* Cheats' Auto Guard (setting 57, #142) */
        ROW_KEEP60,                              /* Display's Keep 60 FPS (setting 58, #193) */
+       ROW_GPUDRV,                              /* Graphics' GPU Driver (Android, setting 35: src/android_gpu.c) */
 };
 #define IS_VOL_ROW(k) ((k) >= ROW_MUSICVOL && (k) <= ROW_VOICEVOL)
 
@@ -87,8 +88,13 @@ static const uint8_t s_rows_ws[] = { ROW_SCREEN, ROW_MOVIE, ROW_DEFAULT, ROW_EXI
 static const uint8_t s_rows_std[] = { ROW_SCREEN, ROW_EXIT };
 /* (no Exit rows on our pages: B leaves them, and the longer pages ran into the information line) */
 /* (each page ends in Default Settings and Exit, as the game's own: they scroll) */
+#ifdef __ANDROID__   /* (GPU Driver taken out where not offered: pc_menu_init) */
+static uint8_t s_rows_gfx[] = { ROW_RENDER, ROW_TEXTURE, ROW_MSAA, ROW_SHADOW, ROW_GLOW, ROW_LOADDETAIL,
+                                ROW_RTHREAD, ROW_GPUDRV, ROW_PCDEF, ROW_EXIT };
+#else
 static const uint8_t s_rows_gfx[] = { ROW_RENDER, ROW_TEXTURE, ROW_MSAA, ROW_SHADOW, ROW_GLOW, ROW_LOADDETAIL,
                                       ROW_RTHREAD, ROW_PCDEF, ROW_EXIT };
+#endif
 static const uint8_t s_rows_disp[] = { ROW_ASPECT, ROW_WINDOW, ROW_DISPLAY, ROW_VSYNC, ROW_INTERP, ROW_KEEP60, ROW_FOV, ROW_FPS, ROW_HUD, ROW_HUDSTYLE, ROW_HUDASPECT, ROW_MENUASPECT, ROW_SKIP,   /* (Boss Names: not yet) */
                                        ROW_PCDEF, ROW_EXIT };
 static const uint8_t s_rows_sound[] = { ROW_MUSICVOL, ROW_SEVOL, ROW_VOICEVOL, ROW_POSAUDIO, ROW_AUDIOOUT, ROW_PCDEF,
@@ -100,7 +106,7 @@ static const uint8_t s_rows_cheat[] = { ROW_HEALTH, ROW_NINPO, ROW_ESSENCE, ROW_
                                         ROW_ONEHIT, ROW_AUTOGUARD, ROW_ALLDIFF, ROW_ALLCOST, ROW_MISSIONS, ROW_ARCADE, ROW_MOVIES,
                                         ROW_ALLWEAP, ROW_ALLARM, ROW_ALLSCROLL, ROW_LOCK, ROW_PCDEF, ROW_EXIT };
 static const uint8_t s_rows_ctrl[] = { ROW_BACK };   /* (under the Controls panel, src/pause_tab.c: a page has a row) */
-static const struct { const uint8_t *kinds; int n; } s_ours[N_OURS] = {
+static struct { const uint8_t *kinds; int n; } s_ours[N_OURS] = {
     { s_rows_gfx, (int)sizeof s_rows_gfx },
     { s_rows_disp, (int)sizeof s_rows_disp },
     { s_rows_sound, (int)sizeof s_rows_sound },
@@ -168,6 +174,9 @@ void ngb_cheats_lock(void);   /* src/ingame_menu.c */
 #define D_AUTOGUARD 0x20373
 #define T_KEEP60   0x20258            /* Keep 60 FPS (src/keep_60fps.c, #193), its description */
 #define D_KEEP60   0x20259
+#define T_GPUDRV   0x20346            /* GPU Driver (Android, src/android_gpu.c): 0x20300 + 2 * its setting */
+#define D_GPUDRV   0x20347
+#define T_GPUDRV0  0x2025A            /* + 0..1: Phone, Turnip */
 #define T_BOSS0    0x2022F            /* + 0..2 */
 #define D_MUSICVOL 0x2021A            /* + 0..2 */
 #define T_AUDIOOUT 0x201CF            /* Audio Output: Auto, Stereo, 5.1 (src/audio) */
@@ -311,6 +320,9 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { D_MENUASPECT, "Corrected: the menus, chapter cards and other full screens in their own 3:2 shape on a wide screen, the sides filled." },
     { T_BOSS0, "Off" }, { T_BOSS0 + 1, "Centered" }, { T_BOSS0 + 2, "Left" },
     { T_KEEP60, "Keep 60 FPS" },
+    { T_GPUDRV, "GPU Driver" },
+    { D_GPUDRV, "Phone: the phone's own Vulkan driver. Turnip: Mesa's, built into the app. Needs a restart of the game." },
+    { T_GPUDRV0, "Phone" }, { T_GPUDRV0 + 1, "Turnip" },
     { D_KEEP60, "On: the scenes the game shows at 30 FPS, such as the airship engines' sparks, shown at 60. The game's speed is the same." },
     { T_INTERP, "Frame Interpolation" },
     { D_INTERP, "Experimental. Pictures between the game's frames, on a 120 Hz or faster display." },
@@ -504,7 +516,7 @@ static uint32_t make_labels(const uint8_t *kinds, int n)
                                    T_ALLSCROLL, T_ONEHIT, T_HUDSTYLE, T_HUDASPECT, T_TALISMAN,
                                    T_CROSSHAIR, T_INTERP, T_SHURIKEN, T_MUSICVOL, T_MUSICVOL + 1, T_MUSICVOL + 2,
                                    0x20004 /* (the game's Default Settings) */, T_LOCK, T_FOV, T_BOSS, T_MENUASPECT,
-                                   T_SKIPDEATH, T_AUTOCHAPTER, T_AUTOGUARD, T_KEEP60 };
+                                   T_SKIPDEATH, T_AUTOCHAPTER, T_AUTOGUARD, T_KEEP60, T_GPUDRV };
     uint32_t va = xbox_HeapAlloc(4 * n, 4);
     for (int i = 0; i < n; i++)
         MEM32(va + 4 * i) = id[kinds[i]];
@@ -577,6 +589,18 @@ static void pc_menu_init(void)
         MEM32(pages + 0xC) = rows;
         MEM8(pages + 2) = N_OURS - 1;                      /* the last row */
     }
+#ifdef __ANDROID__
+    {   /* GPU Driver only where both drivers work (src/android_gpu.c: decided now if the GPU has not yet) */
+        extern int ngb_gpu_choice_offered(void);
+        if (!ngb_gpu_choice_offered()) {
+            int n = 0;
+            for (int i = 0; i < s_ours[0].n; i++)
+                if (s_rows_gfx[i] != ROW_GPUDRV)
+                    s_rows_gfx[n++] = s_rows_gfx[i];
+            s_ours[0].n = n;
+        }
+    }
+#endif
     for (int i = 0; i < N_OURS; i++) {
         uint32_t pg = pages + 0x18 * (10 + i);
         memcpy((void *)XBOX_PTR(pg), (void *)XBOX_PTR(0x429D90), 0x18);
@@ -999,6 +1023,7 @@ static uint32_t pc_value_id(int row, uint32_t movie_id)
     case ROW_GLOW:    return T_GLOW0 + (uint32_t)ngb_pc_setting(18);
     case ROW_LOADDETAIL: return ngb_pc_setting(29) ? T_ON : T_OFF;
     case ROW_RTHREAD: return ngb_pc_setting(30) ? T_ON : T_OFF;
+    case ROW_GPUDRV:  return T_GPUDRV0 + (ngb_pc_setting(35) == 1);
     case ROW_INTERCEPT: return T_INTERCEPT0 + (uint32_t)ngb_pc_setting(31);
     case ROW_INFITEMS: return ngb_pc_setting(21) ? T_ON : T_OFF;
     case ROW_INFAMMO: return ngb_pc_setting(22) ? T_ON : T_OFF;
@@ -1106,6 +1131,7 @@ static int pc_value_change(int row, int delta)
     case ROW_GLOW:    ngb_pc_set_setting(18, ngb_glow_step(ngb_pc_setting(18), step)); break;
     case ROW_LOADDETAIL: ngb_pc_set_setting(29, !ngb_pc_setting(29)); break;
     case ROW_RTHREAD: ngb_pc_set_setting(30, !ngb_pc_setting(30)); break;
+    case ROW_GPUDRV:  ngb_pc_set_setting(35, ngb_pc_setting(35) != 1); break;   /* (at the next start) */
     case ROW_INTERCEPT: ngb_pc_set_setting(31, (ngb_pc_setting(31) + (step > 0 ? 1 : 2)) % 3); break;
     case ROW_INFITEMS: ngb_pc_set_setting(21, !ngb_pc_setting(21)); break;
     case ROW_INFAMMO: ngb_pc_set_setting(22, !ngb_pc_setting(22)); break;
@@ -1670,7 +1696,7 @@ static const uint8_t s_kind_setting[] = {
     [ROW_CROSSHAIR] = 45, [ROW_INTERP] = 46, [ROW_SHURIKEN] = 48, [ROW_MUSICVOL] = 61, [ROW_SEVOL] = 62,
     [ROW_VOICEVOL] = 63, [ROW_FOV] = 52, [ROW_BOSSNAMES] = 53, [ROW_MENUASPECT] = 54,
     [ROW_SKIPDEATH] = 55, [ROW_AUTOCHAPTER] = 56, [ROW_AUTOGUARD] = 58,
-    [ROW_KEEP60] = 59,
+    [ROW_KEEP60] = 59, [ROW_GPUDRV] = 36,
 };
 int ngb_pc_setting_default(int which);   /* src/ingame_menu.c */
 void ngb_cheats_lock(void);
@@ -2350,7 +2376,7 @@ void sub_00220870(void)
                                            (D_MUSICVOL + 1) & 0xFFFF, (D_MUSICVOL + 2) & 0xFFFF, D_PCDEF & 0xFFFF,
                                            D_LOCK & 0xFFFF, D_FOV & 0xFFFF, D_BOSS & 0xFFFF, D_MENUASPECT & 0xFFFF,
                                            D_SKIPDEATH & 0xFFFF, D_AUTOCHAPTER & 0xFFFF, D_AUTOGUARD & 0xFFFF,
-                                           D_KEEP60 & 0xFFFF };
+                                           D_KEEP60 & 0xFFFF, D_GPUDRV & 0xFFFF };
     RECOMP_ENTRY(0x00220870u);
     uint32_t out = ecx;
     uint32_t level = MEM16(0x8DE430), tab = MEM16(0x8DE4CC), row = MEM16(0x8DE468);

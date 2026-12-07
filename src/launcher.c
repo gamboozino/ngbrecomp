@@ -244,6 +244,8 @@ void ngb_settings_load(NgbSettings *s)
             s->fov = (atoi(val) + 2) / 5 * 5;   /* (the menus step in fives) */
             if (s->fov != 0 && (s->fov < 55 || s->fov > 100))
                 s->fov = 0;
+        } else if (!strcmp(key, "gpu_driver")) {   /* (0.9's numbers, Auto, System, Turnip: ignored, #151) */
+            s->gpu_driver = !SDL_strncasecmp(val, "turnip", 6);
         } else if (!strcmp(key, "keep_60fps")) {
             s->keep_60fps = atoi(val) != 0;
         } else if (!strcmp(key, "menu_aspect")) {
@@ -377,6 +379,9 @@ void ngb_settings_save(const NgbSettings *s)
     fprintf(f, "touch_layout = %d\n", s->touch_layout);
     fprintf(f, "touch_opacity = %d\n", ngb_touch_opacity_value(s->touch_opacity));
     fprintf(f, "touch_autohide = %d\n", s->touch_autohide);
+#ifdef __ANDROID__
+    fprintf(f, "gpu_driver = %s\n", s->gpu_driver ? "turnip" : "phone");
+#endif
     fprintf(f, "text_language = %s\n", s->text_language == 2 ? "japanese" : s->text_language == 1 ? "english" : "auto");
     fprintf(f, "frame_interpolation = %d\n", s->frame_interp);
     fprintf(f, "audio_output = %d\n", s->audio_output);

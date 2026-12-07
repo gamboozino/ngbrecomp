@@ -105,7 +105,7 @@ void ngb_menu_set_running(const NgbSettings *s)
  * audio (0 off, 1 the HRTF filters, 2 clear, their levels only; #30, #86), 24 the HUD (src/hud.c, #80), 25 the audio
  * output (0 auto, 1 stereo, 2 5.1; src/audio), 26-28 the main menu's MISSIONS, ARCADE NINJA GAIDEN and
  * MOVIE THEATER unlocked (src/cheats.c, saved), 29 Lower Detail Under Load (src/d3d/d3d.c), 30 the render thread
- * (src/d3d/hle.cpp, the Multithreaded Renderer), 31 Intercept (src/intercept.c), 32 all weapons (a cheat), 33 Essence-Only Charging (src/ut_charge.c), 34 Skip Any Cutscene (src/cutscene_skip.c), 35 unused (the GPU driver was, #151), 36 Responsive Menus (src/responsive.c), 37 all armlets, 38 all technique scrolls and 39 one hit kill (cheats), 41 HUD Style (#121), 42 HUD Aspect, 43 Talisman of Rebirth, 44 Bow Crosshair, 45 Frame Interpolation (src/d3d/gpu/threaded.cpp), 47 Shuriken Icon (src/hud.c), 48 the touch layout, 49 Touch Opacity and 50 the touch controls hidden when idle (src/touch_pad.c), 54 Skip Death Screen and 55 Auto Chapter Screen (src/death_screen.c), 56 Mouse Aims the Bow (src/camera.c), 57 Auto Guard (a cheat, src/auto_guard.c), 58 Keep 60 FPS (src/keep_60fps.c). A change applies at once (8, 9 and 25 at the next start, 30 after a restart) and is saved, the
+ * (src/d3d/hle.cpp, the Multithreaded Renderer), 31 Intercept (src/intercept.c), 32 all weapons (a cheat), 33 Essence-Only Charging (src/ut_charge.c), 34 Skip Any Cutscene (src/cutscene_skip.c), 35 the GPU Driver (Android, 0 the phone's, 1 Turnip; offered only where both work, src/android_gpu.c, #151), 36 Responsive Menus (src/responsive.c), 37 all armlets, 38 all technique scrolls and 39 one hit kill (cheats), 41 HUD Style (#121), 42 HUD Aspect, 43 Talisman of Rebirth, 44 Bow Crosshair, 45 Frame Interpolation (src/d3d/gpu/threaded.cpp), 47 Shuriken Icon (src/hud.c), 48 the touch layout, 49 Touch Opacity and 50 the touch controls hidden when idle (src/touch_pad.c), 54 Skip Death Screen and 55 Auto Chapter Screen (src/death_screen.c), 56 Mouse Aims the Bow (src/camera.c), 57 Auto Guard (a cheat, src/auto_guard.c), 58 Keep 60 FPS (src/keep_60fps.c). A change applies at once (8, 9, 25 and 35 at the next start, 30 after a restart) and is saved, the
  * cheats' not. */
 int ngb_cheat(int which);
 void ngb_cheat_set(int which, int on);
@@ -178,6 +178,7 @@ static int setting_of(const NgbSettings *s, int which)
     case 33: return s->essence_charging;
     case 34: return s->skip_cutscenes;
     case 36: return s->responsive_menus;
+    case 35: return s->gpu_driver;
     case 25: return s->audio_output;
     default: return s->show_fps;
     }
@@ -300,6 +301,7 @@ void ngb_pc_set_setting(int which, int value)
     case 33: s_running.essence_charging = !!value; break;
     case 34: s_running.skip_cutscenes = !!value; break;
     case 36: s_running.responsive_menus = !!value; break;
+    case 35: s_running.gpu_driver = value == 1; break;   /* at the next start (src/android_gpu.c) */
     case 25:   /* the mixer's at the next start; the arcade's at its next */
         s_running.audio_output = value < 0 ? 0 : value > 2 ? 2 : value;
         ngb_audio_set_output(s_running.audio_output);

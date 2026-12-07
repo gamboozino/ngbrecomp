@@ -116,6 +116,8 @@ Driving and watching a headless run:
   Rebirth's revival), the game's own check kept right; poking the health directly sends the game back to the title.
 - `NGB_CHEATS=1000` (infinite health) keeps a scripted walk alive; `NGB_D3D_SHADERDUMP=<dir>` writes every
   shader made (file names match a trace's `shaders` field).
+- Android: `NGB_TEST_GPU_BOTH=1` in `env.txt` shows Graphics > GPU Driver on an Adreno whose own driver lacks the
+  renderer's features (where only Turnip works), to test the row and its start marker (`src/android_gpu.c`).
 - `NGB_MODE_LOG=2` (2D-screen decisions per frame), `NGB_HUD_GROUP_TRACE=1` (HUD placement),
   `NGB_MOUSE_LOG=1`, `NGB_MOVIE_LOG=1`.
 - `kill -USR1 <pid>`: the guest thread's backtrace and registers (not gdb: it swallows the

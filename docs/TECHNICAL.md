@@ -135,10 +135,20 @@ from Linux x86-64:
   their extensions (`instance.c`; `NV2A_VK_NO13=1` forces that path on the desktop, for testing). On an
   Adreno whose own driver lacks them, Turnip (Mesa's Vulkan driver for Adreno, built from Mesa's
   release by `packaging/android/build.sh`) is loaded for the app by libadrenotools (`src/android_gpu.c`,
-  through `nv2a_vk_custom_loader`; no setting, `NGB_GPU_DRIVER=system|turnip` forces one for testing;
-  `NGB_GPU_DRIVER_FILE` loads the player's own `.so` from `drivers/`, copied first into the app's private
-  storage since nothing loads from shared storage, falling back to the usual choice when it fails);
-  the window's surface is then made through that loader (`present_sdl.c`).
+  through `nv2a_vk_custom_loader`, decided once, by whichever of the GPU's thread and the menus asks first).
+  Graphics > GPU Driver (setting 35, `gpu_driver = phone|turnip`, at the next start) is offered only on an
+  Adreno where both work: the phone's own driver passes the checks and Turnip, loaded beside it, finds the GPU
+  and passes them too; elsewhere the row is taken out of both menus and the choice is as before (#151: a choice
+  of a driver that does not work kept the game from starting, the menu included). A start with Turnip chosen
+  writes `gpu-turnip-start.txt` in the save folder before Vulkan starts and removes it after 300 of the game's
+  frames; found at the next start, the phone's driver is used and the setting set back. The look at Turnip on
+  a phone that never loaded it before leaves `gpu-turnip-probe.txt` while it runs: left by a crash, Turnip is
+  not looked at again until it is deleted. In order: `NGB_GPU_DRIVER_FILE` (the player's own `.so` from
+  `drivers/`, copied first into the app's private storage since nothing loads from shared storage, falling back
+  to the usual choice when it fails), `NGB_GPU_DRIVER=system|turnip` (for testing; no row), then the above.
+  `NGB_TEST_GPU_BOTH=1` (testing) takes an Adreno's own driver that lacks the features for one that has them,
+  showing the row; its Phone still starts with Turnip. The window's surface is then made through that loader
+  (`present_sdl.c`).
 - **Defaults:** fullscreen, the Multithreaded Renderer on (60 fps against 42-58 without on a Pixel 9a), with
   256 KB Direct3D kick-offs (docs/renderer.md: the demo's 30-40 fps stretches on a Pixel 4a at 55-60).
   The arcade programs and Return to Main Menu's restart are not there yet (no programs to start beside

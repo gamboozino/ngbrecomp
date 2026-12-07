@@ -135,10 +135,14 @@ the game tells the system how long its frames take, which keeps the CPU clocks u
 (on Adreno, Turnip has them).
 
 On Adreno GPUs (Snapdragon phones) whose own driver lacks what the game needs, it uses Turnip, Mesa's
-open driver for Adreno, built into the app; otherwise the phone's own. To use a driver of your own (a newer
+open driver for Adreno, built into the app; otherwise the phone's own. On an Adreno where both work, RECOMP
+SETTINGS → Graphics → GPU Driver chooses (Phone or Turnip, from the next start); the row is not shown where only
+one works. If a start with Turnip chosen ends before the game shows anything, the next start uses the phone's
+driver and sets GPU Driver back to Phone. To use a driver of your own (a newer
 Turnip, or PanVK on a Mali), put its `.so` file in a folder named `drivers` beside `log.txt` and add a line
 `NGB_GPU_DRIVER_FILE=<file name>` to `env.txt` there (see "Options" below). `NGB_GPU_DRIVER=turnip`
-uses the built-in Turnip on any Adreno; a driver of your own comes before both. The log says which driver is in use, and why when yours is not:
+uses the built-in Turnip on any Adreno (`system` the phone's own); a driver of your own comes first, then
+`NGB_GPU_DRIVER`, then GPU Driver. The log says which driver is in use, and why when yours is not:
 then the usual choice is made, and removing the line goes back to it.
 
 Not there yet on Android: "Return to Main Menu" from the pause menu (it closes the game instead).
@@ -209,7 +213,7 @@ of the pause menu. Changes apply at once and are saved.
   resolution; Off), Lower Detail Under Load, Multithreaded Renderer (drawing on a
   thread of its own, for slower CPUs; on by default on Android, off unless chosen on a PC), Frame
   Interpolation (experimental: pictures made between the game's 60 frames a second, for displays of 120 Hz
-  and up; Full Rate, Half Rate or 2x)
+  and up; Full Rate, Half Rate or 2x); on Android, GPU Driver (Phone or Turnip) on an Adreno where both work
 - **Display**: aspect ratio (4:3, 16:9, 16:10, 21:9 which also fits phones from 18:9, 32:9), window size,
   windowed / fullscreen / borderless, V-Sync (Off, Mailbox, FIFO, Adaptive), frame-rate counter, the HUD on
   or off, HUD Style (Normal, or Compact: smaller and closer to the corners), HUD Aspect (Stretched like the
