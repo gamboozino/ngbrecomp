@@ -68,8 +68,8 @@ void pcrtc_write(void *opaque, hwaddr addr, uint64_t val, unsigned int size)
         d->pcrtc.start = val;
         /* xboxrecomp: a flip; the vblank thread presents once it lands. */
         {
-            extern volatile unsigned nv2a_pcrtc_start_writes;
-            __atomic_add_fetch(&nv2a_pcrtc_start_writes, 1, __ATOMIC_RELEASE);
+            extern void nv2a_pcrtc_note_flip(void);   /* the flip count, and when it happened */
+            nv2a_pcrtc_note_flip();
         }
 
         NV2A_DPRINTF("PCRTC_START - %x %x %x %x\n",

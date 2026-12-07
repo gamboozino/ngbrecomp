@@ -386,15 +386,18 @@ static const uint8_t *glyph(char c)
     return NULL;
 }
 
-/* Frame statistics over half a second, refreshed as they complete. */
+/* Frame statistics over about half a second, refreshed as they complete. A window runs from one flip to
+ * another, timed when the flips happened (not when a present saw them), so a steady 60 reads 60 and not 58
+ * or 62 from where the half second cut. Without flips for 2 s it closes anyway, so a stall still shows. */
 static char s_fps_text[48] = "-- FPS";
 static pthread_mutex_t s_fps_text_mu = PTHREAD_MUTEX_INITIALIZER;   /* (read on the title's thread too) */
 
 static void fps_track(void)
 {
     extern volatile unsigned nv2a_pcrtc_start_writes;
+    extern volatile uint64_t nv2a_pcrtc_start_ns[8];
     static unsigned last_flips;
-    static uint64_t last_flip_ns, window_ns;
+    static uint64_t last_flip_ns, window_ns, window_pres_ns;   /* (pictures shown count between presents) */
     static unsigned frames;
     static double max_ms;
     static double jitter_sum;
@@ -405,21 +408,29 @@ static void fps_track(void)
 
     clock_gettime(CLOCK_MONOTONIC, &ts);
     now = (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
-    if (!window_ns)
-        window_ns = now;
-    if (flips != last_flips) {
-        if (last_flip_ns) {
+    const uint64_t pres = now;
+    bool flipped = flips != last_flips;
+    if (flipped) {
+        if (last_flip_ns) {   /* gaps as the screen got them */
             double ms = (now - last_flip_ns) / 1e6;
             if (ms > max_ms)
                 max_ms = ms;
             jitter_sum += fabs(ms - 1000.0 / 60.0);
             jitter_n++;
         }
-        frames++;
-        last_flips = flips;
         last_flip_ns = now;
+        uint64_t flip_ns = __atomic_load_n(&nv2a_pcrtc_start_ns[flips & 7], __ATOMIC_RELAXED);
+        if (flip_ns && flip_ns <= now && flip_ns > window_ns)
+            now = flip_ns;   /* the window's edges are the flips themselves */
+        if (window_ns)
+            frames += flips - last_flips;
+        else {
+            window_ns = now;   /* a window opens on a flip */
+            window_pres_ns = pres;
+        }
+        last_flips = flips;
     }
-    if (now - window_ns >= 500000000u) {
+    if (window_ns && now > window_ns && now - window_ns >= (flipped ? 500000000u : 2000000000u)) {
         double secs = (now - window_ns) / 1e9;
         unsigned frames_logged = frames;
         static unsigned last_shown;
@@ -434,6 +445,8 @@ static void fps_track(void)
          * got 60). */
         if (__atomic_exchange_n(&s_interp_seen, 0, __ATOMIC_RELAXED) || pics) {
             count = pics;
+            if (pres > window_pres_ns)
+                secs = (pres - window_pres_ns) / 1e9;   /* counted between presents, so timed between them */
             worst = gap / 1000.0;
             frames_logged = pics;
             jitter_n = 0;   /* (measured between presents, it would count two flips in one as a 33 ms frame) */
@@ -464,7 +477,8 @@ static void fps_track(void)
             fflush(out);
             last_early = nv2a_early_presents;
         }
-        window_ns = now;
+        window_ns = flipped ? now : 0;   /* after a stall the next window opens on the next flip */
+        window_pres_ns = pres;
         frames = 0;
         max_ms = 0;
         jitter_sum = 0;

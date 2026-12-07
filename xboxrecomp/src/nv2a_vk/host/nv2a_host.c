@@ -670,6 +670,19 @@ void nv2a_vk_set_display_mode(uint32_t mode, uint32_t format, uint32_t pitch,
 
 static double s_refresh_hz = 60.0;
 volatile unsigned nv2a_pcrtc_start_writes;
+/* When each of the last 8 flips happened (CLOCK_MONOTONIC ns), by flip count & 7: written before the count
+ * moves, so the slot of the count read is whole. The FPS counter measures between flips with these. */
+volatile uint64_t nv2a_pcrtc_start_ns[8];
+
+void nv2a_pcrtc_note_flip(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    unsigned n = __atomic_load_n(&nv2a_pcrtc_start_writes, __ATOMIC_RELAXED) + 1;
+    __atomic_store_n(&nv2a_pcrtc_start_ns[n & 7], (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec,
+                     __ATOMIC_RELAXED);
+    __atomic_store_n(&nv2a_pcrtc_start_writes, n, __ATOMIC_RELEASE);
+}
 /* When the last vblank began (g_get_monotonic_time); the renderer paces
  * its early presents from it. */
 volatile int64_t nv2a_vblank_us;
