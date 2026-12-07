@@ -241,7 +241,7 @@ of the pause menu. Changes apply at once and are saved.
   is on keeps what it gave
 - **Controls**: rebind every action (two keys or mouse buttons and a controller button each; Ninpo
   and Wind Run can take two controller buttons pressed together); camera inversion; start in third
-  person; D-Pad Camera While Charging; Camera Sensitivity; Start+Back Reset; Button Prompts; Button
+  person; D-Pad Camera While Charging; Camera Sensitivity; Mouse Aims the Bow; Start+Back Reset; Button Prompts; Button
   Resolution (High: the prompts drawn sharper above 1x, in the game's style); Toggle HUD (not bound unless
   chosen). The page shows
   each binding as its key or button picture. A key or button bound to an action is taken from the
@@ -284,7 +284,8 @@ flips the stick and mouse for the third-person camera, **Invert First-Person X**
 right; first-person up and down is the game's own Options → Controller Settings → 1st Person Camera
 Control. **Camera Sensitivity** (25%–300%) sets how fast the mouse, the right stick and the camera keys
 turn it; over 100% the camera turns faster than the game's own top speed (the third-person camera's
-left and right; its up and down stays the game's). Holding Start and Back (Select) is the game's own reset to
+left and right; its up and down stays the game's). **Mouse Aims the Bow** (on unless turned off): aiming a bow
+in first person, the mouse turns the aim itself, by how far it moves, instead of the keys alone. Holding Start and Back (Select) is the game's own reset to
 the title screen; turn off **Start+Back Reset** (Controls) if another program uses that combination.
 **D-Pad Camera While Charging** (Controls, off by default) gives the d-pad to the camera while an Ultimate
 Technique charges, the left stick still aiming the release (#150).

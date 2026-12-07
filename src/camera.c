@@ -11,11 +11,12 @@
  * with a curve; a Camera Sensitivity over 100% multiplies what comes out of it, so the camera turns faster than
  * the game's own top speed (the stick itself cannot go past full, #67) -- in the third-person camera its turn,
  * not its tilt. The functions are the lifted ones with
- * only those changes.
+ * only those changes, and in the first-person one Mouse Aims the Bow (below).
  */
 #define RECOMP_GENERATED_CODE
 #include "recomp_funcs.h"
 #include "bindings.h"
+#include "input/xinput_xbox.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -47,6 +48,43 @@ int ngb_bow_aiming(void)
         return 1;
     }
     return 0;
+}
+
+/* Mouse Aims the Bow (Controls, setting 56, #218). Aiming a bow the first-person view turns by the left stick
+ * (the routine's mode 6 there; 2, looking around by a click of the right stick, is the right stick's), not the right
+ * one -- the mouse's on the keyboard and mouse, so the mouse did nothing there and the aim was on W A S D. With this on the mouse turns the view itself, by its counts: no stick's curve, ramp or
+ * top speed, the game's own pitch limits after it (the routine's clamp follows), at Camera Sensitivity, and slower
+ * as the view zooms in, as the game slows the stick. W A S D still turn it too. The vertical way follows the game's
+ * 1st Person Camera Control (0xDB940B), the horizontal one Invert First-Person X, as the mouse looking around in
+ * first person does. `view` is the routine's view block (its pitch at +0x20, 0x10000 a turn, negative up, limited
+ * to -0x38E3..0x31C7; its yaw at +0x24, less to the right; its field of view in radians at +0x30). */
+#define MOUSE_AIM_DEG 0.05f   /* degrees a count at 100%: 40 an inch at 800 dpi */
+int ngb_menu_up_controls(void);   /* src/menu_mouse.c */
+static void mouse_aim(uint32_t view)
+{
+    static unsigned taken = ~0u - 8;
+    static float rest_x, rest_y;   /* (what a count leaves below one unit, kept for the next) */
+    int dx, dy;
+    xbox_InputMouseTake(&dx, &dy);
+    int fresh = s_frame - taken <= 1;
+    taken = s_frame;
+    if (!fresh || !ngb_pc_setting(56) || !xbox_InputKeyboardActive() || ngb_menu_up_controls()) {
+        rest_x = rest_y = 0;   /* (motion from before the aim, or in a menu, turns nothing) */
+        return;
+    }
+    if (!dx && !dy)
+        return;
+    float zoom = (MEMF(view + 0x30) - 0.2617994f) * 1.6370223f * 0.85f + 0.15f;   /* the game's own, 1 at 50 degrees */
+    if (!(zoom > 0.05f))
+        zoom = 0.05f;
+    float k = MOUSE_AIM_DEG * 65536.0f / 360.0f * ngb_bind_mouse_sensitivity() / 100.0f * zoom;
+    float ty = (float)dy * k * (MEM8(0xDB940B) ? -1.0f : 1.0f) + rest_y;
+    float tx = (float)-dx * k * (ngb_bind_invert(1, 0) ? -1.0f : 1.0f) + rest_x;
+    int iy = (int)ty, ix = (int)tx;
+    rest_y = ty - (float)iy;
+    rest_x = tx - (float)ix;
+    MEM32(view + 0x20) += (uint32_t)iy;
+    MEM32(view + 0x24) += (uint32_t)ix;
 }
 
 /* Each frame (src/cheats.c). NGB_CAMERA_LOG=1: the stick's mode and the view, as they change. */
@@ -113,6 +151,7 @@ loc_0004F800: ;
     _fb = (uint32_t)(0x1220) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
     ebx = ebx + 0x1220;
     _fa = (uint32_t)(ebx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
+    int left_stick = MEM8(ebx + 0x13B) != 2;   /* the view turned by the left stick, as below: aiming (mouse_aim) */
     esi = edi + 0x40;
     MEM32(esp + 0x18) = ebx;
     MEM8(esp + 0x17) = LO8(eax);
@@ -655,6 +694,8 @@ loc_0004FE31: ;
     eax = eax + edx;
     _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
     MEM32(esi + 0x24) = eax;
+    if (left_stick)
+        mouse_aim(esi);   /* Mouse Aims the Bow: before the pitch's wrap and limits below */
     eax = esp + 0x40;
     PUSH32(esp, eax);
     ecx = esp + 0x28;

@@ -112,6 +112,8 @@ int xbox_InputPadNintendo(void);
 void xbox_InputNintendoLabels(int labels);
 /* The mouse's recent motion as a stick, full deflection at `full` px/s. */
 void xbox_InputMouseStick(float full, short *x, short *y);
+/* The mouse's motion in counts since the last call (x right, y down), unfiltered. */
+void xbox_InputMouseTake(int *dx, int *dy);
 
 /**
  * Check if a controller is connected.

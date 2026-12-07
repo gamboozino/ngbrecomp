@@ -246,6 +246,11 @@ void xbox_InputMouseStick(float full, short *x, short *y)
     *x = *y = 0;
 }
 
+void xbox_InputMouseTake(int *dx, int *dy)
+{
+    *dx = *dy = 0;
+}
+
 DWORD xbox_InputSetState(DWORD dwPort, const XBOX_VIBRATION *pVibration)
 {
     XINPUT_VIBRATION xi_vib;
@@ -567,6 +572,8 @@ void xbox_InputNintendoLabels(int labels)
 }
 /* Mouse motion since the last sample, for the right stick (see keyboard_state). */
 static volatile int g_mouse_dx, g_mouse_dy;
+/* The same motion again, in counts, for a title that turns by it directly (xbox_InputMouseTake). */
+static volatile int g_take_dx, g_take_dy;
 
 static void set_kbm(int on)
 {
@@ -601,6 +608,8 @@ static int SDLCALL pad_event_watch(void *unused, SDL_Event *ev)
     case SDL_MOUSEMOTION:
         __atomic_add_fetch(&g_mouse_dx, ev->motion.xrel, __ATOMIC_RELAXED);
         __atomic_add_fetch(&g_mouse_dy, ev->motion.yrel, __ATOMIC_RELAXED);
+        __atomic_add_fetch(&g_take_dx, ev->motion.xrel, __ATOMIC_RELAXED);
+        __atomic_add_fetch(&g_take_dy, ev->motion.yrel, __ATOMIC_RELAXED);
         if (abs(ev->motion.xrel) + abs(ev->motion.yrel) > 3)   /* not a nudge of the desk */
             set_kbm(1);
         break;
@@ -693,6 +702,14 @@ void xbox_InputMouseStick(float full, SHORT *x, SHORT *y)
     sy = sy > 1 ? 1 : sy < -1 ? -1 : sy;
     *x = (SHORT)(sx * 32767);
     *y = (SHORT)(sy * 32767);
+}
+
+/* The mouse's motion in counts since the last call (x right, y down), unfiltered: for a turn by the mouse itself
+ * rather than by a stick. */
+void xbox_InputMouseTake(int *dx, int *dy)
+{
+    *dx = __atomic_exchange_n(&g_take_dx, 0, __ATOMIC_RELAXED);
+    *dy = __atomic_exchange_n(&g_take_dy, 0, __ATOMIC_RELAXED);
 }
 
 /* Must run on the thread that pumps SDL events (the window's). */
