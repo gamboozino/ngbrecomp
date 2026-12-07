@@ -157,6 +157,7 @@ void ngb_settings_defaults(NgbSettings *s)
     s->show_hud = 1;
     s->smooth_glow = 2;   /* Bloom On (#270): the game's bloom, steady at any render scale */
     s->talisman = 1;
+    s->mouse_bow_aim = 1;   /* (the mouse did nothing while aiming: on, it only adds the aim to it, #218) */
     s->quick_menu_scale = 0;    /* the quick menu off unless chosen (Gameplay) */
     s->touch_opacity = 100;     /* (the touch controls as 1.0.2 drew them) */
     s->touch_layout = 1;        /* Classic (#285) */
@@ -247,6 +248,8 @@ void ngb_settings_load(NgbSettings *s)
             s->menu_aspect = atoi(val) != 0;
         } else if (!strcmp(key, "boss_names")) {
             s->boss_names = atoi(val) < 0 || atoi(val) > 2 ? 0 : atoi(val);
+        } else if (!strcmp(key, "mouse_bow_aim")) {
+            s->mouse_bow_aim = atoi(val) != 0;
         } else if (!strcmp(key, "shuriken_icon")) {
             s->shuriken_icon = atoi(val) != 0;
         } else if (!strcmp(key, "hud_aspect")) {
@@ -358,6 +361,7 @@ void ngb_settings_save(const NgbSettings *s)
     fprintf(f, "talisman_of_rebirth = %d\n", s->talisman);
     fprintf(f, "bow_crosshair = %d\n", s->bow_crosshair);
     fprintf(f, "shuriken_icon = %d\n", s->shuriken_icon);
+    fprintf(f, "mouse_bow_aim = %d\n", s->mouse_bow_aim);
     fprintf(f, "fov = %d\n", s->fov);
     fprintf(f, "boss_names = %d\n", s->boss_names);
     fprintf(f, "menu_aspect = %d\n", s->menu_aspect);

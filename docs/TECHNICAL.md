@@ -455,7 +455,12 @@ as it is, so no binding can lock them up. Play's key prompts follow the bindings
 `NGB_CONTROLS_IN_OPTIONS=1` puts the panel over the game's Button Settings too.
 
 In the menus Esc is B (back), Q and E are L and R (the pause menu's tabs) and the mouse points;
-in play the mouse is captured and its motion is the right stick. The pointer is shown only in the
+in play the mouse is captured and its motion is the right stick. Aiming a bow (or the spear gun) the game's
+first-person routine (`0x0004F800`) turns the view by the left stick, not the right one, so the mouse did
+nothing there; Mouse Aims the Bow (Controls, setting 56, `mouse_bow_aim`, on by default, #218) adds the mouse's
+counts since the last tick straight to the view's pitch and yaw (`+0x20`, `+0x24` of its block, 0x10000 a turn)
+before the routine's own pitch limits, at 0.05 degrees a count times Camera Sensitivity and the game's zoom
+factor (src/camera.c). The pointer is shown only in the
 menus while the keyboard and mouse are in use. While the keyboard is in use the
 game's button prompts are keys and mouse buttons instead -- keycaps made at run time from the game's own
 button art and menu font (`src/game_prompts.c`: the L / R plate wiped, the key's legend in the game's letters;
