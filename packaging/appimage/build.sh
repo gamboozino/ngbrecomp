@@ -6,7 +6,8 @@
 # Compiles the game and the xboxrecomp toolkit (xboxrecomp/ in this
 # repository, or XBOXRECOMP_DIR) in an Ubuntu 22.04 container (Dockerfile here), so the
 # AppImage needs only glibc 2.35, and packs it with appimagetool into
-# <out-dir>/NinjaGaidenBlack-x86_64.AppImage.
+# <out-dir>/NinjaGaidenBlack-<arch>.AppImage, for the machine it runs on: x86_64, or aarch64 on a
+# 64-bit ARM Linux machine (that one builds, but is not tested: no ARM Linux machine here).
 #
 # The recompiled code must already be generated (tools/pipeline.sh). The
 # AppImage holds the program and the libraries a system may lack (SDL3
@@ -142,17 +143,18 @@ exec "$here/usr/bin/NinjaGaidenBlack" "$@"
 APPRUN
 chmod +x "$app/AppRun"
 
-tool=$here/.cache/appimagetool-x86_64.AppImage
+arch=$(uname -m)   # x86_64 or aarch64
+tool=$here/.cache/appimagetool-$arch.AppImage
 if [ ! -x "$tool" ]; then
     mkdir -p "$here/.cache"
-    wget -qO "$tool" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+    wget -qO "$tool" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$arch.AppImage
     chmod +x "$tool"
 fi
 # Update information for AppImageUpdate and the like (#115): the newest release on GitHub, pre-releases
 # included, by the .zsync made beside the AppImage (zsyncmake, in the current folder), which goes up with each release
 command -v zsyncmake >/dev/null || { echo "zsyncmake is needed for the .zsync file (zsync package)"; exit 1; }
-(cd "$out" && ARCH=x86_64 "$tool" --appimage-extract-and-run --no-appstream \
-    -u "gh-releases-zsync|gamboozino|ngbrecomp|latest-all|NinjaGaidenBlack-x86_64.AppImage.zsync" "$app" \
-    "$out/NinjaGaidenBlack-x86_64.AppImage" >"$out/appimagetool.log" 2>&1) ||
+(cd "$out" && ARCH=$arch "$tool" --appimage-extract-and-run --no-appstream \
+    -u "gh-releases-zsync|gamboozino|ngbrecomp|latest-all|NinjaGaidenBlack-$arch.AppImage.zsync" "$app" \
+    "$out/NinjaGaidenBlack-$arch.AppImage" >"$out/appimagetool.log" 2>&1) ||
     { tail -20 "$out/appimagetool.log"; exit 1; }
-ls -la "$out/NinjaGaidenBlack-x86_64.AppImage" "$out/NinjaGaidenBlack-x86_64.AppImage.zsync"
+ls -la "$out/NinjaGaidenBlack-$arch.AppImage" "$out/NinjaGaidenBlack-$arch.AppImage.zsync"

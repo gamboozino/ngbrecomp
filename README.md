@@ -363,6 +363,10 @@ systems), `packaging/windows/build.sh` (cross-compiled from Linux with llvm-ming
 `packaging/android/build.sh` (below), and `packaging/macos/build.sh` (native Apple Silicon). Packages
 contain no game data.
 
+64-bit ARM Linux (aarch64): the same steps, or `packaging/appimage/build.sh`, on an ARM Linux machine make
+`NinjaGaidenBlack-aarch64.AppImage`. It is not supported: it builds, but has not been tested (there is no ARM
+Linux machine here), and the releases have no ARM build.
+
 For Android, after the fetch and pipeline steps above (on Linux), install the Android SDK with an NDK,
 build-tools and a platform (Android Studio's SDK Manager, or `sdkmanager "ndk;27.2.12479018"
 "build-tools;35.0.0" "platforms;android-35"`), and a JDK, then:
