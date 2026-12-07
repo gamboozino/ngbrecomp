@@ -718,7 +718,13 @@ NTSTATUS __stdcall xbox_NtQueryDirectoryFile(
             return STATUS_UNSUCCESSFUL;
         }
         WCHAR* clean_path = dir_path;
-        if (wcsncmp(clean_path, L"\\\\?\\", 4) == 0)
+        if (wcsncmp(clean_path, L"\\\\?\\UNC\\", 8) == 0) {
+            /* a network folder, \\?\UNC\server\share\...: to \\server\share\... (left as "UNC\server\...",
+             * a path from the current folder, every listing came back empty: no movies found, no HDD
+             * cache made, and the game's disc error on a mapped network drive; #317) */
+            clean_path += 6;
+            clean_path[0] = L'\\';
+        } else if (wcsncmp(clean_path, L"\\\\?\\", 4) == 0)
             clean_path += 4;
         if (FileName && FileName->Buffer) {
             WCHAR pattern_wide[MAX_PATH];
