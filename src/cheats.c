@@ -121,9 +121,10 @@ static void poke_tick(void)
     }
 }
 
-#define N_CHEATS 11
+#define N_CHEATS 12
 /* infinite health, infinite ninpo, infinite essence, golden scarabs, infinite items, infinite projectiles,
- * all weapons, all armlets, all technique scrolls, one hit kill, auto guard (src/auto_guard.c) */
+ * all weapons, all armlets, all technique scrolls, one hit kill, auto guard (src/auto_guard.c), instant charge
+ * (src/ut_charge.c) */
 static int s_cheat[N_CHEATS];
 
 int ngb_cheat(int which) { return which >= 0 && which < N_CHEATS ? s_cheat[which] : 0; }
@@ -131,7 +132,8 @@ void ngb_cheat_set(int which, int on)
 {
     static const char *const name[N_CHEATS] = { "infinite health", "infinite ninpo", "infinite essence", "golden scarabs",
                                                 "infinite items", "infinite projectiles", "all weapons",
-                                                "all armlets", "all technique scrolls", "one hit kill", "auto guard" };
+                                                "all armlets", "all technique scrolls", "one hit kill", "auto guard",
+                                                "instant charge" };
     if (which < 0 || which >= N_CHEATS)
         return;
     s_cheat[which] = which == 6 ? (on < 0 ? 0 : on > 2 ? 2 : on) : !!on;   /* All Weapons: 1 Level 1, 2 Max Level */
@@ -1575,7 +1577,7 @@ void ngb_frame_tick(void)
     { extern void ngb_render_list_frame(void); ngb_render_list_frame(); }   /* src/render_list.c: its nodes back */
     pos_tick();
     { extern void ngb_intercept_frame(void); ngb_intercept_frame(); }   /* src/intercept.c: Ryu's Intercept moves */
-    { extern void ngb_ut_charge_frame(void); ngb_ut_charge_frame(); }   /* src/ut_charge.c: Essence-Only Charging */
+    { extern void ngb_ut_charge_frame(void); ngb_ut_charge_frame(); }   /* src/ut_charge.c: Essence-Only Charging, Instant Charge */
     { extern void ngb_responsive_frame(void); ngb_responsive_frame(); }   /* src/responsive.c: Responsive Menus */
     { extern void ngb_death_frame(void); ngb_death_frame(); }   /* src/death_screen.c: Skip Death Screen, Auto Chapter Screen */
     { extern void ngb_fps_tick(void); ngb_fps_tick(); }   /* src/fps_text.c: the frame counter's lettering */

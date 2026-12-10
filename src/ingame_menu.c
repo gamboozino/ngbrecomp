@@ -105,7 +105,7 @@ void ngb_menu_set_running(const NgbSettings *s)
  * audio (0 off, 1 the HRTF filters, 2 clear, their levels only; #30, #86), 24 the HUD (src/hud.c, #80), 25 the audio
  * output (0 auto, 1 stereo, 2 5.1; src/audio), 26-28 the main menu's MISSIONS, ARCADE NINJA GAIDEN and
  * MOVIE THEATER unlocked (src/cheats.c, saved), 29 Lower Detail Under Load (src/d3d/d3d.c), 30 the render thread
- * (src/d3d/hle.cpp, the Multithreaded Renderer), 31 Intercept (src/intercept.c), 32 all weapons (a cheat), 33 Essence-Only Charging (src/ut_charge.c), 34 Skip Any Cutscene (src/cutscene_skip.c), 35 the GPU Driver (Android, 0 the phone's, 1 Turnip; offered only where both work, src/android_gpu.c, #151), 36 Responsive Menus (src/responsive.c), 37 all armlets, 38 all technique scrolls and 39 one hit kill (cheats), 41 HUD Style (#121), 42 HUD Aspect, 43 Talisman of Rebirth, 44 Bow Crosshair, 45 Frame Interpolation (src/d3d/gpu/threaded.cpp), 47 Shuriken Icon (src/hud.c), 48 the touch layout, 49 Touch Opacity and 50 the touch controls hidden when idle (src/touch_pad.c), 54 Skip Death Screen and 55 Auto Chapter Screen (src/death_screen.c), 56 Mouse Aims the Bow (src/camera.c), 57 Auto Guard (a cheat, src/auto_guard.c), 58 Keep 60 FPS (src/keep_60fps.c), 59 Right Stick Aims the Bow (src/camera.c). A change applies at once (8, 9, 25 and 35 at the next start, 30 after a restart) and is saved, the
+ * (src/d3d/hle.cpp, the Multithreaded Renderer), 31 Intercept (src/intercept.c), 32 all weapons (a cheat), 33 Essence-Only Charging (src/ut_charge.c), 34 Skip Any Cutscene (src/cutscene_skip.c), 35 the GPU Driver (Android, 0 the phone's, 1 Turnip; offered only where both work, src/android_gpu.c, #151), 36 Responsive Menus (src/responsive.c), 37 all armlets, 38 all technique scrolls, 39 one hit kill and 40 instant charge (cheats), 41 HUD Style (#121), 42 HUD Aspect, 43 Talisman of Rebirth, 44 Bow Crosshair, 45 Frame Interpolation (src/d3d/gpu/threaded.cpp), 47 Shuriken Icon (src/hud.c), 48 the touch layout, 49 Touch Opacity and 50 the touch controls hidden when idle (src/touch_pad.c), 54 Skip Death Screen and 55 Auto Chapter Screen (src/death_screen.c), 56 Mouse Aims the Bow (src/camera.c), 57 Auto Guard (a cheat, src/auto_guard.c), 58 Keep 60 FPS (src/keep_60fps.c), 59 Right Stick Aims the Bow (src/camera.c). A change applies at once (8, 9, 25 and 35 at the next start, 30 after a restart) and is saved, the
  * cheats' not. */
 int ngb_cheat(int which);
 void ngb_cheat_set(int which, int on);
@@ -203,6 +203,8 @@ int ngb_pc_setting(int which)
         return ngb_cheat(which == 32 ? 6 : which - 30);
     if (which == 57)                                   /* auto guard */
         return ngb_cheat(10);
+    if (which == 40)                                   /* instant charge */
+        return ngb_cheat(11);
     if (which == 14 || which == 16 || which == 17) {
         ngb_pc_setting(0);
         return which == 14 ? s_running.all_difficulties : which == 16 ? s_running.all_costumes : s_running.movie_43;
@@ -227,7 +229,7 @@ int ngb_pc_setting_default(int which)
     if (which >= 60 && which <= 62)
         return ngb_volume_default(which - 60);
     if ((which >= 11 && which <= 17) || which == 21 || which == 22 || (which >= 26 && which <= 28) || which == 32 ||
-        (which >= 37 && which <= 39) || which == 57)
+        (which >= 37 && which <= 40) || which == 57)
         return 0;
     NgbSettings d;
     ngb_settings_defaults(&d);
@@ -238,7 +240,7 @@ int ngb_pc_setting_default(int which)
  * cheats?" is answered Yes */
 void ngb_cheats_lock(void)
 {
-    static const int all[] = { 11, 12, 13, 14, 15, 16, 21, 22, 26, 27, 28, 32, 37, 38, 39, 57 };
+    static const int all[] = { 11, 12, 13, 14, 15, 16, 21, 22, 26, 27, 28, 32, 37, 38, 39, 40, 57 };
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
         ngb_pc_set_setting(all[i], 0);
     ngb_pc_set_setting(46, 0);
@@ -251,8 +253,8 @@ void ngb_pc_set_setting(int which, int value)
         return;
     }
     if ((which >= 11 && which <= 13) || which == 15 || which == 21 || which == 22 || which == 32 || which == 37 ||
-        which == 38 || which == 39 || which == 57) {
-        ngb_cheat_set(which == 57 ? 10 : which == 32 ? 6 : which >= 37 ? which - 30 : which == 15 ? 3 :
+        which == 38 || which == 39 || which == 40 || which == 57) {
+        ngb_cheat_set(which == 57 ? 10 : which == 40 ? 11 : which == 32 ? 6 : which >= 37 ? which - 30 : which == 15 ? 3 :
                       which >= 21 ? which - 17 : which - 11, value);
         return;
     }
@@ -344,7 +346,7 @@ int ngb_cheats_unlocked(void)
         return 1;
     int on = ngb_pc_setting(14) || ngb_pc_setting(16) || ngb_pc_setting(26) || ngb_pc_setting(27) ||
              ngb_pc_setting(28);
-    for (int i = 0; i < 11 && !on; i++)
+    for (int i = 0; i < 12 && !on; i++)
         on = ngb_cheat(i);
     if (on)
         ngb_pc_set_setting(46, 1);

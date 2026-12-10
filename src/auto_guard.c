@@ -8,8 +8,9 @@
  * the guard's own reaction, sounds and push-back. A hit the attack's flags make unblockable (8; only state 13
  * keeps it out) still lands, there and here. Whether Block is taken that tick is decided here, in sub_00015FB0,
  * Ryu's move each tick: by his move's data (its kinds 0xB, 0xC and 0xD let a guard cut in, the last two from some
- * actions only) and after the first frames of a hit's reaction; and, in the air, after a jump's first frame
- * (the player object's +0x279C 1), which Auto Guard leaves out. Where the button would be asked, the player block
+ * actions only) and after the first frames of a hit's reaction; and in a plain jump after its first frame (the
+ * player object's +0x279C 1, his move 0 or 0x67: not the flips and jumps at an enemy, where a fight's jumps mostly
+ * are). Auto Guard left the air out until 1.1.4. Where the button would be asked, the player block
  * is kept (s_could): with the cheat on, sub_0001ACD0 takes that as Block pressed. Nothing is pressed: his moves,
  * which also look at 0x47A568 to cancel into the guard, go on as the player has them.
  */
@@ -20,16 +21,16 @@ int ngb_pc_setting(int which);   /* src/ingame_menu.c: 57 Auto Guard (a cheat) *
 
 static uint32_t s_could;   /* the player block that could block this tick, 0 none */
 
-/* Ryu (his object 0x4B4E50), not in the air */
-static int ryu_grounded(uint32_t obj)
+/* Ryu (his object 0x4B4E50), on the ground or in the air (until 1.1.4 the air was left out) */
+static int is_ryu(uint32_t obj)
 {
-    return obj == 0x4B4E50 && MEM8(obj + 0x279C) != 1;
+    return obj == 0x4B4E50;
 }
 
 /* At the game's ask of the Block button */
 static void guard_could(uint32_t block, uint32_t obj)
 {
-    if (ryu_grounded(obj))
+    if (is_ryu(obj))
         s_could = block;
 }
 
@@ -39,7 +40,7 @@ int ngb_auto_guard(uint32_t block, int guarding)
 {
     if (!ngb_pc_setting(57))
         return 0;
-    return guarding ? ryu_grounded(MEM32(0xDBA5F8)) : block && s_could == block;
+    return guarding ? is_ryu(MEM32(0xDBA5F8)) : block && s_could == block;
 }
 
 /* The game's sub_00015FB0 (generated, src/manual_functions.json), the guard's places kept (guard_could) */
@@ -375,6 +376,7 @@ loc_0001614F: ;
     if (CMP_NE(_fa, _fb)) goto loc_0001616A; /* jne: not equal / not zero */
 
 loc_00016157: ;
+    guard_could(esi, edi);   /* (in the air) */
     PUSH32(esp, 1);
     edx = 3;
     PUSH32(esp, 0x00016163u); RECOMP_ABI_CALL(0x0001B940u, sub_0001B940); /* call 0x0001B940 */

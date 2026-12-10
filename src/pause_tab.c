@@ -82,7 +82,7 @@ enum { S_RENDER, S_TEXTURE, S_SHADOW, S_DISPLAY, S_VSYNC, S_FPS, S_WINDOW, S_ASP
        S_GLOW, S_QUICKFREEZE, S_QUICKSCALE, S_INFITEMS, S_INFAMMO, S_POSAUDIO, S_HUD, S_AUDIOOUT,
        S_MISSIONS, S_ARCADE, S_MOVIES, S_LOADDETAIL, S_RTHREAD, S_INTERCEPT, S_ALLWEAP,
        S_ESSCHARGE, S_CUTSKIP, S_GPUDRV /* (Android, where both drivers work) */, S_RESPONSIVE, S_ALLARM, S_ALLSCROLL,
-       S_ONEHIT, S_UNUSED40 /* (Cheats' Unlocks row was) */,
+       S_ONEHIT, S_INSTANT /* Cheats' Instant Charge (src/ut_charge.c, #52; Cheats' Unlocks row was 40) */,
        S_HUDSTYLE, S_HUDASPECT, S_TALISMAN, S_CROSSHAIR, S_INTERP,
        S_UNUSED46 /* (taken, with no row: cheats_unlocked, src/ingame_menu.c) */, S_SHURIKEN,
        S_FOV = 51, S_BOSSNAMES, S_MENUASPECT,   /* Display's Field of View, Boss Names, Menus and Screens (#301) */
@@ -109,7 +109,7 @@ static const char *const s_label[S_COUNT] = {
     "Bow Crosshair", "Frame Interpolation", "", "Shuriken Icon",
     [S_FOV] = "Field of View", [S_BOSSNAMES] = "Boss Names", [S_MENUASPECT] = "Menus and Screens",
     [S_SKIPDEATH] = "Skip Death Screen", [S_AUTOCHAPTER] = "Auto Chapter Screen",
-    [S_AUTOGUARD] = "Auto Guard",
+    [S_AUTOGUARD] = "Auto Guard", [S_INSTANT] = "Instant Charge",
     [S_KEEP60] = "Keep 60 FPS",
     [S_MUSICVOL] = "Music Volume", [S_SEVOL] = "Sound Effects Volume", [S_VOICEVOL] = "Voice Volume",
     [S_DEFAULTS] = "Default Settings", [S_LOCKCHEATS] = "Lock Cheats",
@@ -169,6 +169,7 @@ static const char *const s_help[S_COUNT] = {
     [S_SKIPDEATH] = "After dying, Continue is chosen at once and the stage starts again, as NG2's option.",
     [S_AUTOCHAPTER] = "The chapter card and the text after loading go on by themselves, without a button.",
     [S_AUTOGUARD] = "Ryu blocks every hit he could block, as if Block were pressed. For this session only.",
+    [S_INSTANT] = "Ultimate Techniques charge at once, to the strongest the weapon has. For this session only.",
     [S_KEEP60] = "On: the scenes the game shows at 30 FPS, such as the airship engines' sparks, shown at 60. The game's speed is the same.",
     [S_MUSICVOL] = "Sets the music volume.",       /* (the game's own words, OPTIONS' Audio Settings) */
     [S_SEVOL] = "Sets the sound effects volume.",
@@ -180,7 +181,7 @@ static const char *const s_help[S_COUNT] = {
 
 /* The categories: the strip's words, their rows. */
 #define CATS 6
-#define CAT_ROWS 18
+#define CAT_ROWS 19
 #define CAT_CTL 5                 /* Controls: the bindings' list (src/bindings.c), not settings */
 #define CAT_CHEAT 4
 /* Gameplay: optional changes to how the game plays (off unless chosen; docs/quick-menu.md) */
@@ -198,7 +199,7 @@ static signed char s_cat_rows[CATS][CAT_ROWS] = {   /* (GPU Driver taken out whe
     { S_QUICKSCALE, S_QUICKFREEZE, S_INTERCEPT, S_ESSCHARGE, S_CUTSKIP, S_RESPONSIVE, S_CROSSHAIR, S_SHURIKEN,
       S_SKIPDEATH, S_AUTOCHAPTER, S_DEFAULTS, -1 },
     /* (the unlocks on Cheats' own page, which scrolls: no page of their own) */
-    { S_HEALTH, S_NINPO, S_ESSENCE, S_SCARABS, S_INFITEMS, S_INFAMMO, S_ONEHIT, S_AUTOGUARD,
+    { S_HEALTH, S_NINPO, S_ESSENCE, S_SCARABS, S_INFITEMS, S_INFAMMO, S_ONEHIT, S_AUTOGUARD, S_INSTANT,
       S_ALLDIFF, S_ALLCOST, S_MISSIONS, S_ARCADE, S_MOVIES, S_ALLWEAP, S_ALLARM, S_ALLSCROLL, S_DEFAULTS, -1 },   /* (Lock Cheats: RECOMP SETTINGS' only) */
     { -1 },
 };

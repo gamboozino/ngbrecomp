@@ -12,11 +12,16 @@
  *
  * With the option on, the count's steps of a few frames are taken back each frame, so it never reaches a mark
  * by itself; essence's jumps are left alone, and so is everything else about the charge.
+ *
+ * Instant Charge (a cheat, setting 40, #52): while Ryu charges, the count is put on the next mark it has not
+ * reached, so the game's own level-up follows on its next tick (its flash and sound, and no higher than the
+ * weapon's highest level, which the game checks there): the strongest charge two ticks after the charge begins.
+ * Essence-Only Charging then has nothing to hold back.
  */
 #define RECOMP_GENERATED_CODE
 #include "recomp_funcs.h"
 
-int ngb_pc_setting(int which);   /* src/ingame_menu.c: 33 Essence-Only Charging */
+int ngb_pc_setting(int which);   /* src/ingame_menu.c: 33 Essence-Only Charging, 40 Instant Charge */
 extern ptrdiff_t g_xbox_mem_offset;
 
 /* Whether Ryu is in the charging action now (kind 0xB9, the byte at the player block's +4). D-Pad Camera
@@ -38,8 +43,14 @@ void ngb_ut_charge_frame(void)
 {
     static uint16_t last;
     uint16_t t = MEM16(0x5895E4);
-    /* a step of a frame or a few, not essence's jump nor a new charge's 0 */
-    if (ngb_pc_setting(33) && t > last && t - last < 8)
+    uint16_t m1 = MEM16(0x5895E6), m2 = MEM16(0x5895E8);   /* the marks */
+    if (ngb_pc_setting(40)) {
+        /* (at a mark the game raises the level and steps past it; a weapon at its highest stays on the mark) */
+        if (ngb_ut_charging() && m1 && m1 < m2 && (t < m1 || (t > m1 && t < m2)))
+            MEM16(0x5895E4) = t = t < m1 ? m1 : m2;
+    } else if (ngb_pc_setting(33) && t > last && t - last < 8) {
+        /* a step of a frame or a few, not essence's jump nor a new charge's 0 */
         MEM16(0x5895E4) = t = last;
+    }
     last = t;
 }

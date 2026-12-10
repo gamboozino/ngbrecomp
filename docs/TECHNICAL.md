@@ -235,8 +235,9 @@ Auto Guard (Cheats; `src/auto_guard.c`, #142): the hit's reaction is picked in s
 (states 3, 12, 13 of the player block's +6) blocks, and from most other states so does Block pressed that tick
 (0x47A568, set by sub_00015FB0 when Ryu's move lets a guard cut in: its move data's kinds 0xB-0xD, a hit's
 reaction after 10 frames, a jump after its first); a hit flagged unblockable (flags' 8) lands anyway. With the
-cheat on, sub_00015FB0 notes where it asks for the button (on the ground: the object's +0x279C not 1, the air
-left out), and sub_0001ACD0 takes that as Block pressed; nothing is pressed, so his moves (which also read
+cheat on, sub_00015FB0 notes where it asks for the button (on the ground, and in the air where the game asks it
+too: a plain jump, move 0 or 0x67, not the flips and jumps at an enemy; until 1.1.4 the air was left out), and sub_0001ACD0 takes that as
+Block pressed; nothing is pressed, so his moves (which also read
 0x47A568 to cancel into the guard) are left alone.
 
 Essence-Only Charging (Gameplay; `src/ut_charge.c`, #120): while Ryu is in a charging action (kind 0xB9,
@@ -247,6 +248,11 @@ level (script opcode 0x83 in sub_00016300; for the Dragon Sword actions 0x20A, 0
 absorbed while charging (sub_001E2EB0) raises the level itself and sets the count just past that level's
 mark (0x65, 0xDD). With the option on, the count's steps of a few frames are taken back each frame, so only
 essence raises the level.
+
+Instant Charge (Cheats; `src/ut_charge.c`, #52): while Ryu charges, the count is put on the next mark it has
+not reached (the first, then the second), so sub_00023520 raises the level itself on its next tick, with its
+flash and sound, and only up to the weapon's highest level (sub_00155430, checked there): the full charge
+two ticks after the charge begins. Essence-Only Charging holds nothing back while it is on.
 
 D-Pad Camera While Charging (Controls, `dpad_camera_charging` in `controls.ini`; `src/bindings.c`, `src/ut_charge.c`, #150): while that charging action
 (kind 0xB9) is on, the option gives the d-pad to the camera's right stick on the host side, before inversion
