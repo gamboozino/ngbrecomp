@@ -3707,14 +3707,14 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
             // edge-on: at three times, as it was drawn here, the light of a wall's hidden part came through the floor in
             // front of it, a red band along the wall's foot and round the block on the ledge, wide at high render scales
             // (#340). So the slope part is left out for it and the layer is drawn nearer the eye by 1/512 of its
-            // distance instead (the matrices below): that moves its surface along its own normal, by that share of its
-            // plane's distance from the eye, on a wall at any angle. The terrain's own shadows laid over it (source
-            // alpha over the rest) and Ryu's shadow (with #106's pull of its own) keep the game's offset, and what
-            // writes depth (shadow casters): at three times they reached through Ryu and the edges of rock in front of
-            // them (#334).
-            // NGB_D3D_LIGHT_PULL=<share>: another share of the distance (0 to 0.05, else 1/512); 0: the slope part
-            // again, and for the added light of a vertex program or another projection always, three times the game's
-            // (NGB_D3D_ZSLOPE_X=<n>: n times, 1 as the game sets it; kept within 1..8)
+            // distance instead (more far from the map's origin, below; the matrices further down): that moves its
+            // surface along its own normal, by that share of its plane's distance from the eye, on a wall at any angle.
+            // The terrain's own shadows laid over it (source alpha over the rest) and Ryu's shadow (with #106's pull of
+            // its own) keep the game's offset, and what writes depth (shadow casters): at three times they reached
+            // through Ryu and the edges of rock in front of them (#334).
+            // NGB_D3D_LIGHT_PULL=<share>: another smallest share of the distance (0 to 0.05, else 1/512); 0: the slope
+            // part again, and always for the added light of a vertex program, another projection or depth test, or past
+            // the 1/20 cap: three times the game's (NGB_D3D_ZSLOPE_X=<n>: n times, 1 as the game sets it; within 1..8)
             static const float zslope_x = [] {
                 const char* e = std::getenv("NGB_D3D_ZSLOPE_X");
                 float x = e ? float(std::atof(e)) : 3.0f;
@@ -3727,10 +3727,11 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
                 return e && end != e && x >= 0.0f && x <= 0.05f ? x : 1.0f / 512;
             }();
             if (!k.zwrite && k.blend && k.dst == 1 && k.op == 0x8006) {
-                // (a perspective projection, and the pull in clip space at least four float steps at the distance of
-                // the object's origin from the eye, which for the map's pieces, placed by no matrix, is how large the
-                // coordinates summed into a vertex's depth are: some 400 with the game's near plane at 0.1. Farther
-                // out the pull would be lost in the sum's rounding)
+                // (a perspective projection and a test that passes nearer: LESS or LEQUAL. The pull in clip space is
+                // kept at least four float steps at the distance of the object's origin from the eye, which for the
+                // map's pieces, placed by no matrix, is how large the coordinates summed into a vertex's depth are:
+                // the share grows with it past some 400 (with the game's near plane at 0.1), up to 1/20 at about
+                // 11000, beyond which the slope part is used again. Less would be lost in the sum's rounding)
                 const auto& proj = s.transforms[3];
                 const auto& w = s.transforms[256];
                 const auto& vw = s.transforms[2];
@@ -3738,11 +3739,13 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
                 float oy = w[12] * vw[1] + w[13] * vw[5] + w[14] * vw[9] + w[15] * vw[13];
                 float oz = w[12] * vw[2] + w[13] * vw[6] + w[14] * vw[10] + w[15] * vw[14];
                 float far_off = std::sqrt(ox * ox + oy * oy + oz * oz);
-                float pull_z = std::fabs(proj[14]) * light_pull / (1.0f - light_pull);
+                float steps = far_off * 4.8e-7f;   // four float steps at that size
+                // (the clip-space pull of a share k is |[14]| k / (1 - k))
+                float share = std::max(light_pull, steps / (std::fabs(proj[14]) + steps));
                 if (light_pull > 0 && !prog && !a.pretransformed && proj[11] == 1.0f && proj[15] == 0.0f &&
-                    far_off * 4.8e-7f < pull_z) {
+                    proj[14] != 0.0f && (k.zfunc == 0x201 || k.zfunc == 0x203) && share <= 0.05f) {
                     k.zslope = 0;
-                    eye_pull = light_pull;
+                    eye_pull = share;
                 } else {
                     k.zslope *= zslope_x;
                 }
