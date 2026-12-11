@@ -138,6 +138,12 @@ debug knobs out once it is the default.
   to a new address made an image that stayed for the session. `NGB_D3D_NO_EVICT=1` keeps them (comparing),
   `NGB_D3D_TEXSTATS=1` logs the count and size once a second.
 
+- The upload ring (64 MB: every draw's vertices, indices and constants) is cached system memory on a discrete
+  GPU, and VMA's own choice elsewhere (#342): on a card without Resizable BAR, VMA put it in the CPU's window
+  into video memory, where one RTX 30-series under Windows copied at 0.4 GB/s and busy scenes went to slow
+  motion. The log's `[D3D] upload ring:` line says where it went. `NGB_D3D_RING=host` asks for system memory
+  on any GPU, `NGB_D3D_RING=device` (or any other value) keeps VMA's choice.
+
 - 2D quads above 1x (QuadSnap, QuadHlsl): an axis-aligned pretransformed 4-vertex quad (corners within a
   hundredth of a pixel: the pause menu's dagger has one at 181.4999) has its edges moved to the console's
   pixel boundaries, its texture coordinates moved with them, and each stage's coordinates clamped to the

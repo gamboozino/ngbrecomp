@@ -1281,12 +1281,48 @@ bool VulkanBackend::Init(uint32_t, uint32_t) {
     bci.size = kRingSize;
     bci.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
                 VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    // Every draw's vertices, indices and constants are copied in here (6-20 MB a frame in a busy scene). On a
+    // discrete card VMA's choice is the CPU's window into video memory, written over PCIe: without Resizable BAR
+    // that copy ran at 0.4 GB/s on an RTX 30-series under Windows, against 28 GB/s into cached system memory,
+    // and busy scenes went to slow motion (#342). There the ring is cached system memory, which the GPU reads
+    // once per draw over PCIe; it must stay coherent, the ring is never flushed. Phones and integrated GPUs keep
+    // VMA's choice (system memory either way). NGB_D3D_RING=host asks for system memory on any GPU, any other
+    // value keeps VMA's choice, for comparing.
+    const char* ring_env = std::getenv("NGB_D3D_RING");
+    VkPhysicalDeviceProperties dp;
+    vkGetPhysicalDeviceProperties(phys_, &dp);
+    bool ring_host = ring_env ? !std::strcmp(ring_env, "host") : dp.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
     VmaAllocationCreateInfo aci{};
     aci.usage = VMA_MEMORY_USAGE_AUTO;
     aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    if (ring_host) {
+        aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+        aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        aci.requiredFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        aci.preferredFlags = VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+        // (VMA does not keep a random-access, host-preferred request out of video memory: a driver listing a
+        // cached window of it first would get it. Only system memory types are offered.)
+        VkPhysicalDeviceMemoryProperties mp;
+        vkGetPhysicalDeviceMemoryProperties(phys_, &mp);
+        for (uint32_t i = 0; i < mp.memoryTypeCount; i++)
+            if (!(mp.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) aci.memoryTypeBits |= 1u << i;
+    }
     VmaAllocationInfo info;
-    VKCHECK(vmaCreateBuffer(vma_, &bci, &aci, &ring_, &ring_mem_, &info));
+    if (vmaCreateBuffer(vma_, &bci, &aci, &ring_, &ring_mem_, &info) != VK_SUCCESS) {
+        aci.usage = VMA_MEMORY_USAGE_AUTO;   // (no such memory: VMA's own choice, as before)
+        aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        aci.requiredFlags = aci.preferredFlags = 0;
+        aci.memoryTypeBits = 0;
+        VKCHECK(vmaCreateBuffer(vma_, &bci, &aci, &ring_, &ring_mem_, &info));
+    }
     ring_cpu_ = static_cast<uint8_t*>(info.pMappedData);
+    {
+        VkMemoryPropertyFlags mf = 0;
+        vmaGetAllocationMemoryProperties(vma_, ring_mem_, &mf);
+        std::fprintf(stderr, "[D3D] upload ring: memory type %u, %s%s\n", info.memoryType,
+                     (mf & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) ? "video memory" : "system memory",
+                     (mf & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) ? ", cached" : "");
+    }
 
     // set 0: VC, DC, four textures, four samplers; pushed per draw
     VkDescriptorSetLayoutBinding b[10] = {};
