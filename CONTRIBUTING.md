@@ -54,6 +54,7 @@ Pull requests are welcome. A zip with a patch, attached to an issue, works too.
   it isn't committed and is regenerated from each person's disc.
 - Commit messages start with the area (`Renderer:`, `Controls:`, `Linux:`, ...) and name the issue,
   for example `Renderer: impact sparks keep their 16:9 thickness at 21:9 (#65)`.
+- Make sure you understand the code in your pull request.
 - Commits and pull requests credit only the people who made them: no AI or LLM tool as a co-author
   (no `Co-Authored-By:` trailer naming one) and no "Generated with ..." line in PR descriptions.
 
