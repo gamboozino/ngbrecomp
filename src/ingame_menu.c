@@ -33,7 +33,7 @@
 #include "usb/usb_gamepad.h"
 #include "apu/apu.h"
 
-enum { KEY_UP = 1, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK, KEY_BACK, KEY_CLEAR };
+enum { KEY_UP = 1, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK, KEY_BACK, KEY_CLEAR, KEY_ENTER };
 
 /* The settings the game runs with; what the menu starts from. */
 static NgbSettings s_running;
@@ -477,8 +477,20 @@ static uint64_t s_tab_rat;
 /* The game's thread, each frame the Options tab is the chosen one: A (or
  * Enter) gives its page the pad, B (Esc) gives it back; while the page has
  * it the game sees no pad, and the key for the page (KEY_UP .. KEY_BACK, the
- * back already acted on) is returned. */
-int ngb_pause_tab_key(int *focus)
+ * back already acted on) is returned. page: one of the pause menu's tabs
+ * (Settings, Exit), whose keys are the game's pages': A or Down gives it the
+ * pad, and Start closes the menu, as on the game's pages. Enter is only the
+ * Start the keyboard's bindings make of it there, not an A as well. */
+static int s_tab_page_last;            /* the page tab_key was last called for (1 Settings, 2 Exit) */
+static int s_tab_lr;                   /* the pad given or taken by L or R: no sound of the page's for it */
+int ngb_pause_tab_lr(void)
+{
+    int r = s_tab_lr;
+    s_tab_lr = 0;
+    return r;
+}
+
+static int tab_key(int *focus, int page)
 {
     static const struct { uint32_t bit; int key; } map[] = {
         { XBOX_GAMEPAD_DPAD_UP, KEY_UP }, { XBOX_GAMEPAD_DPAD_DOWN, KEY_DOWN },
@@ -498,6 +510,22 @@ int ngb_pause_tab_key(int *focus)
     }
     if (*focus && !s_tab_focus)            /* given back meanwhile */
         *focus = 0;
+    /* Come onto the page by L or R (still held): the pad its at once, as the game's pages have it after a tab
+     * changed that way (from its list or its tab alike) */
+    const int arrived = page && (!tab_shown() || page != s_tab_page_last);
+    if (page)
+        s_tab_page_last = page;
+    if (arrived && !*focus && !s_open && (pad_bits() & (3u << 18))) {
+        *focus = s_tab_focus = 1;
+        usb_gamepad_block = 1;
+        s_wait_release = false;
+        s_tab_lr = 1;
+        tab_mark(now);
+        s_tab_prev = pad_bits();           /* (the L or R held: not a press of the page's) */
+        while (tab_pop())
+            ;
+        return 0;
+    }
     if (!tab_shown()) {                    /* just shown: what is held does nothing */
         s_tab_prev = pad_bits();
         while (tab_pop())
@@ -505,9 +533,11 @@ int ngb_pause_tab_key(int *focus)
     }
     tab_mark(now);
     uint32_t b = pad_bits(), pressed = b & ~s_tab_prev;
-    if (xbox_InputKeyboardActive())
+    if (xbox_InputKeyboardActive() && !page)
         pressed &= ~XBOX_GAMEPAD_START;    /* Enter's: the keys come as keys (nv2a_window_event_hook) */
     int key = tab_pop();
+    if (key == KEY_ENTER)                  /* (on a page, only the Start it is bound to, which comes as the pad's) */
+        key = page ? 0 : KEY_OK;
     {   /* NGB_OPTIONS_TEST=<keys>: for headless tests, one key every 400 ms
          * from a second after the tab is first shown -- u d l r o b. */
         static const char *t;
@@ -545,11 +575,18 @@ int ngb_pause_tab_key(int *focus)
         s_tab_rbit = 0;
 
     if (!*focus) {
-        if (key == KEY_OK && !s_open) {
+        if ((key == KEY_OK || (page && key == KEY_DOWN)) && !s_open) {
             *focus = s_tab_focus = 1;
             usb_gamepad_block = 1;
         }
         return 0;                          /* the game's pad meanwhile */
+    }
+    if (page && (pressed & XBOX_GAMEPAD_START)) {   /* Start: the game's, as on its pages (the menu closed) */
+        *focus = s_tab_focus = 0;
+        s_wait_release = false;
+        usb_gamepad_block = 0;             /* now: the game sees the press */
+        s_tab_lr = 1;                      /* (no sound of the page's: the menu's closing is heard) */
+        return 0;
     }
     if (key == KEY_BACK) {
         static int log = -1;   /* NGB_TAB_LOG=1 (debugging, #261): where a back came from */
@@ -575,10 +612,14 @@ int ngb_pause_tab_key(int *focus)
         *focus = s_tab_focus = 0;
         s_wait_release = false;
         usb_gamepad_block = 0;             /* now: the game sees the press */
+        s_tab_lr = 1;
         return 0;
     }
     return key;
 }
+
+int ngb_pause_tab_key(int *focus) { return tab_key(focus, 0); }
+int ngb_pause_page_key(int *focus, int page) { return tab_key(focus, page); }
 
 /* The Are you sure? box (src/pause_tab.c) has the pad as a tab's page
  * would: the game sees none until it is given back and let go. */
@@ -589,6 +630,16 @@ void ngb_tab_take_pad(void)
     s_wait_release = false;
     tab_mark(mono_ms());
     s_tab_prev = pad_bits();               /* what is held now does nothing */
+}
+
+/* A page's Left or Right (Exit's: it has no sides to go to): the pad given back with the press still the
+ * game's, which moves its tabs by it as from its own pages; no sound of the page's for it */
+void ngb_tab_pass_press(void)
+{
+    s_tab_focus = 0;
+    s_wait_release = false;
+    usb_gamepad_block = 0;
+    s_tab_lr = 1;
 }
 
 void ngb_tab_give_pad(void)
@@ -1557,7 +1608,7 @@ void nv2a_window_event_hook(const void *sdl_event)
         case SDLK_LEFT:   key = KEY_LEFT; break;
         case SDLK_RIGHT:  key = KEY_RIGHT; break;
         case SDLK_RETURN: case SDLK_KP_ENTER:
-            if (!(ev->key.keysym.mod & KMOD_ALT)) key = KEY_OK;
+            if (!(ev->key.keysym.mod & KMOD_ALT)) key = KEY_ENTER;   /* (an A in the boxes; on a page, Start) */
             break;
         case SDLK_ESCAPE: case SDLK_BACKSPACE: key = KEY_BACK; break;
         case SDLK_DELETE: key = KEY_CLEAR; break;
