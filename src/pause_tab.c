@@ -1455,13 +1455,13 @@ static void page_fade_left(uint32_t *px, float x0, float x1, float y0, float y1)
 }
 
 /* The strip from x0 to x1 (page units), its top at y: the plain part stretched, the end with the ornament */
-static void page_strip(uint32_t *px, float x0, float x1, float y)
+static void page_strip(uint32_t *px, float x0, float x1, float y, float bright)
 {
     /* (its top 40 of 64 rows: the plate, then the shadow it casts under it, as the game draws it) */
     const float e = MU(64), h = MU(40);
     /* (meeting the end exactly: run into it, the see-through inside was laid twice there, a dark line) */
-    page_piece(px, 0x187, x0, y, x1 - e - x0, h, 0, 0, 1, 40 / 64.0f, 1.0f, 0);
-    page_piece(px, 0x186, x1 - e, y, e, h, 0, 0, 1, 40 / 64.0f, 1.0f, 0);
+    page_piece(px, 0x187, x0, y, x1 - e - x0, h, 0, 0, 1, 40 / 64.0f, bright, 0);
+    page_piece(px, 0x186, x1 - e, y, e, h, 0, 0, 1, 40 / 64.0f, bright, 0);
 }
 
 /* The arrow plate (0x1F1: the plate in its top 17 rows, 25 columns) at the game's size, centred on cx, its top at
@@ -1848,7 +1848,9 @@ static void draw_page(int focused, int cat, int row)
     }
     const float sx1 = fminf(MX(STRIP_X1M), x0 + words + gap * (shown - 1) + ink + MU(24.7f + 40));
     if (plates) {
-        page_strip(px, MX(STRIP_X0M), sx1, MY(STRIP_YM));
+        /* (dimmed while the page has not the cursor, as the game's: 0.67 of its brightness, measured on its Info
+         *  page's ornament) */
+        page_strip(px, MX(STRIP_X0M), sx1, MY(STRIP_YM), s_plates_options || focused ? 1.0f : 0.67f);
         page_fade_left(px, MX(STRIP_X0M), MX(STRIP_X0M + 56), MY(STRIP_YM), MY(STRIP_YM + 41));
     }
     else
