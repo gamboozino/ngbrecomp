@@ -69,6 +69,7 @@ extern "C" volatile int ngb_nv2a_logdraws;   // xemu pgraph/vk/draw.c
 // Texture packs (xboxrecomp pgraph/vk/texpack.c: NV2A_TEX_REPLACE's folder of <id>.png, NV2A_TEX_DUMP's)
 extern "C" {
 bool pgraph_vk_texpack_active(void);
+bool pgraph_vk_texpack_enabled(void);
 bool pgraph_vk_texpack_has(uint64_t id);
 uint8_t* pgraph_vk_texpack_load(uint64_t id, int* w, int* h);
 void pgraph_vk_texpack_free(uint8_t* px);
@@ -775,6 +776,7 @@ private:
     bool view_seen_ = false;
     uint32_t image_max_ = 4096;   // maxImageDimension2D: a texture pack's picture past it is not used
     std::unique_ptr<PackLoader> pack_loader_;   // texture pack pictures, read off this thread (#258)
+    bool pack_enabled_last_ = true;             // last seen pgraph_vk_texpack_enabled() state (#344)
     float lod_bias_max_ = 0.0f;   // maxSamplerLodBias    // the largest point (largePoints): the particles are point sprites (#51)
     float line_max_ = 1.0f;
     VkSampleCountFlags ms_counts_ = VK_SAMPLE_COUNT_1_BIT;   // the device's for colour and depth together
@@ -2645,6 +2647,23 @@ VkImageView VulkanBackend::BindTexture(const State& s, int stage, TexInfo& info,
         uint32_t pal = s.palettes[size_t(stage)];
         palette = static_cast<const uint32_t*>(HostPtr(ResourceDataOf(pal)));
         sig = Hash(palette, 1024, sig);
+    }
+    const bool pack_en = pgraph_vk_texpack_enabled();
+    if (pack_en != pack_enabled_last_) {
+        pack_enabled_last_ = pack_en;
+        for (auto& kv : textures_) {
+            Tex& t = kv.second;
+            if (!t.img.image) continue;
+            if (!pack_en) {
+                if (!pgraph_vk_texpack_is_mem(t.sig)) {
+                    t.pack_wait = false;
+                    if (t.pack)
+                        t.sig = 0;
+                }
+            } else if (!t.pack && pgraph_vk_texpack_has(t.sig)) {
+                t.sig = 0;
+            }
+        }
     }
     uint64_t key = uint64_t(d.data) << 8 | d.format;
     Tex& tx = textures_[key];

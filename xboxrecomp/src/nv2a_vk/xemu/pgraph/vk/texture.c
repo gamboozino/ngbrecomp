@@ -1430,8 +1430,17 @@ static void create_texture(PGRAPHState *pg, int texture_idx)
         else if (binding_found)
             pack_id = snode->pack_id;
     }
-    if (binding_found && possibly_dirty && content_hash != snode->hash &&
-        (snode->replaced || pgraph_vk_texpack_has(pack_id))) {
+    const bool pack_en = pgraph_vk_texpack_enabled();
+    bool pack_toggled = binding_found && !surface_to_texture && pack_id &&
+        snode->pack_enabled != pack_en &&
+        ((!pack_en && snode->replaced && !pgraph_vk_texpack_is_mem(pack_id)) ||
+         (pack_en && !snode->replaced && pgraph_vk_texpack_has(pack_id)));
+    if (binding_found && !surface_to_texture && pack_id && !pack_toggled) {
+        snode->pack_enabled = pack_en;
+    }
+    if (binding_found &&
+        ((possibly_dirty && content_hash != snode->hash && (snode->replaced || pgraph_vk_texpack_has(pack_id))) ||
+         pack_toggled)) {
         pgraph_vk_finish(pg, VK_FINISH_REASON_FLUSH);
         texture_cache_release_node_resources(r, snode);
         snode->replaced = false;
@@ -1461,7 +1470,10 @@ static void create_texture(PGRAPHState *pg, int texture_idx)
     memcpy(&snode->key, &key, sizeof(key));
     snode->current_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     snode->possibly_dirty = false;
-    snode->hash = content_hash;
+    if (possibly_dirty) {
+        snode->hash = content_hash;
+    }
+    snode->pack_enabled = pack_en;
 
     VkColorFormatInfo vkf = shape_vkf(&state);
     assert(vkf.vk_format != 0);

@@ -34,6 +34,7 @@
 #include "apu/apu.h"
 
 enum { KEY_UP = 1, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK, KEY_BACK, KEY_CLEAR, KEY_ENTER };
+#define KEY_REPEAT_BIT 0x200
 
 /* The settings the game runs with; what the menu starts from. */
 static NgbSettings s_running;
@@ -181,6 +182,7 @@ static int setting_of(const NgbSettings *s, int which)
     case 36: return s->responsive_menus;
     case 35: return s->gpu_driver;
     case 25: return s->audio_output;
+    case 63: return s->texture_packs;
     default: return s->show_fps;
     }
 }
@@ -279,6 +281,12 @@ void ngb_pc_set_setting(int which, int value)
     case 8: s_running.skip_intro = value; break;        /* both at the next start */
     case 9: s_running.show_launcher = value; break;
     case 18: s_running.smooth_glow = value == 3 ? 3 : 2; break;
+    case 63: {
+        extern void pgraph_vk_texpack_set_enabled(bool enabled);
+        s_running.texture_packs = !!value;
+        pgraph_vk_texpack_set_enabled(s_running.texture_packs != 0);
+        break;
+    }
     case 23: s_running.positional_audio = value < 0 || value > 3 ? 1 : value; ngb_audio_set_positional(s_running.positional_audio); break;
     case 24: s_running.show_hud = !!value; break;
     case 41: s_running.hud_style = !!value; break;
@@ -439,6 +447,16 @@ static bool tab_shown(void)
            __atomic_load_n(&s_game_frames, __ATOMIC_ACQUIRE) - s_tab_seen_frame < 2;
 }
 
+static bool tab_frame_gap(void)
+{
+    return __atomic_load_n(&s_game_frames, __ATOMIC_ACQUIRE) - s_tab_seen_frame >= 2;
+}
+
+uint32_t ngb_tab_game_frames(void)
+{
+    return __atomic_load_n(&s_game_frames, __ATOMIC_ACQUIRE);
+}
+
 static void tab_push(int k)
 {
     unsigned t = s_tab_tail;
@@ -459,6 +477,7 @@ static int tab_pop(void)
 }
 
 static uint32_t pad_bits(void);
+static void pulse_push(uint32_t p);
 static uint32_t s_tab_prev, s_tab_rbit;
 
 /* F1 (and Back+Start) no longer open the settings menu: it is reached from the
@@ -483,11 +502,18 @@ static uint64_t s_tab_rat;
  * Start the keyboard's bindings make of it there, not an A as well. */
 static int s_tab_page_last;            /* the page tab_key was last called for (1 Settings, 2 Exit) */
 static int s_tab_lr;                   /* the pad given or taken by L or R: no sound of the page's for it */
+static int s_tab_repeat;               /* 1 when the returned key came from auto-repeat or mouse wheel */
+static uint32_t s_lr_pulse_frame;      /* last game frame an L/R pulse (mouse X1/X2 or prompt click) was queued */
 int ngb_pause_tab_lr(void)
 {
     int r = s_tab_lr;
     s_tab_lr = 0;
     return r;
+}
+
+int ngb_pause_tab_repeat(void)
+{
+    return s_tab_repeat;
 }
 
 static int tab_key(int *focus, int page)
@@ -510,12 +536,16 @@ static int tab_key(int *focus, int page)
     }
     if (*focus && !s_tab_focus)            /* given back meanwhile */
         *focus = 0;
-    /* Come onto the page by L or R (still held): the pad its at once, as the game's pages have it after a tab
-     * changed that way (from its list or its tab alike) */
-    const int arrived = page && (!tab_shown() || page != s_tab_page_last);
+    s_tab_repeat = 0;
+    /* Come onto the page by L or R (still held, or a recent L/R mouse pulse): the pad its at once, as the game's
+     * pages have it after a tab changed that way (from its list or its tab alike) */
+    const int arrived = page && (tab_frame_gap() || page != s_tab_page_last);
     if (page)
         s_tab_page_last = page;
-    if (arrived && !*focus && !s_open && (pad_bits() & (3u << 18))) {
+    const uint32_t gf = __atomic_load_n(&s_game_frames, __ATOMIC_ACQUIRE);
+    const uint32_t lrf = __atomic_load_n(&s_lr_pulse_frame, __ATOMIC_ACQUIRE);
+    const int lr_arrived = (pad_bits() & (3u << 18)) || (lrf && gf - lrf < 4);
+    if (arrived && !*focus && !s_open && lr_arrived) {
         *focus = s_tab_focus = 1;
         usb_gamepad_block = 1;
         s_wait_release = false;
@@ -526,7 +556,7 @@ static int tab_key(int *focus, int page)
             ;
         return 0;
     }
-    if (!tab_shown()) {                    /* just shown: what is held does nothing */
+    if (!tab_shown() || arrived) {         /* just shown: what is held does nothing */
         s_tab_prev = pad_bits();
         while (tab_pop())
             ;
@@ -536,6 +566,10 @@ static int tab_key(int *focus, int page)
     if (xbox_InputKeyboardActive() && !page)
         pressed &= ~XBOX_GAMEPAD_START;    /* Enter's: the keys come as keys (nv2a_window_event_hook) */
     int key = tab_pop();
+    if (key & KEY_REPEAT_BIT) {
+        key &= ~KEY_REPEAT_BIT;
+        s_tab_repeat = 1;
+    }
     if (key == KEY_ENTER)                  /* (on a page, only the Start it is bound to, which comes as the pad's) */
         key = page ? 0 : KEY_OK;
     {   /* NGB_OPTIONS_TEST=<keys>: for headless tests, one key every 400 ms
@@ -568,8 +602,10 @@ static int tab_key(int *focus, int page)
         now >= s_tab_rat) {
         s_tab_rat = now + 90;
         for (unsigned i = 0; i < 4; i++)
-            if (map[i].bit == s_tab_rbit)
+            if (map[i].bit == s_tab_rbit) {
                 key = map[i].key;
+                s_tab_repeat = 1;
+            }
     }
     if (!(b & s_tab_rbit))
         s_tab_rbit = 0;
@@ -585,6 +621,7 @@ static int tab_key(int *focus, int page)
         *focus = s_tab_focus = 0;
         s_wait_release = false;
         usb_gamepad_block = 0;             /* now: the game sees the press */
+        pulse_push(XBOX_GAMEPAD_START);
         s_tab_lr = 1;                      /* (no sound of the page's: the menu's closing is heard) */
         return 0;
     }
@@ -612,7 +649,8 @@ static int tab_key(int *focus, int page)
         *focus = s_tab_focus = 0;
         s_wait_release = false;
         usb_gamepad_block = 0;             /* now: the game sees the press */
-        s_tab_lr = 1;
+        if (page)
+            s_tab_lr = 1;
         return 0;
     }
     return key;
@@ -634,11 +672,15 @@ void ngb_tab_take_pad(void)
 
 /* A page's Left or Right (Exit's: it has no sides to go to): the pad given back with the press still the
  * game's, which moves its tabs by it as from its own pages; no sound of the page's for it */
-void ngb_tab_pass_press(void)
+void ngb_tab_pass_press(int dir)
 {
     s_tab_focus = 0;
     s_wait_release = false;
     usb_gamepad_block = 0;
+    if (dir < 0)
+        pulse_push(XBOX_GAMEPAD_DPAD_LEFT);
+    else if (dir > 0)
+        pulse_push(XBOX_GAMEPAD_DPAD_RIGHT);
     s_tab_lr = 1;
 }
 
@@ -962,6 +1004,10 @@ static SDL_SpinLock s_pulse_lock;
 
 static void pulse_push(uint32_t p)
 {
+    if (p == (0x100u | 0x40u) || p == (0x100u | 0x80u)) {
+        uint32_t f = __atomic_load_n(&s_game_frames, __ATOMIC_ACQUIRE);
+        __atomic_store_n(&s_lr_pulse_frame, f ? f : 1, __ATOMIC_RELEASE);
+    }
     SDL_AtomicLock(&s_pulse_lock);
     unsigned t = s_pulse_tail;
     if (t - s_pulse_head < 16) {
@@ -996,9 +1042,13 @@ static void pulse_tick(void)
     if (!cur && now >= gap && s_pulse_head != __atomic_load_n(&s_pulse_tail, __ATOMIC_ACQUIRE)) {
         cur = s_pulse[s_pulse_head % 16];
         s_pulse_head = s_pulse_head + 1;
-        if (cur & 0x100)
+        if (cur & 0x100) {
+            if (cur == (0x100u | 0x40u) || cur == (0x100u | 0x80u)) {
+                uint32_t f = __atomic_load_n(&s_game_frames, __ATOMIC_ACQUIRE);
+                __atomic_store_n(&s_lr_pulse_frame, f ? f : 1, __ATOMIC_RELEASE);
+            }
             __atomic_or_fetch(&usb_gamepad_inject_analog, (uint8_t)cur, __ATOMIC_RELEASE);
-        else
+        } else
             __atomic_or_fetch(&usb_gamepad_inject, (uint8_t)cur, __ATOMIC_RELEASE);
         until = now + 45;
     }
@@ -1488,7 +1538,7 @@ static bool game_mouse(const SDL_Event *ev)
         }
         if (ev->type == SDL_MOUSEWHEEL && s_tab_focus) {
             if (wheel_dir(ev))
-                tab_push(wheel_dir(ev) > 0 ? KEY_UP : KEY_DOWN);
+                tab_push((wheel_dir(ev) > 0 ? KEY_UP : KEY_DOWN) | KEY_REPEAT_BIT);
             return true;
         }
         if (s_tab_focus && ngb_pause_tab_page() == 3 &&   /* the Controls panel: the menu under it sees no mouse */
@@ -1615,7 +1665,7 @@ void nv2a_window_event_hook(const void *sdl_event)
         default: break;
         }
         if (key)
-            tab_push(key);
+            tab_push(ev->key.repeat ? (key | KEY_REPEAT_BIT) : key);
     }
     if (k == SDLK_F1 && !ev->key.repeat && f1_menu()) {
         if (!s_open)

@@ -156,6 +156,7 @@ void ngb_settings_defaults(NgbSettings *s)
                                * was the default from 0.9.52 to 0.9.80, clear (2) from 0.9.40 to 0.9.51 */
     s->show_hud = 1;
     s->smooth_glow = 2;   /* Bloom On (#270): the game's bloom, steady at any render scale */
+    s->texture_packs = 1; /* Custom texture packs On (#344) */
     s->talisman = 1;
     s->mouse_bow_aim = 1;   /* (the mouse did nothing while aiming: on, it only adds the aim to it, #218) */
     s->quick_menu_scale = 0;    /* the quick menu off unless chosen (Gameplay) */
@@ -274,6 +275,8 @@ void ngb_settings_load(NgbSettings *s)
             s->smooth_glow = 2;
         } else if (!strcmp(key, "bloom")) {   /* 2 On, 3 Off; 0 Original and 1 Reduced are On now (#270) */
             s->smooth_glow = atoi(val) == 3 ? 3 : 2;
+        } else if (!strcmp(key, "texture_packs")) {
+            s->texture_packs = atoi(val) != 0;
         } else if (!strcmp(key, "detail_under_load")) {
             s->detail_under_load = atoi(val) != 0;
         } else if (!strcmp(key, "defaults")) {
@@ -357,6 +360,7 @@ void ngb_settings_save(const NgbSettings *s)
     fprintf(f, "movie_ratio = %s\n", s->movie_43 ? "4:3" : "16:9");
     fprintf(f, "shadow_resolution = %d\n", s->shadow_scale);
     fprintf(f, "bloom = %d\n", s->smooth_glow);   /* 2 On, 3 Off */
+    fprintf(f, "texture_packs = %d\n", s->texture_packs);
     fprintf(f, "detail_under_load = %d\n", s->detail_under_load);
     fprintf(f, "render_thread = %d\n", s->render_thread);
     fprintf(f, "intercept = %d\n", s->intercept);

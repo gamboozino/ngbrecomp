@@ -1319,6 +1319,10 @@ int main(int argc, char **argv)
             strcat(dir, "/textures");
             setenv("NV2A_TEX_REPLACE", dir, 1);
         }
+        {
+            extern void pgraph_vk_texpack_set_enabled(bool enabled);
+            pgraph_vk_texpack_set_enabled(cfg.texture_packs != 0);
+        }
         if (!getenv("NV2A_SHADER_CACHE")) {
             /* Compiled shaders, so a new effect only stutters once. */
             const char *xdg = getenv("XDG_CACHE_HOME"), *home = ngb_home();

@@ -76,6 +76,7 @@ enum { ROW_SCREEN, ROW_MOVIE, ROW_PC, ROW_DEFAULT, ROW_EXIT,
        ROW_KEEP60,                              /* Display's Keep 60 FPS (setting 58, #193) */
        ROW_GPUDRV,                              /* Graphics' GPU Driver (Android, setting 35: src/android_gpu.c) */
        ROW_INSTANT,                             /* Cheats' Instant Charge (setting 40, #52) */
+       ROW_TEXPACK,                             /* Graphics' Texture Packs (setting 63, #344) */
 };
 #define IS_VOL_ROW(k) ((k) >= ROW_MUSICVOL && (k) <= ROW_VOICEVOL)
 
@@ -91,10 +92,10 @@ static const uint8_t s_rows_std[] = { ROW_SCREEN, ROW_EXIT };
 /* (each page ends in Default Settings and Exit, as the game's own: they scroll) */
 #ifdef __ANDROID__   /* (GPU Driver taken out where not offered: pc_menu_init) */
 static uint8_t s_rows_gfx[] = { ROW_RENDER, ROW_TEXTURE, ROW_MSAA, ROW_SHADOW, ROW_GLOW, ROW_LOADDETAIL,
-                                ROW_RTHREAD, ROW_GPUDRV, ROW_PCDEF, ROW_EXIT };
+                                ROW_RTHREAD, ROW_GPUDRV, ROW_TEXPACK, ROW_PCDEF, ROW_EXIT };
 #else
 static const uint8_t s_rows_gfx[] = { ROW_RENDER, ROW_TEXTURE, ROW_MSAA, ROW_SHADOW, ROW_GLOW, ROW_LOADDETAIL,
-                                      ROW_RTHREAD, ROW_PCDEF, ROW_EXIT };
+                                      ROW_RTHREAD, ROW_TEXPACK, ROW_PCDEF, ROW_EXIT };
 #endif
 static const uint8_t s_rows_disp[] = { ROW_ASPECT, ROW_WINDOW, ROW_DISPLAY, ROW_VSYNC, ROW_INTERP, ROW_KEEP60, ROW_FOV, ROW_FPS, ROW_HUD, ROW_HUDSTYLE, ROW_HUDASPECT, ROW_MENUASPECT, ROW_SKIP,   /* (Boss Names: not yet) */
                                        ROW_PCDEF, ROW_EXIT };
@@ -175,6 +176,8 @@ void ngb_cheats_lock(void);   /* src/ingame_menu.c */
 #define D_AUTOGUARD 0x20373
 #define T_INSTANT  0x20350            /* Instant Charge (a cheat, src/ut_charge.c, #52): 0x20300 + 2 * its setting */
 #define D_INSTANT  0x20351
+#define T_TEXPACK  0x2037E            /* Texture Packs (texpack.c, #344): 0x20300 + 2 * its setting */
+#define D_TEXPACK  0x2037F
 #define T_KEEP60   0x20258            /* Keep 60 FPS (src/keep_60fps.c, #193), its description */
 #define D_KEEP60   0x20259
 #define T_GPUDRV   0x20346            /* GPU Driver (Android, src/android_gpu.c): 0x20300 + 2 * its setting */
@@ -387,6 +390,8 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { D_AUTOGUARD, "Ryu blocks every hit he could block, as if Block were pressed. For this session only." },
     { T_INSTANT, "Instant Charge" },
     { D_INSTANT, "Ultimate Techniques charge at once, to the strongest the weapon has. For this session only." },
+    { T_TEXPACK, "Texture Packs" },
+    { D_TEXPACK, "Uses custom textures from the textures folder. Off: the game's original textures." },
     { D_RESPONSIVE, "Start at the title, in a cutscene's opening wait and after equipping in the pause menu works at once." },
     { T_INTERCEPT0 + 0, "Off" }, { T_INTERCEPT0 + 1, "Black" }, { T_INTERCEPT0 + 2, "Hurricane" },
     { T_ANISO0 + 0, "Off" }, { T_ANISO0 + 1, "2x" }, { T_ANISO0 + 2, "4x" },
@@ -521,7 +526,7 @@ static uint32_t make_labels(const uint8_t *kinds, int n)
                                    T_ALLSCROLL, T_ONEHIT, T_HUDSTYLE, T_HUDASPECT, T_TALISMAN,
                                    T_CROSSHAIR, T_INTERP, T_SHURIKEN, T_MUSICVOL, T_MUSICVOL + 1, T_MUSICVOL + 2,
                                    0x20004 /* (the game's Default Settings) */, T_LOCK, T_FOV, T_BOSS, T_MENUASPECT,
-                                   T_SKIPDEATH, T_AUTOCHAPTER, T_AUTOGUARD, T_KEEP60, T_GPUDRV, T_INSTANT };
+                                   T_SKIPDEATH, T_AUTOCHAPTER, T_AUTOGUARD, T_KEEP60, T_GPUDRV, T_INSTANT, T_TEXPACK };
     uint32_t va = xbox_HeapAlloc(4 * n, 4);
     for (int i = 0; i < n; i++)
         MEM32(va + 4 * i) = id[kinds[i]];
@@ -1041,6 +1046,7 @@ static uint32_t pc_value_id(int row, uint32_t movie_id)
     case ROW_ONEHIT: return ngb_pc_setting(39) ? T_ON : T_OFF;
     case ROW_AUTOGUARD: return ngb_pc_setting(57) ? T_ON : T_OFF;
     case ROW_INSTANT: return ngb_pc_setting(40) ? T_ON : T_OFF;
+    case ROW_TEXPACK: return ngb_pc_setting(63) ? T_ON : T_OFF;
     case ROW_MISSIONS:
     case ROW_ARCADE:
     case ROW_MOVIES:  return ngb_pc_setting(26 + kind_unlock(row_kind(row))) ? T_YES : T_NO;
@@ -1150,6 +1156,7 @@ static int pc_value_change(int row, int delta)
     case ROW_ONEHIT: ngb_pc_set_setting(39, !ngb_pc_setting(39)); break;
     case ROW_AUTOGUARD: ngb_pc_set_setting(57, !ngb_pc_setting(57)); break;
     case ROW_INSTANT: ngb_pc_set_setting(40, !ngb_pc_setting(40)); break;
+    case ROW_TEXPACK: ngb_pc_set_setting(63, !ngb_pc_setting(63)); break;
     case ROW_MISSIONS:
     case ROW_ARCADE:
     case ROW_MOVIES: {
@@ -1703,7 +1710,7 @@ static const uint8_t s_kind_setting[] = {
     [ROW_CROSSHAIR] = 45, [ROW_INTERP] = 46, [ROW_SHURIKEN] = 48, [ROW_MUSICVOL] = 61, [ROW_SEVOL] = 62,
     [ROW_VOICEVOL] = 63, [ROW_FOV] = 52, [ROW_BOSSNAMES] = 53, [ROW_MENUASPECT] = 54,
     [ROW_SKIPDEATH] = 55, [ROW_AUTOCHAPTER] = 56, [ROW_AUTOGUARD] = 58,
-    [ROW_KEEP60] = 59, [ROW_GPUDRV] = 36, [ROW_INSTANT] = 41,
+    [ROW_KEEP60] = 59, [ROW_GPUDRV] = 36, [ROW_INSTANT] = 41, [ROW_TEXPACK] = 64,
 };
 int ngb_pc_setting_default(int which);   /* src/ingame_menu.c */
 void ngb_cheats_lock(void);
@@ -2383,7 +2390,7 @@ void sub_00220870(void)
                                            (D_MUSICVOL + 1) & 0xFFFF, (D_MUSICVOL + 2) & 0xFFFF, D_PCDEF & 0xFFFF,
                                            D_LOCK & 0xFFFF, D_FOV & 0xFFFF, D_BOSS & 0xFFFF, D_MENUASPECT & 0xFFFF,
                                            D_SKIPDEATH & 0xFFFF, D_AUTOCHAPTER & 0xFFFF, D_AUTOGUARD & 0xFFFF,
-                                           D_KEEP60 & 0xFFFF, D_GPUDRV & 0xFFFF, D_INSTANT & 0xFFFF };
+                                           D_KEEP60 & 0xFFFF, D_GPUDRV & 0xFFFF, D_INSTANT & 0xFFFF, D_TEXPACK & 0xFFFF };
     RECOMP_ENTRY(0x00220870u);
     uint32_t out = ecx;
     uint32_t level = MEM16(0x8DE430), tab = MEM16(0x8DE4CC), row = MEM16(0x8DE468);

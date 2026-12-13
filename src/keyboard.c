@@ -110,7 +110,8 @@ static int keyboard_map(const Uint8 *k, Uint32 mouse, XBOX_INPUT_STATE *st)
     if (k[SDL_SCANCODE_DOWN])      b |= XBOX_GAMEPAD_DPAD_DOWN;
     if (k[SDL_SCANCODE_LEFT])      b |= XBOX_GAMEPAD_DPAD_LEFT;
     if (k[SDL_SCANCODE_RIGHT])     b |= XBOX_GAMEPAD_DPAD_RIGHT;
-    if (k[SDL_SCANCODE_RETURN] || k[SDL_SCANCODE_KP_ENTER] || (k[SDL_SCANCODE_ESCAPE] && !menu))
+    const int alt = k[SDL_SCANCODE_LALT] || k[SDL_SCANCODE_RALT];
+    if (((k[SDL_SCANCODE_RETURN] || k[SDL_SCANCODE_KP_ENTER]) && !alt) || (k[SDL_SCANCODE_ESCAPE] && !menu))
         b |= XBOX_GAMEPAD_START;
     if (k[SDL_SCANCODE_BACKSPACE]) b |= XBOX_GAMEPAD_BACK;
     if (k[SDL_SCANCODE_Z])         b |= XBOX_GAMEPAD_LEFT_THUMB;

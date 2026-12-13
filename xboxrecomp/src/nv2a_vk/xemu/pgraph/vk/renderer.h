@@ -234,6 +234,7 @@ typedef struct TextureBinding {
     uint32_t gen_levels;   /* xboxrecomp: mip levels generated on upload */
     uint64_t pack_id;      /* xboxrecomp: texture pack id (texpack.c) */
     bool replaced;         /* xboxrecomp: showing the pack's image */
+    bool pack_enabled;     /* xboxrecomp: pgraph_vk_texpack_enabled() when created (#344) */
     float repl_scale;      /* xboxrecomp: its size over the title's */
 } TextureBinding;
 
@@ -581,6 +582,8 @@ void pgraph_vk_drop_textures(PGRAPHState *pg);
 
 /* texpack.c: texture dumping and replacement */
 bool pgraph_vk_texpack_active(void);
+void pgraph_vk_texpack_set_enabled(bool enabled);
+bool pgraph_vk_texpack_enabled(void);
 uint64_t pgraph_vk_texpack_id(uint64_t content_hash, const TextureShape *s);
 bool pgraph_vk_texpack_has(uint64_t id);
 uint8_t *pgraph_vk_texpack_load(uint64_t id, int *w, int *h);

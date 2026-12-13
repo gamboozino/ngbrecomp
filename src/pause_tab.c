@@ -90,6 +90,7 @@ enum { S_RENDER, S_TEXTURE, S_SHADOW, S_DISPLAY, S_VSYNC, S_FPS, S_WINDOW, S_ASP
        S_AUTOGUARD = 57,                    /* Cheats' Auto Guard (src/auto_guard.c, #142) */
        S_KEEP60 = 58,                       /* Display's Keep 60 FPS (src/keep_60fps.c, #193) */
        S_MUSICVOL = 60, S_SEVOL, S_VOICEVOL,   /* the game's own volumes (ngb_volume; 48-50 are the touch controls') */
+       S_TEXPACK = 63,                      /* Graphics' Texture Packs (texpack.c, #344) */
        S_DEFAULTS, S_LOCKCHEATS,            /* not settings: a page's Default Settings, Cheats' Lock Cheats (A only) */
        S_COUNT };
 #define IS_ACTION(s) ((s) == S_DEFAULTS || (s) == S_LOCKCHEATS)
@@ -112,6 +113,7 @@ static const char *const s_label[S_COUNT] = {
     [S_AUTOGUARD] = "Auto Guard", [S_INSTANT] = "Instant Charge",
     [S_KEEP60] = "Keep 60 FPS",
     [S_MUSICVOL] = "Music Volume", [S_SEVOL] = "Sound Effects Volume", [S_VOICEVOL] = "Voice Volume",
+    [S_TEXPACK] = "Texture Packs",
     [S_DEFAULTS] = "Default Settings", [S_LOCKCHEATS] = "Lock Cheats",
 };
 static const char *const s_help[S_COUNT] = {
@@ -174,6 +176,7 @@ static const char *const s_help[S_COUNT] = {
     [S_MUSICVOL] = "Sets the music volume.",       /* (the game's own words, OPTIONS' Audio Settings) */
     [S_SEVOL] = "Sets the sound effects volume.",
     [S_VOICEVOL] = "Sets the voice volume.",
+    [S_TEXPACK] = "Uses custom textures from the textures folder. Off: the game's original textures.",
     [S_DEFAULTS] = "Every setting on this page as it was at the first start.",
     [S_LOCKCHEATS] = "Turns every cheat and unlock off, and hides Cheats until \"Do you want to use cheats?\" "
                      "in RECOMP SETTINGS is answered Yes again.",
@@ -188,9 +191,9 @@ static const char *const s_help[S_COUNT] = {
 static const char *const s_cat_name[CATS] = { "Graphics", "Display", "Sound", "Gameplay", "Cheats", "Controls" };
 static signed char s_cat_rows[CATS][CAT_ROWS] = {   /* (GPU Driver taken out where not offered: ngb_pause_tab_init) */
 #ifdef __ANDROID__
-    { S_RENDER, S_TEXTURE, S_MSAA, S_SHADOW, S_GLOW, S_LOADDETAIL, S_RTHREAD, S_GPUDRV, S_DEFAULTS, -1 },
+    { S_RENDER, S_TEXTURE, S_MSAA, S_SHADOW, S_GLOW, S_LOADDETAIL, S_RTHREAD, S_GPUDRV, S_TEXPACK, S_DEFAULTS, -1 },
 #else
-    { S_RENDER, S_TEXTURE, S_MSAA, S_SHADOW, S_GLOW, S_LOADDETAIL, S_RTHREAD, S_DEFAULTS, -1 },   /* -1 ends a page shorter than CAT_ROWS */
+    { S_RENDER, S_TEXTURE, S_MSAA, S_SHADOW, S_GLOW, S_LOADDETAIL, S_RTHREAD, S_TEXPACK, S_DEFAULTS, -1 },   /* -1 ends a page shorter than CAT_ROWS */
 #endif
     { S_ASPECT, S_WINDOW, S_DISPLAY, S_VSYNC, S_INTERP, S_KEEP60, S_FOV, S_FPS, S_HUD, S_HUDSTYLE, S_HUDASPECT, S_MENUASPECT, S_SKIP,   /* (Boss Names: not yet) */
       S_DEFAULTS, -1 },
@@ -912,17 +915,20 @@ static struct {
     int page, focused, row, vals[S_COUNT];   /* page: 0 Settings, 1 Exit */
 } s_drawn = { -1, -1, -1, { 0 } };
 
-/* The page as last drawn, for its slide in (page_anim): its rows (from the list's top, L_PITCH apart), the strip
- * over them or not, and how far right the rows go (past it, the description, left where it is) */
+/* The page as last drawn, for its slide in (page_anim): its rows (from the list's top, L_PITCH apart), the chosen
+ * visible row (-1 if none), the strip over them or not, and how far right the rows go (past it, the description, left
+ * where it is) */
 static struct {
     const uint32_t *px;
-    int rows, strip;
+    int rows, chosen, strip;
     float x1;
 } s_anim_src;
-/* the strip's band of texel rows, and the strip there without its words (they fade in as it comes) */
+/* the strip's band of texel rows (stopped above the Up scroll arrow at L_Y0 - 19), and the strip there without its
+ * words (they fade in as it comes) */
 #define AN_STRIP_Y0 ((int)(MY(STRIP_YM - 2) * ((float)PAGE_TW / PAGE_W)))
-#define AN_STRIP_Y1 ((int)(MY(STRIP_YM + 41) * ((float)PAGE_TW / PAGE_W)))
-static uint32_t s_strip_bare[PAGE_TW * PAGE_TH];
+#define AN_STRIP_Y1 ((int)(MY(L_Y0 - 19) * ((float)PAGE_TW / PAGE_W)))
+#define AN_STRIP_MAX_H 96
+static uint32_t s_strip_bare[PAGE_TW * AN_STRIP_MAX_H];
 
 static void page_fill(uint32_t *px, float x, float y, float w, float h,
                       uint32_t rgb, float a0, float a1)
@@ -1063,7 +1069,7 @@ static int picture_icon(uint32_t *px, int pw, int ph, float x0, float y0, float 
                         float at[4]);
 static void key_icon(uint32_t *px, int pw, int ph, float x0, float y0, float x1, float y1, int in);
 static int s_plates_options;            /* the page drawn is over the Options menu (ov_draw), not the pause menu */
-static void sel_glow(int focused, int rows);   /* the chosen row's blue, and the category's (below) */
+static void sel_glow(int focused);   /* the chosen row's blue, and the category's (below) */
 /* The chosen category's name on the strip, while the page has the pad: as the game's sub-page's name while its
  * list is chosen, white letters over the game's own violet haze (sprite HEAD_GLOW), the haze pulsing with the
  * row's blue (its letters do not). The letters are a sprite of ours over the page (GH_SPRITE + 1), from s_head
@@ -1855,8 +1861,9 @@ static void draw_page(int focused, int cat, int row)
     }
     else
         page_fill(px, MX(STRIP_X0M), MY(STRIP_YM + 4), sx1 - MX(STRIP_X0M), MU(24), 0x14141C, 0.8f, 0.8f);
-    memcpy(s_strip_bare + (size_t)AN_STRIP_Y0 * PAGE_TW, px + (size_t)AN_STRIP_Y0 * PAGE_TW,
-           sizeof *px * PAGE_TW * (AN_STRIP_Y1 - AN_STRIP_Y0));
+    const int strip_h = AN_STRIP_Y1 - AN_STRIP_Y0;
+    if (strip_h > 0 && strip_h <= AN_STRIP_MAX_H)
+        memcpy(s_strip_bare, px + (size_t)AN_STRIP_Y0 * PAGE_TW, sizeof *px * PAGE_TW * (size_t)strip_h);
     /* (the baseline: the game's letters' cells from 125.5 down, their capitals' foot that far in) */
     const float sbase = s_game_font && s_cap_h > 0 ? MY(125.5f + (s_cap_top + s_cap_h) * fs * 0.66f * PG_S / s_cap_h)
                                                    : MY(STRIP_YM + 22);
@@ -1902,7 +1909,7 @@ static void draw_page(int focused, int cat, int row)
              *  tab, the one it has a little lighter than the rest) */
             s_sh_wide = STRIP_SX;
             page_text_sh(px, m, s_cat_name[c], x, sbase, fs,
-                         focused ? 0x7F7F7F : on ? 0x7A7A7A : 0x4C4C4C, 0, 0);
+                         focused ? (on ? 0xFFFFFF : 0x7F7F7F) : on ? 0x7A7A7A : 0x4C4C4C, 0, 0);
             s_sh_wide = 0;
         }
         s_cat_x[c][0] = x - gap / 2;
@@ -1915,6 +1922,7 @@ static void draw_page(int focused, int cat, int row)
     if (cat == CAT_CTL) {
         draw_controls(px, m, focused, row);
         s_anim_src.rows = CTL_SHOWN;
+        s_anim_src.chosen = focused && row >= s_ctl_top && row < s_ctl_top + CTL_SHOWN ? row - s_ctl_top : -1;
         s_anim_src.x1 = PAGE_W;
         upload(&s_tex[2], px);
         return;
@@ -1923,6 +1931,7 @@ static void draw_page(int focused, int cat, int row)
     s_anim_src.x1 = MX(DESC_X - 2);
     int n = cat_count(cat), top = set_top(cat, n, focused ? row : -1);
     const int chosen = focused && row >= top && row < top + SET_SHOWN ? row : -1;
+    s_anim_src.chosen = chosen >= 0 ? chosen - top : -1;
     if (plates)                                        /* the plates first, the chosen one last (as Controls') */
         for (int pass = 0; pass < 2; pass++)
             for (int i = top; i < n && i < top + SET_SHOWN; i++) {
@@ -3326,8 +3335,10 @@ static void sprite(uint32_t id, int x, int y, int z, uint8_t anchor, float sx, f
 int ngb_pause_tab_key(int *focus);   /* src/ingame_menu.c */
 int ngb_pause_page_key(int *focus, int page);   /* (the same for the pause menu's tabs, 1 Settings, 2 Exit: */
 int ngb_pause_tab_lr(void);          /* their keys as the game's pages'; 1: the pad given or taken by L or R) */
+int ngb_pause_tab_repeat(void);      /* 1 when the last returned key came from auto-repeat or mouse wheel */
+uint32_t ngb_tab_game_frames(void);  /* monotonic game-frame counter (for tab-arrival detection) */
 void ngb_tab_give_pad(void);         /* (up past a page's top: the pad back to the tabs) */
-void ngb_tab_pass_press(void);       /* (Left or Right on Exit: to the next tab, by the game, as its pages) */
+void ngb_tab_pass_press(int dir);    /* (Left or Right on Exit: to the next tab, by the game, as its pages) */
 void ngb_menu_mark(void);            /* src/menu_mouse.c */
 #include "menu_mouse.h"
 
@@ -3550,12 +3561,13 @@ static float s_an_sdx, s_an_sa = 1;
 
 static int page_anim(int page, int cat)
 {
-    static uint64_t last_ms;
+    static uint32_t last_frame;
     static int last_page = -1, last_cat = -1, on, strip;
     static double t0;
     static uint32_t out[PAGE_TW * PAGE_TH];
-    uint64_t now = SDL_GetTicks64();
-    if (now - last_ms > 120 || page != last_page) {    /* (not drawn just before: the tab just chosen) */
+    const uint64_t now = SDL_GetTicks64();
+    const uint32_t gf = ngb_tab_game_frames();
+    if (last_page < 0 || gf - last_frame >= 2 || page != last_page) {   /* (not drawn just before: the tab just chosen) */
         t0 = now / 1000.0;
         on = strip = 1;
     } else if (cat != last_cat) {                      /* (another category: the rows only) */
@@ -3563,7 +3575,7 @@ static int page_anim(int page, int cat)
         on = 1;
         strip = 0;
     }
-    last_ms = now;
+    last_frame = gf;
     last_page = page;
     last_cat = cat;
     s_an_rows = 0;
@@ -3588,23 +3600,25 @@ static int page_anim(int page, int cat)
     }
     memcpy(out, s_anim_src.px, sizeof out);
     const int X1 = (int)(s_anim_src.x1 * k) < PAGE_TW ? (int)(s_anim_src.x1 * k) : PAGE_TW;
-    /* a band of texel rows Y0-Y1, moved left by d texels (its part left of XE), its colour times b */
-    #define AN_BAND(Y0, Y1, d, b, XE)                                                                  \
+    /* a band of texel rows Y0-Y1, moved left by d texels (its part left of XE) */
+    #define AN_BAND(Y0, Y1, d, XE)                                                                     \
         for (int Y = (Y0) < 0 ? 0 : (Y0); Y < (Y1) && Y < PAGE_TH; Y++) {                            \
             const uint32_t *src = s_anim_src.px + (size_t)Y * PAGE_TW;                                  \
             uint32_t *dst = out + (size_t)Y * PAGE_TW;                                                  \
-            for (int X = 0; X < (XE); X++) {                                                           \
-                uint32_t c = X + (d) < (XE) ? src[X + (d)] : 0;                                         \
-                if ((b) < 1)                                                                           \
-                    c = (c & 0xFF000000u) | (uint32_t)lroundf((c >> 16 & 255) * (b)) << 16 |            \
-                        (uint32_t)lroundf((c >> 8 & 255) * (b)) << 8 | (uint32_t)lroundf((c & 255) * (b)); \
-                dst[X] = c;                                                                            \
-            }                                                                                          \
+            for (int X = 0; X < (XE); X++)                                                             \
+                dst[X] = X + (d) < (XE) ? src[X + (d)] : 0;                                            \
         }
+    const int ch = s_anim_src.chosen;
     for (int i = 0; i < s_anim_src.rows && i < 16; i++)
-        if (dx[i] > 0) {                               /* (each row's band: all of its plate, 3.9 to 29.8 under its */
-            const float y = MY(L_Y0) + i * MU(L_PITCH);   /* top, and its name; up to the next's) */
-            AN_BAND((int)((y + MU(1)) * k), (int)((y + MU(L_PITCH + 1)) * k), (int)lroundf(dx[i] * k), 1.0f, X1);
+        if (dx[i] > 0) {
+            const float y = MY(L_Y0) + i * MU(L_PITCH);
+            /* (selected plate spans [0.6, 33.0]; neighbours shift -3 above / +1 below, so bands never overlap) */
+            const float y0 = i == ch ? y + MU(0.4f)
+                           : (ch >= 0 && i < ch) ? y + MU(0.5f)
+                           : (ch >= 0 && i == ch + 1) ? y + MU(3.5f) : y + MU(1.0f);
+            const float y1 = i == ch ? y + MU(33.4f)
+                           : (ch >= 0 && i == ch - 1) ? y + MU(30.4f) : y + MU(L_PITCH + 1.0f);
+            AN_BAND((int)(y0 * k), (int)(y1 * k), (int)lroundf(dx[i] * k), X1);
         }
     if (sv < 1) {                                      /* the strip, all its length: in from the left, its words */
         const float w = 1 - (sv < 0 ? 0 : sv), a = 0.08f + 0.92f * (1 - w);   /* fading in over it */
@@ -3612,7 +3626,8 @@ static int page_anim(int page, int cat)
         s_an_sdx = d / k;
         s_an_sa = a;
         for (int Y = AN_STRIP_Y0; Y < AN_STRIP_Y1; Y++) {
-            const uint32_t *src = s_anim_src.px + (size_t)Y * PAGE_TW, *bare = s_strip_bare + (size_t)Y * PAGE_TW;
+            const uint32_t *src = s_anim_src.px + (size_t)Y * PAGE_TW;
+            const uint32_t *bare = s_strip_bare + (size_t)(Y - AN_STRIP_Y0) * PAGE_TW;
             uint32_t *dst = out + (size_t)Y * PAGE_TW;
             for (int X = 0; X < PAGE_TW; X++) {
                 uint32_t c = 0;
@@ -3624,6 +3639,8 @@ static int page_anim(int page, int cat)
                 dst[X] = c;
             }
         }
+        /* Keep the left fade anchored under the blade ornament while the strip slides in. */
+        page_fade_left(out, MX(STRIP_X0M), MX(STRIP_X0M + 56), MY(STRIP_YM), MY(L_Y0 - 19));
     }
     #undef AN_BAND
     for (int i = 0; i < s_anim_src.rows && i < 16; i++)
@@ -3696,8 +3713,10 @@ static void pt_draw(void)
     switch (key) {
     case K_UP:                                        /* up past the strip: to the tabs, as the game's pages (no wrap) */
         if (s_row < 0) {
-            s_focus = 0;
-            ngb_tab_give_pad();
+            if (!ngb_pause_tab_repeat()) {
+                s_focus = 0;
+                ngb_tab_give_pad();
+            }
             break;
         }
         s_row--;
@@ -3763,7 +3782,8 @@ static void pt_draw(void)
         s_drawn.row = shown;
         memcpy(s_drawn.vals, vals, sizeof vals);
     }
-    sel_glow(s_focus, !page_anim(0, s_cat));         /* (the rows' blue moving with its row) */
+    page_anim(0, s_cat);
+    sel_glow(s_focus);                                 /* (the rows' blue moving with its row) */
     sprite(PT_SPRITE + 2, PG_X, PG_Y, 0x1CC, 0, PG_S, PG_S, 1.0f, 1.0f);
 }
 
@@ -4218,8 +4238,8 @@ static void gh_upload(void)
 }
 
 /* Each frame the page is up: the blue under the chosen row's inside (page units, s_glow), and under the chosen
- * category's name (s_head), pulsing together; rows 0: not the row's (its plate moving) */
-static void sel_glow(int focused, int rows)
+ * category's name (s_head), pulsing together */
+static void sel_glow(int focused)
 {
     /* The game's menus' pulse counts by 0x8DAF20, which its own pages move a frame at a time; on ours (theirs not
      * run) it stands still: moved on here, one a frame, so ours pulse, and theirs go on in step after. */
@@ -4245,24 +4265,34 @@ static void sel_glow(int focused, int rows)
     }
     const float a = 0.3f + 0.7f * tri;
     if (s_head_on && s_gh_def && !s_dlg_open) {       /* the name: the game's haze pulsing, its letters over it as they are */
+        const float cx = PG_X + (s_head_cx - s_an_sdx) * PG_S;
+        /* Fade out under the left blade ornament (x = 16..72) while the strip slides in. */
+        float clip_a = 1.0f;
+        if (s_an_sdx > 0) {
+            clip_a = (cx - (STRIP_X0M + 24.0f)) / 48.0f;
+            if (clip_a < 0.0f) clip_a = 0.0f;
+            if (clip_a > 1.0f) clip_a = 1.0f;
+        }
+        const float ha = s_an_sa * clip_a;
         const uint32_t d = sprite_def(HEAD_GLOW);
-        if (d) {
+        if (d && ha > 0.0f) {
             /* (as the game's pages draw it: 46 of the menu's units tall from 6 above the strip's top, its middle on
              *  the word's, as wide as 1.51 the word and 11 -- measured behind Melee Weapons 179.2, Archives 107.2,
              *  Chapter Intro 164.8, Kunai Scrolls 161.6; tinted 0x8181FF; its alpha 0.2 to 1 and back, linear, with
              *  the rows' blue) */
             const float w = MEM16(d + 0x14) * (MEMF(d + 8) - MEMF(d)), h = MEM16(d + 0x16) * (MEMF(d + 12) - MEMF(d + 4));
             if (w > 0 && h > 0) {
-                const float cx = PG_X + (s_head_cx - s_an_sdx) * PG_S, gw = 1.51f * s_head_tw * PG_S + 11.3f;
+                const float gw = 1.51f * s_head_tw * PG_S + 11.3f;
                 sprite_rgba(HEAD_GLOW, (int)lroundf(cx - gw / 2), STRIP_YM - 6, 0x1CE, 0, gw / w, 46.0f / h, 1.0f,
-                            (0.2f + 0.8f * (a - 0.3f) / 0.7f) * s_an_sa, 0xFF8181FFu);
+                            (0.2f + 0.8f * (a - 0.3f) / 0.7f) * ha, 0xFF8181FFu);
             }
         }
-        const float sc = PG_S * PAGE_W / PAGE_TW;
-        const int x = (int)lroundf(PG_X + (s_head[0] - s_an_sdx) * PG_S), y = (int)lroundf(PG_Y + s_head[1] * PG_S);
-        sprite(GH_SPRITE + 1, x, y, 0x1CF, 0, sc, sc, 1.0f, s_an_sa);   /* (with the strip, while it slides in) */   /* (over it: under it, as the game's, they were lost) */
+        if (ha > 0.0f) {
+            const float sc = PG_S * PAGE_W / PAGE_TW;
+            const int x = (int)lroundf(PG_X + (s_head[0] - s_an_sdx) * PG_S), y = (int)lroundf(PG_Y + s_head[1] * PG_S);
+            sprite(GH_SPRITE + 1, x, y, 0x1CF, 0, sc, sc, 1.0f, ha);   /* (with the strip, while it slides in) */
+        }
     }
-    (void)rows;
     if (!s_glow_on || !gl_ready())
         return;
     if (s_glow_dirty) {                                /* the blue in the chosen plate's shape (s_glow_mask) */
@@ -4843,6 +4873,7 @@ static void draw_exit_page(int focused, int row, int armed)
         page_desc(px, m, s_exit_help[row]);
     s_anim_src.px = px;
     s_anim_src.rows = EXIT_ROWS;
+    s_anim_src.chosen = chosen;
     s_anim_src.strip = 0;
     s_anim_src.x1 = MX(DESC_X - 2);
     upload(&s_tex[2], px);
@@ -4856,8 +4887,9 @@ static void pt_exit_draw(void)
             s_drawn.page = 1;
             s_drawn.row = -2;
         }
-        sel_glow(s_focus, !page_anim(1, 0));          /* (kept going: else, the box gone, it started again) */
-    sprite(PT_SPRITE + 2, PG_X, PG_Y, 0x1CC, 0, PG_S, PG_S, 1.0f, 1.0f);
+        page_anim(1, 0);                              /* (kept going: else, the box gone, it started again) */
+        sel_glow(s_focus);
+        sprite(PT_SPRITE + 2, PG_X, PG_Y, 0x1CC, 0, PG_S, PG_S, 1.0f, 1.0f);
         int r = ngb_confirm_tick();
         if (r == 1) {
             if (s_exit_row == 1)
@@ -4876,7 +4908,8 @@ static void pt_exit_draw(void)
     int lr = ngb_pause_tab_lr();
     if (key == K_CLEAR)
         key = K_OK;                                   /* X chooses, as in the game's menus (#111) */
-    if (key & K_ROW) {                                /* the mouse on a row */
+    const int from_row = (key & K_ROW) != 0;
+    if (from_row) {                                   /* the mouse on a row */
         int r = key & 0xFFFF;
         if (r < EXIT_ROWS && r != s_exit_row) {
             s_exit_row = r;
@@ -4885,7 +4918,7 @@ static void pt_exit_draw(void)
         }
         key = 0;
     }
-    if (s_focus && !was) {
+    if (s_focus && !was && !from_row) {
         s_exit_row = 0;                               /* in: on Return to Game */
         s_exit_armed = -1;
     }
@@ -4894,8 +4927,10 @@ static void pt_exit_draw(void)
     switch (key) {
     case K_UP:                                        /* up past the first: to the tabs, as the game's pages (no wrap) */
         if (s_exit_row == 0) {
-            s_focus = 0;
-            ngb_tab_give_pad();
+            if (!ngb_pause_tab_repeat()) {
+                s_focus = 0;
+                ngb_tab_give_pad();
+            }
             break;
         }
         s_exit_row--;
@@ -4913,7 +4948,7 @@ static void pt_exit_draw(void)
     case K_RIGHT:
         s_focus = 0;
         s_exit_armed = -1;
-        ngb_tab_pass_press();
+        ngb_tab_pass_press(key == K_LEFT ? -1 : 1);
         lr = ngb_pause_tab_lr();
         break;
     case K_OK:
@@ -4935,7 +4970,8 @@ static void pt_exit_draw(void)
         s_drawn.focused = s_focus;
         s_drawn.row = shown;
     }
-    sel_glow(s_focus, !page_anim(1, 0));
+    page_anim(1, 0);
+    sel_glow(s_focus);
     sprite(PT_SPRITE + 2, PG_X, PG_Y, 0x1CC, 0, PG_S, PG_S, 1.0f, 1.0f);
 }
 
@@ -4947,9 +4983,14 @@ int ngb_pause_exit_hit(float x, float y)
 {
     x = (x - PG_X) / PG_S;
     y = (y - PG_Y) / PG_S;
-    if (x < MX(L_X0) || x >= MX(EXIT_X1M + 24) || y < MY(L_Y0) || y >= MY(L_Y0) + EXIT_ROWS * MU(L_PITCH))
+    if (y < MY(L_Y0) || y >= MY(L_Y0) + EXIT_ROWS * MU(L_PITCH))
         return -1;
-    return (int)((y - MY(L_Y0)) / MU(L_PITCH));
+    int r = (int)((y - MY(L_Y0)) / MU(L_PITCH));
+    if (r < 0 || r >= EXIT_ROWS)
+        return -1;
+    float x0 = s_focus && r == s_exit_row ? SEL_X0(MX(L_X0)) : MX(L_X0);
+    float x1 = s_focus && r == s_exit_row ? SEL_X1(MX(L_X0), MX(EXIT_X1M)) : MX(EXIT_X1M);
+    return x >= x0 && x < x1 ? r : -1;
 }
 
 /* ---------- the engine's tables ---------- */
