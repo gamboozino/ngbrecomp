@@ -1110,6 +1110,7 @@ static void key_icon(uint32_t *px, int pw, int ph, float x0, float y0, float x1,
 static int s_plates_options;            /* the page drawn is over the Options menu (ov_draw), not the pause menu */
 static void page_upload(const uint32_t *px);   /* the page drawn, to its texture's tiles */
 static int pgt_ready(void);
+static int sl_ready(void);
 static void sel_glow(int focused);   /* the chosen row's blue, and the category's (below) */
 /* The chosen category's name on the strip, while the page has the pad: as the game's sub-page's name while its
  * list is chosen, white letters over the game's own violet haze (sprite HEAD_GLOW), the haze pulsing with the
@@ -1882,6 +1883,7 @@ static void draw_page(int focused, int cat, int row)
     int sc_key[8] = { cat, focused, s_plates_options, plates, plate_kind(), s_game_font, 0, (int)(s_cap_h * 1000) };
     for (int c = 0; c < CATS; c++)
         sc_key[6] |= cat_shown(c) << c;
+    sc_key[6] |= (focused && gh_ready()) << 16;
     if (sc.valid && !memcmp(sc.key, sc_key, sizeof sc_key)) {
         memcpy(px, sc.px, sizeof sc.px);
         memcpy(s_cat_x, sc.cat_x, sizeof s_cat_x);
@@ -3234,7 +3236,7 @@ static int pt_ready(void)
     /* (the page: in its tiles, or the whole of it in one texture if they cannot be made; not both, the contiguous
      *  memory is short) */
     if (!make_texture(&s_tex[0], w, h, fmt_low) || !make_texture(&s_tex[1], w, h, fmt_low) ||
-        (!pgt_ready() && !make_texture(&s_tex[2], PAGE_TW, PAGE_TH, fmt_low))) {
+        (!(pgt_ready() && sl_ready()) && !make_texture(&s_tex[2], PAGE_TW, PAGE_TH, fmt_low))) {
         free(plate);
         return 0;
     }
@@ -3709,7 +3711,7 @@ static int pgt_ready(void)
 /* The page drawn (draw_page, the Exit page's): to its tiles, those changed only (or whole, without them) */
 static void page_upload(const uint32_t *px)
 {
-    if (!pgt_ready()) {
+    if (!pgt_ready() || !sl_ready()) {
         upload(&s_tex[2], px);
         return;
     }
@@ -3747,7 +3749,8 @@ static void page_upload(const uint32_t *px)
             MEM32(s_pgt_entry[t]) = MEM32(s_pgt_entry[t] + 4) = s_pgt_tex[t].hdr;
         }
         s_pgt_empty[t] = (uint8_t)empty;
-        upload(&s_pgt_tex[t], last[t]);
+        if (!empty)
+            upload(&s_pgt_tex[t], last[t]);
     }
 }
 
@@ -3892,7 +3895,8 @@ static int page_anim(int page, int cat)
     const uint32_t gf = ngb_tab_game_frames();
     if (last_page < 0 || gf - last_frame >= 2 || page != last_page) {   /* (not drawn just before: the tab just chosen) */
         t0 = now / 1000.0;
-        on = strip = 1;
+        on = 1;
+        strip = (last_page < 0 || page != last_page || s_anim_src.chosen < 0);
     } else if (cat != last_cat) {                      /* (another category: the rows only) */
         t0 = now / 1000.0;
         on = 1;
@@ -7960,7 +7964,9 @@ void sub_002216B0(void)
                 break;
             }
     }
-    if (!def && eax && ngb_menu_up() && ngb_engine_row() >= 0) {   /* plates and the like */
+    const uint32_t sid = MEM32(p) & 0xFFFF;
+    if (!def && eax && ngb_menu_up() && ngb_engine_row() >= 0 &&
+        !(sid >= SL_SPRITE && sid < SL_SPRITE + SL_N)) {   /* plates and the like */
         float x0 = MEMF(verts), y0 = MEMF(verts + 4), x1 = MEMF(verts + 7 * 4), y1 = MEMF(verts + 15 * 4);
         float w = x1 - x0, h = y1 - y0;
         if (w > 8 && h > 8 && w < 600 && h < 200) {
