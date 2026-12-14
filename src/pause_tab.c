@@ -43,9 +43,21 @@
 #include "xbox_memory_layout.h"   /* xbox_HeapAlloc, xbox_ContiguousAlloc */
 #include "launcher.h"                 /* ngb_vsync_name, ngb_vsync_step */
 
+/* Rounding inline: built for any x86-64 (no SSE4.1), lroundf, floorf and floor were calls into the C library, made
+ * for each texel of the page (and the letters' rasterizing), and drawing it took two frames */
+static inline long ngb_lroundf(float x) { return (long)(x >= 0 ? x + 0.5f : x - 0.5f); }
+static inline float ngb_floorf(float x) { float t = (float)(long)x; return t > x ? t - 1 : t; }
+static inline float ngb_ceilf(float x) { float t = (float)(long)x; return t < x ? t + 1 : t; }
+static inline int ngb_ifloor(double x) { int t = (int)x; return t > x ? t - 1 : t; }
+static inline int ngb_iceil(double x) { int t = (int)x; return t < x ? t + 1 : t; }
+#define STBTT_ifloor(x) ngb_ifloor(x)
+#define STBTT_iceil(x) ngb_iceil(x)
 #define STBTT_STATIC
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
+#define lroundf(x) ngb_lroundf(x)
+#define floorf(x) ngb_floorf(x)
+#define ceilf(x) ngb_ceilf(x)
 
 extern const unsigned char ngb_font_tab[], ngb_font_body[], ngb_font_label[];
 extern const unsigned int ngb_font_tab_len, ngb_font_body_len;
@@ -489,8 +501,14 @@ static int make_texture(GuestTex *t, int w, int h, uint32_t fmt_low)
     t->h = h;
     t->data = xbox_ContiguousAlloc((uint32_t)(4 * w * h), 4096);
     t->hdr = xbox_HeapAlloc(0x14, 16);
-    if (!t->data || !t->hdr)
+    if (!t->data || !t->hdr) {
+        /* (none made, not half: a header kept with no texels, the next upload wrote them at address 0, over the
+         *  game's own memory, and it crashed) */
+        if (t->hdr)
+            xbox_HeapFree(t->hdr);
+        t->data = t->hdr = 0;
         return 0;
+    }
     MEM32(t->hdr) = 0x40001;                         /* a texture, one reference */
     MEM32(t->hdr + 4) = t->data & 0x0FFFFFFF;        /* physical */
     MEM32(t->hdr + 8) = 0;
@@ -923,12 +941,14 @@ static struct {
     int rows, chosen, strip;
     float x1;
 } s_anim_src;
-/* the strip's band of texel rows (stopped above the Up scroll arrow at L_Y0 - 19), and the strip there without its
- * words (they fade in as it comes) */
+/* the strip's band of texel rows, down to the foot of the shadow it casts (stopped at the Up scroll arrow, its
+ * shadow's last rows stayed where they were as the strip came in; the arrow, there once a row is chosen, is not
+ * up while the strip or the rows slide), and the strip there without its words (they fade in as it comes) */
 #define AN_STRIP_Y0 ((int)(MY(STRIP_YM - 2) * ((float)PAGE_TW / PAGE_W)))
-#define AN_STRIP_Y1 ((int)(MY(L_Y0 - 19) * ((float)PAGE_TW / PAGE_W)))
+#define AN_STRIP_Y1 ((int)(MY(STRIP_YM + 41) * ((float)PAGE_TW / PAGE_W)))
 #define AN_STRIP_MAX_H 96
 static uint32_t s_strip_bare[PAGE_TW * AN_STRIP_MAX_H];
+static unsigned s_strip_bare_gen;      /* (counted at each copy: the slide's texture of it made again) */
 
 static void page_fill(uint32_t *px, float x, float y, float w, float h,
                       uint32_t rgb, float a0, float a1)
@@ -947,6 +967,7 @@ static void page_fill(uint32_t *px, float x, float y, float w, float h,
 
 /* Text on the page; squeezed sideways down to min_sx before it is made smaller to fit (1: only smaller) */
 static float s_text_wide = 1.0f;       /* letters wider than the font's (the pause pages': as wide as the game's) */
+static int s_text_shadow;              /* texels: a black copy of the letters that far down and right, under them */
 static void page_text_sx(uint32_t *px, uint8_t *m, const char *s, float x, float base,
                          float size, uint32_t rgb, int align, float min_sx)
 {
@@ -976,6 +997,24 @@ static void page_text_sx(uint32_t *px, uint8_t *m, const char *s, float x, float
     for (int Y = R0 - 1; Y < R1; Y++)
         memset(m + Y * PAGE_TW + C0 - 1, 0, (size_t)(C1 - C0 + 1));
     draw_text(m, PAGE_TW, PAGE_TH, &s_font_body, s, size * k, sx, X, base * k);
+    if (s_text_shadow > 0) {                   /* (page_text_sh: its black copy from the same letters, moved) */
+        const int sd = s_text_shadow;
+        for (int pass = 0; pass < 2; pass++) { /* its soft edge, then its letters */
+            const int o = sd + (pass ? 0 : 1);
+            const float f = pass ? 1.0f : 0.6f;
+            for (int Y = R0 - 1 + o; Y < R1 + o && Y < PAGE_TH; Y++)
+                for (int Xp = C0 - 1 + o; Xp < C1 + o && Xp < PAGE_TW; Xp++) {
+                    uint8_t v = m[(Y - o) * PAGE_TW + Xp - o];
+                    if (v) {
+                        uint32_t c = px[Y * PAGE_TW + Xp];
+                        float ca = (c >> 24) / 255.0f, a = v / 255.0f * f;
+                        float oa = a + ca * (1 - a);
+                        uint32_t mm = oa > 0 ? mix(c, 0x000000, a / oa) : 0;
+                        px[Y * PAGE_TW + Xp] = (uint32_t)lroundf(oa * 255) << 24 | (mm & 0xFFFFFF);
+                    }
+                }
+        }
+    }
     /* A soft dark edge under the letters, as the game's text has. */
     for (int Y = R0; Y < R1; Y++)
         for (int Xp = C0; Xp < C1; Xp++) {
@@ -1069,6 +1108,8 @@ static int picture_icon(uint32_t *px, int pw, int ph, float x0, float y0, float 
                         float at[4]);
 static void key_icon(uint32_t *px, int pw, int ph, float x0, float y0, float x1, float y1, int in);
 static int s_plates_options;            /* the page drawn is over the Options menu (ov_draw), not the pause menu */
+static void page_upload(const uint32_t *px);   /* the page drawn, to its texture's tiles */
+static int pgt_ready(void);
 static void sel_glow(int focused);   /* the chosen row's blue, and the category's (below) */
 /* The chosen category's name on the strip, while the page has the pad: as the game's sub-page's name while its
  * list is chosen, white letters over the game's own violet haze (sprite HEAD_GLOW), the haze pulsing with the
@@ -1173,6 +1214,20 @@ static void page_piece(uint32_t *px, uint32_t id, float x, float y, float w, flo
     if (Y0 < 0) Y0 = 0;
     if (X1 > PAGE_TW) X1 = PAGE_TW;
     if (Y1 > PAGE_TH) Y1 = PAGE_TH;
+    /* (each column's texels and weight worked out once, not for every texel) */
+    static int cx0[PAGE_TW], cx1[PAGE_TW];
+    static float cax[PAGE_TW];
+    static uint8_t cin[PAGE_TW];
+    for (int X = X0; X < X1; X++) {
+        float fx = ((X + 0.5f) / k - x) / w;
+        cin[X] = fx >= 0 && fx <= 1;
+        float tx = (u0 + (u1 - u0) * fx) * g->w - 0.5f;
+        int ix = (int)floorf(tx);
+        cax[X] = tx - ix;
+        cx0[X] = ix < 0 ? 0 : ix >= g->w ? g->w - 1 : ix;
+        cx1[X] = ix + 1 < 0 ? 0 : ix + 1 >= g->w ? g->w - 1 : ix + 1;
+    }
+    const float tint[3] = { bright * s_tint[0], bright * s_tint[1], bright * s_tint[2] };
     for (int Y = Y0; Y < Y1; Y++) {
         float fy = ((Y + 0.5f) / k - y) / h;
         if (fy < 0 || fy > 1)
@@ -1180,37 +1235,42 @@ static void page_piece(uint32_t *px, uint32_t id, float x, float y, float w, flo
         if (flip)
             fy = 1 - fy;
         float ty = (v0 + (v1 - v0) * fy) * g->h - 0.5f;
+        const int iy = (int)floorf(ty);
+        const float ay = ty - iy;
+        const int sy0 = iy < 0 ? 0 : iy >= g->h ? g->h - 1 : iy, sy1 = iy + 1 < 0 ? 0 : iy + 1 >= g->h ? g->h - 1 : iy + 1;
+        const uint32_t *r0 = g->px + (size_t)sy0 * g->w, *r1 = g->px + (size_t)sy1 * g->w;
+        uint32_t *dst = px + (size_t)Y * PAGE_TW;
         for (int X = X0; X < X1; X++) {
-            float fx = ((X + 0.5f) / k - x) / w;
-            if (fx < 0 || fx > 1)
+            if (!cin[X])
                 continue;
-            float tx = (u0 + (u1 - u0) * fx) * g->w - 0.5f;
-            int ix = (int)floorf(tx), iy = (int)floorf(ty);
-            float ax = tx - ix, ay = ty - iy, acc[4] = { 0, 0, 0, 0 };
-            for (int j = 0; j < 2; j++)
-                for (int i = 0; i < 2; i++) {
-                    int sx = ix + i, sy = iy + j;
-                    sx = sx < 0 ? 0 : sx >= g->w ? g->w - 1 : sx;
-                    sy = sy < 0 ? 0 : sy >= g->h ? g->h - 1 : sy;
-                    uint32_t c = g->px[sy * g->w + sx];
-                    float wgt = (i ? ax : 1 - ax) * (j ? ay : 1 - ay), a = (c >> 24) / 255.0f * wgt;
-                    acc[0] += a;
-                    acc[1] += (c >> 16 & 255) * a;
-                    acc[2] += (c >> 8 & 255) * a;
-                    acc[3] += (c & 255) * a;
-                }
+            const float ax = cax[X];
+            const uint32_t c4[4] = { r0[cx0[X]], r0[cx1[X]], r1[cx0[X]], r1[cx1[X]] };
+            const float wg[4] = { (1 - ax) * (1 - ay), ax * (1 - ay), (1 - ax) * ay, ax * ay };
+            float acc[4] = { 0, 0, 0, 0 };
+            for (int q = 0; q < 4; q++) {
+                const uint32_t c = c4[q];
+                const float a = (c >> 24) * (1 / 255.0f) * wg[q];
+                acc[0] += a;
+                acc[1] += (c >> 16 & 255) * a;
+                acc[2] += (c >> 8 & 255) * a;
+                acc[3] += (c & 255) * a;
+            }
             if (acc[0] <= 0.002f)
                 continue;
-            float a = acc[0] > 1 ? 1 : acc[0];
+            const float a = acc[0] > 1 ? 1 : acc[0], inv = 1 / acc[0];
             uint32_t rgb = 0;
             for (int c = 0; c < 3; c++) {
-                float v = acc[1 + c] / acc[0] * bright * s_tint[c];
+                float v = acc[1 + c] * inv * tint[c];
                 rgb = rgb << 8 | (uint32_t)(v > 255 ? 255 : v);
             }
-            uint32_t d = px[Y * PAGE_TW + X];
+            const uint32_t d = dst[X];
+            if (!(d >> 24)) {                          /* (onto nothing: as it is) */
+                dst[X] = (uint32_t)lroundf(a * 255) << 24 | rgb;
+                continue;
+            }
             float da = (d >> 24) / 255.0f, oa = a + da * (1 - a);
             uint32_t mm = mix(d, rgb, a / oa);
-            px[Y * PAGE_TW + X] = (uint32_t)lroundf(oa * 255) << 24 | (mm & 0xFFFFFF);
+            dst[X] = (uint32_t)lroundf(oa * 255) << 24 | (mm & 0xFFFFFF);
         }
     }
 }
@@ -1502,8 +1562,10 @@ static void page_text_sh(uint32_t *px, uint8_t *m, const char *t, float x, float
     if (maxw <= 0)
         maxw = 4096;
     s_text_wide = s_sh_wide > 0 ? s_sh_wide : s_plates_options ? 1.0f : 1.06f;
-    page_text_fit(px, m, t, x + d, base + d, size, 0x000000, align, maxw / s_text_wide);
+    /* (the shadow from the letters' own mask, d to the nearest texel: the letters rasterized once, not twice) */
+    s_text_shadow = (int)lroundf(d * ((float)PAGE_TW / PAGE_W));
     page_text_fit(px, m, t, x, base, size, rgb, align, maxw / s_text_wide);
+    s_text_shadow = 0;
     s_text_wide = 1.0f;
 }
 
@@ -1808,6 +1870,30 @@ static void draw_page(int focused, int cat, int row)
     const int plates = piece_ok(0) && piece(0x187) && piece(0x186);
     s_glow_on = 0;
     s_more[0] = s_more[1] = 0;
+    /* The strip as drawn last, kept: drawn again only when what it shows changes (the category, the cursor on the
+     * page or not, the categories shown), not at each move along the rows */
+    #define SC_ROWS 80                                 /* (its texel rows: above the rows' plates) */
+    static struct {
+        int valid, key[8];
+        uint32_t px[PAGE_TW * SC_ROWS];
+        float cat_x[CATS][2], head[2], head_cx, head_tw;
+        int head_on, head_w, head_h;
+    } sc;
+    int sc_key[8] = { cat, focused, s_plates_options, plates, plate_kind(), s_game_font, 0, (int)(s_cap_h * 1000) };
+    for (int c = 0; c < CATS; c++)
+        sc_key[6] |= cat_shown(c) << c;
+    if (sc.valid && !memcmp(sc.key, sc_key, sizeof sc_key)) {
+        memcpy(px, sc.px, sizeof sc.px);
+        memcpy(s_cat_x, sc.cat_x, sizeof s_cat_x);
+        s_head[0] = sc.head[0];
+        s_head[1] = sc.head[1];
+        s_head_cx = sc.head_cx;
+        s_head_tw = sc.head_tw;
+        s_head_on = sc.head_on;
+        s_head_w = sc.head_w;
+        s_head_h = sc.head_h;
+        goto strip_done;
+    }
     /* The words at the size of the game's (the Weapon page's), or smaller until they fit with a fair gap */
     const float x0 = MX(86 + 16), room = MX(STRIP_X1M - 60) - x0;
     /* (as the game's sub-pages' names, measured on its Info page: its menu font a texel to a menu unit tall and
@@ -1864,6 +1950,7 @@ static void draw_page(int focused, int cat, int row)
     const int strip_h = AN_STRIP_Y1 - AN_STRIP_Y0;
     if (strip_h > 0 && strip_h <= AN_STRIP_MAX_H)
         memcpy(s_strip_bare, px + (size_t)AN_STRIP_Y0 * PAGE_TW, sizeof *px * PAGE_TW * (size_t)strip_h);
+    s_strip_bare_gen++;
     /* (the baseline: the game's letters' cells from 125.5 down, their capitals' foot that far in) */
     const float sbase = s_game_font && s_cap_h > 0 ? MY(125.5f + (s_cap_top + s_cap_h) * fs * 0.66f * PG_S / s_cap_h)
                                                    : MY(STRIP_YM + 22);
@@ -1917,6 +2004,18 @@ static void draw_page(int focused, int cat, int row)
         x += w + gap;
     }
 
+    memcpy(sc.px, px, sizeof sc.px);
+    memcpy(sc.key, sc_key, sizeof sc_key);
+    memcpy(sc.cat_x, s_cat_x, sizeof s_cat_x);
+    sc.head[0] = s_head[0];
+    sc.head[1] = s_head[1];
+    sc.head_cx = s_head_cx;
+    sc.head_tw = s_head_tw;
+    sc.head_on = s_head_on;
+    sc.head_w = s_head_w;
+    sc.head_h = s_head_h;
+    sc.valid = 1;
+strip_done:
     s_anim_src.px = px;
     s_anim_src.strip = 1;
     if (cat == CAT_CTL) {
@@ -1924,7 +2023,7 @@ static void draw_page(int focused, int cat, int row)
         s_anim_src.rows = CTL_SHOWN;
         s_anim_src.chosen = focused && row >= s_ctl_top && row < s_ctl_top + CTL_SHOWN ? row - s_ctl_top : -1;
         s_anim_src.x1 = PAGE_W;
-        upload(&s_tex[2], px);
+        page_upload(px);
         return;
     }
     s_anim_src.rows = SET_SHOWN;
@@ -1985,7 +2084,7 @@ static void draw_page(int focused, int cat, int row)
         page_more_at(px, mid, MY(L_Y0 + SET_SHOWN * L_PITCH + 4), 0);
     if (focused && row >= 0 && row < n)
         page_desc(px, m, s_help[s_cat_rows[cat][row]]);
-    upload(&s_tex[2], px);
+    page_upload(px);
 }
 
 
@@ -3132,8 +3231,10 @@ static int pt_ready(void)
         return 0;
     }
     uint32_t fmt_low = MEM32(hdr + 0xC) & 0xFF;
+    /* (the page: in its tiles, or the whole of it in one texture if they cannot be made; not both, the contiguous
+     *  memory is short) */
     if (!make_texture(&s_tex[0], w, h, fmt_low) || !make_texture(&s_tex[1], w, h, fmt_low) ||
-        !make_texture(&s_tex[2], PAGE_TW, PAGE_TH, fmt_low)) {
+        (!pgt_ready() && !make_texture(&s_tex[2], PAGE_TW, PAGE_TH, fmt_low))) {
         free(plate);
         return 0;
     }
@@ -3548,6 +3649,229 @@ static float an_row(int i, double t)
     return -1;
 }
 
+/* The slide drawn as slices of the page's texture, each a sprite of its own at its place, not as a page drawn
+ * again each frame: a page changed each frame was hashed, made and sent to the GPU again by the renderer each
+ * frame, and frames were dropped. The strip without its words (s_strip_bare) is a small texture of its own. */
+#define SL_SPRITE (PT_SPRITE + 0x40)
+#define SL_N 384
+#define SB_TEX (PT_TEX + 0x40)
+#define SB_TH 128                     /* (the bare strip's band, then the rows its words are on) */
+/* The page's texture in tiles, each a texture of its own: only those whose texels changed are sent again (a page
+ * of 4 MB taken in again by the renderer at each move of the cursor cost it a frame), and the empty ones not drawn */
+/* (each tile's texture a texel wider all round than its part of the page, with its neighbours' texels there: filtered
+ *  at its edges as the whole page would be, the tiles meet without a seam or a shift) */
+#define PGT_W 256                     /* its texture */
+#define PGT_H 128
+#define PGT_SW (PGT_W - 2)            /* its part of the page */
+#define PGT_SH (PGT_H - 2)
+#define PGT_C ((PAGE_TW + PGT_SW - 1) / PGT_SW)
+#define PGT_R ((PAGE_TH + PGT_SH - 1) / PGT_SH)
+#define PGT_N (PGT_C * PGT_R)
+#define PGT_TEX (PT_TEX + 0x50)       /* + its number */
+static GuestTex s_pgt_tex[PGT_N];
+static uint32_t s_pgt_entry[PGT_N];
+static uint8_t s_pgt_empty[PGT_N];
+static int s_pgt_ok = -1;
+static GuestTex s_sb_tex;
+static uint32_t s_sb_entry, s_sl_defs;
+static unsigned s_sb_gen = ~0u;
+static int s_sb_ok, s_sb_w0, s_sb_wn;   /* made; its words' rows: the band's from w0, wn of them, after the bare strip */
+static struct {
+    uint32_t tex;                     /* its texture's number */
+    int tw, th, z;                    /* that texture's texels */
+    float X0, X1, Y0, Y1, DX, DY;     /* its texels in it, and where (page texels) */
+    float alpha, al, ar;              /* its alpha, and times al at its left, ar at its right */
+    float fx, fy, w, h;               /* (page_sprite: its place's fraction of a unit, its size in the menu's units) */
+} s_sl[SL_N];
+static int s_sl_n;
+
+static int sl_ready(void)
+{
+    if (!s_sl_defs)
+        s_sl_defs = xbox_HeapAlloc(SL_N * 0x18, 8);
+    return s_sl_defs != 0;
+}
+
+static int pgt_ready(void)
+{
+    if (s_pgt_ok >= 0)
+        return s_pgt_ok;
+    s_pgt_ok = 0;
+    for (int i = 0; i < PGT_N; i++) {                  /* (their textures made once they have something: page_upload) */
+        if (!(s_pgt_entry[i] = xbox_HeapAlloc(8, 8)))
+            return 0;
+        MEM32(s_pgt_entry[i]) = MEM32(s_pgt_entry[i] + 4) = 0;
+        s_pgt_empty[i] = 1;
+    }
+    return s_pgt_ok = 1;
+}
+
+/* The page drawn (draw_page, the Exit page's): to its tiles, those changed only (or whole, without them) */
+static void page_upload(const uint32_t *px)
+{
+    if (!pgt_ready()) {
+        upload(&s_tex[2], px);
+        return;
+    }
+    static uint32_t last[PGT_N][PGT_W * PGT_H];
+    static uint8_t made[PGT_N];
+    static uint32_t tile[PGT_W * PGT_H];
+    for (int t = 0; t < PGT_N; t++) {
+        const int tx = t % PGT_C * PGT_SW - 1, ty = t / PGT_C * PGT_SH - 1;   /* (its texture's first texel's place) */
+        const int x0 = tx < 0 ? 0 : tx, x1 = tx + PGT_W > PAGE_TW ? PAGE_TW : tx + PGT_W;
+        memset(tile, 0, sizeof tile);
+        for (int y = 0; y < PGT_H; y++) {
+            const int Y = ty + y;
+            if (Y >= 0 && Y < PAGE_TH)
+                memcpy(tile + y * PGT_W + (x0 - tx), px + (size_t)Y * PAGE_TW + x0, sizeof *px * (size_t)(x1 - x0));
+        }
+        if (made[t] && !memcmp(tile, last[t], sizeof tile))
+            continue;
+        int empty = 1;
+        for (int i = 0; i < PGT_W * PGT_H && empty; i++)
+            empty = !(tile[i] >> 24);
+        memcpy(last[t], tile, sizeof tile);
+        made[t] = 1;
+        s_pgt_empty[t] = 1;
+        /* (a tile's texture made only once it has something: the page's lower part, under the screen's foot, never
+         *  has, and the contiguous memory is short) */
+        if (!s_pgt_tex[t].hdr) {
+            if (empty)
+                continue;
+            if (!make_texture(&s_pgt_tex[t], PGT_W, PGT_H, 0x2A)) {
+                static int told;
+                if (!told++)
+                    fprintf(stderr, "[SETTINGS] no memory for a part of the page's texture: it is left out\n");
+                continue;
+            }
+            MEM32(s_pgt_entry[t]) = MEM32(s_pgt_entry[t] + 4) = s_pgt_tex[t].hdr;
+        }
+        s_pgt_empty[t] = (uint8_t)empty;
+        upload(&s_pgt_tex[t], last[t]);
+    }
+}
+
+/* The bare strip's texture, rows of it, made again when the page was drawn again */
+static int sb_ready(int rows)
+{
+    if (rows <= 0 || rows >= SB_TH || rows > AN_STRIP_MAX_H)
+        return 0;
+    if (!s_sb_tex.hdr && !make_texture(&s_sb_tex, PAGE_TW, SB_TH, 0x2A))
+        return 0;
+    if (!s_sb_entry) {
+        s_sb_entry = xbox_HeapAlloc(8, 8);
+        if (!s_sb_entry)
+            return 0;
+        MEM32(s_sb_entry) = s_sb_tex.hdr;
+        MEM32(s_sb_entry + 4) = s_sb_tex.hdr;
+    }
+    if (s_sb_gen != s_strip_bare_gen) {
+        /* the strip without its words at the top; under it, a row left empty (filtered, the two did not bleed
+         * into each other), the rows its words are on alone (the page's texels where they differ from it) */
+        static uint32_t px[PAGE_TW * SB_TH];
+        memset(px, 0, sizeof px);
+        memcpy(px, s_strip_bare, sizeof *px * PAGE_TW * (size_t)rows);
+        const int y0 = AN_STRIP_Y0 > 0 ? AN_STRIP_Y0 : 0;
+        int w0 = rows, w1 = 0;
+        for (int y = 0; y < rows && s_anim_src.px; y++)
+            if (memcmp(s_anim_src.px + (size_t)(y0 + y) * PAGE_TW, s_strip_bare + (size_t)y * PAGE_TW, sizeof *px * PAGE_TW)) {
+                w0 = y < w0 ? y : w0;
+                w1 = y + 1;
+            }
+        s_sb_w0 = w0;
+        s_sb_wn = w1 > w0 ? w1 - w0 : 0;
+        s_sb_ok = rows + 1 + s_sb_wn <= SB_TH;
+        for (int y = 0; y < s_sb_wn && s_sb_ok; y++)
+            for (int x = 0; x < PAGE_TW; x++) {
+                const uint32_t f = s_anim_src.px[(size_t)(y0 + w0 + y) * PAGE_TW + x];
+                const uint32_t b = s_strip_bare[(size_t)(w0 + y) * PAGE_TW + x];
+                px[(size_t)(rows + 1 + y) * PAGE_TW + x] = f != b ? f : 0;
+            }
+        if (s_sb_ok)
+            upload(&s_sb_tex, px);
+        s_sb_gen = s_strip_bare_gen;
+    }
+    return s_sb_ok;
+}
+
+static void sl_put(uint32_t tex, int tw, int th, float X0, float X1, float Y0, float Y1, float DX, float DY,
+                   float alpha, float al, float ar, int z)
+{
+    if (X1 <= X0 || Y1 <= Y0 || s_sl_n >= SL_N)
+        return;
+    s_sl[s_sl_n].tex = tex;
+    s_sl[s_sl_n].tw = tw;
+    s_sl[s_sl_n].th = th;
+    s_sl[s_sl_n].z = z;
+    s_sl[s_sl_n].X0 = X0;
+    s_sl[s_sl_n].X1 = X1;
+    s_sl[s_sl_n].Y0 = Y0;
+    s_sl[s_sl_n].Y1 = Y1;
+    s_sl[s_sl_n].DX = DX;
+    s_sl[s_sl_n].DY = DY;
+    s_sl[s_sl_n].alpha = alpha;
+    s_sl[s_sl_n].al = al;
+    s_sl[s_sl_n].ar = ar;
+    s_sl_n++;
+}
+
+/* A part of the page (its texels X0-X1, Y0-Y1) drawn at (DX, DY) (page texels), or of the bare strip's: split over the
+ * tiles it lies on, the empty ones left out */
+static void sl_add(int bare, float X0, float X1, float Y0, float Y1, float DX, float DY, float alpha, float al,
+                   float ar, int z)
+{
+    if (X1 <= X0 || Y1 <= Y0)
+        return;
+    if (bare) {
+        sl_put(SB_TEX, PAGE_TW, SB_TH, X0, X1, Y0, Y1, DX, DY, alpha, al, ar, z);
+        return;
+    }
+    if (!pgt_ready()) {
+        sl_put(PT_TEX + 2, PAGE_TW, PAGE_TH, X0, X1, Y0, Y1, DX, DY, alpha, al, ar, z);
+        return;
+    }
+    for (int r = (int)(Y0 / PGT_SH); r < PGT_R && r * PGT_SH < Y1; r++)
+        for (int c = (int)(X0 / PGT_SW); c < PGT_C && c * PGT_SW < X1; c++) {
+            const int t = r * PGT_C + c;
+            if (s_pgt_empty[t])
+                continue;
+            const float x0 = fmaxf(X0, (float)(c * PGT_SW)), x1 = fminf(X1, (float)((c + 1) * PGT_SW));
+            const float y0 = fmaxf(Y0, (float)(r * PGT_SH)), y1 = fminf(Y1, (float)((r + 1) * PGT_SH));
+            if (x1 <= x0 || y1 <= y0)
+                continue;
+            const float tl = al + (ar - al) * (x0 - X0) / (X1 - X0), tr = al + (ar - al) * (x1 - X0) / (X1 - X0);
+            const float ox = (float)(c * PGT_SW - 1), oy = (float)(r * PGT_SH - 1);   /* (its texture's origin) */
+            sl_put(PGT_TEX + t, PGT_W, PGT_H, x0 - ox, x1 - ox, y0 - oy, y1 - oy, DX + (x0 - X0), DY + (y0 - Y0), alpha,
+                   tl, tr, z);
+        }
+}
+
+/* A slice's corners as the game made them (sub_002216B0): moved by its place's fraction, its alpha ramped */
+static void sl_verts(int i, uint32_t verts)
+{
+    float x0 = MEMF(verts), x1 = x0, y0 = MEMF(verts + 4), y1 = y0;
+    for (int v = 1; v < 4; v++) {
+        const float x = MEMF(verts + v * 28), y = MEMF(verts + v * 28 + 4);
+        x0 = fminf(x0, x);
+        x1 = fmaxf(x1, x);
+        y0 = fminf(y0, y);
+        y1 = fmaxf(y1, y);
+    }
+    const float sx = s_sl[i].w > 0 ? (x1 - x0) / s_sl[i].w : 0, sy = s_sl[i].h > 0 ? (y1 - y0) / s_sl[i].h : 0;
+    const int ramp = s_sl[i].al != 1 || s_sl[i].ar != 1;
+    for (int v = 0; v < 4; v++) {
+        const uint32_t q = verts + v * 28;
+        if (ramp) {
+            const float t = x1 > x0 ? (MEMF(q) - x0) / (x1 - x0) : 1;
+            const float m = s_sl[i].al + (s_sl[i].ar - s_sl[i].al) * t;
+            const uint32_t c = MEM32(q + 16);
+            MEM32(q + 16) = (uint32_t)lroundf((c >> 24) * m) << 24 | (c & 0xFFFFFF);
+        }
+        MEMF(q) += s_sl[i].fx * sx;
+        MEMF(q + 4) += s_sl[i].fy * sy;
+    }
+}
+
 /* Each frame a page is up (page: 0 Settings, 1 Exit; cat its category): its slide in, after the pause menu's
  * other tabs (or none), or its rows' at another category; returns 1 while it goes on (the page's texture is then
  * the moved one) */
@@ -3564,7 +3888,6 @@ static int page_anim(int page, int cat)
     static uint32_t last_frame;
     static int last_page = -1, last_cat = -1, on, strip;
     static double t0;
-    static uint32_t out[PAGE_TW * PAGE_TH];
     const uint64_t now = SDL_GetTicks64();
     const uint32_t gf = ngb_tab_game_frames();
     if (last_page < 0 || gf - last_frame >= 2 || page != last_page) {   /* (not drawn just before: the tab just chosen) */
@@ -3581,6 +3904,7 @@ static int page_anim(int page, int cat)
     s_an_rows = 0;
     s_an_sdx = 0;
     s_an_sa = 1;
+    s_sl_n = 0;
     if (!on || !s_anim_src.px)
         return 0;
     const double t = now / 1000.0 - t0;
@@ -3595,59 +3919,96 @@ static int page_anim(int page, int cat)
     going |= sv < 1;
     if (!going) {                                      /* (over: the page as it is) */
         on = 0;
-        upload(&s_tex[2], s_anim_src.px);
         return 0;
     }
-    memcpy(out, s_anim_src.px, sizeof out);
-    const int X1 = (int)(s_anim_src.x1 * k) < PAGE_TW ? (int)(s_anim_src.x1 * k) : PAGE_TW;
-    /* a band of texel rows Y0-Y1, moved left by d texels (its part left of XE) */
-    #define AN_BAND(Y0, Y1, d, XE)                                                                     \
-        for (int Y = (Y0) < 0 ? 0 : (Y0); Y < (Y1) && Y < PAGE_TH; Y++) {                            \
-            const uint32_t *src = s_anim_src.px + (size_t)Y * PAGE_TW;                                  \
-            uint32_t *dst = out + (size_t)Y * PAGE_TW;                                                  \
-            for (int X = 0; X < (XE); X++)                                                             \
-                dst[X] = X + (d) < (XE) ? src[X + (d)] : 0;                                            \
-        }
-    const int ch = s_anim_src.chosen;
-    for (int i = 0; i < s_anim_src.rows && i < 16; i++)
-        if (dx[i] > 0) {
-            const float y = MY(L_Y0) + i * MU(L_PITCH);
-            /* (selected plate spans [0.6, 33.0]; neighbours shift -3 above / +1 below, so bands never overlap) */
-            const float y0 = i == ch ? y + MU(0.4f)
-                           : (ch >= 0 && i < ch) ? y + MU(0.5f)
-                           : (ch >= 0 && i == ch + 1) ? y + MU(3.5f) : y + MU(1.0f);
-            const float y1 = i == ch ? y + MU(33.4f)
-                           : (ch >= 0 && i == ch - 1) ? y + MU(30.4f) : y + MU(L_PITCH + 1.0f);
-            AN_BAND((int)(y0 * k), (int)(y1 * k), (int)lroundf(dx[i] * k), X1);
-        }
-    if (sv < 1) {                                      /* the strip, all its length: in from the left, its words */
-        const float w = 1 - (sv < 0 ? 0 : sv), a = 0.08f + 0.92f * (1 - w);   /* fading in over it */
+    const int XE = (int)(s_anim_src.x1 * k) < PAGE_TW ? (int)(s_anim_src.x1 * k) : PAGE_TW;
+    const int SY0 = AN_STRIP_Y0 > 0 ? AN_STRIP_Y0 : 0, SY1 = AN_STRIP_Y1;
+    /* the strip: in from the left, its words fading in over it (the strip without them under, then with them at
+     * their alpha), and faded at the page's left as the page has it (a t * t ramp, in four straight pieces) */
+    if (sv < 1 && sb_ready(SY1 - SY0)) {
+        const float w = 1 - (sv < 0 ? 0 : sv), a = 0.08f + 0.92f * (1 - w);
         const int d = (int)lroundf(MU(300) * w * w * k);
         s_an_sdx = d / k;
         s_an_sa = a;
-        for (int Y = AN_STRIP_Y0; Y < AN_STRIP_Y1; Y++) {
-            const uint32_t *src = s_anim_src.px + (size_t)Y * PAGE_TW;
-            const uint32_t *bare = s_strip_bare + (size_t)(Y - AN_STRIP_Y0) * PAGE_TW;
-            uint32_t *dst = out + (size_t)Y * PAGE_TW;
-            for (int X = 0; X < PAGE_TW; X++) {
-                uint32_t c = 0;
-                if (X + d < PAGE_TW) {
-                    uint32_t f = src[X + d], b = bare[X + d];
-                    for (int sh = 0; sh < 32; sh += 8)
-                        c |= (uint32_t)lroundf((b >> sh & 255) + ((float)(f >> sh & 255) - (b >> sh & 255)) * a) << sh;
-                }
-                dst[X] = c;
+        const float F1 = fminf(MX(STRIP_X0M + 56) * k, (float)(PAGE_TW - d));
+        for (int layer = 0; layer < 2; layer++) {     /* the strip without its words, then its words alone */
+            const float sy0 = layer ? SY1 - SY0 + 1 : 0, sy1 = sy0 + (layer ? s_sb_wn : SY1 - SY0);
+            const float dy = (float)(SY0 + (layer ? s_sb_w0 : 0));
+            const float al = layer ? a : 1.0f;
+            const int z = layer ? 0x1CD : 0x1CC;
+            for (int q = 0; q < 4; q++) {
+                const float t0 = q / 4.0f, t1 = (q + 1) / 4.0f;
+                sl_add(1, d + F1 * t0, d + F1 * t1, sy0, sy1, F1 * t0, dy, al, t0 * t0, t1 * t1, z);
             }
+            sl_add(1, d + F1, (float)PAGE_TW, sy0, sy1, F1, dy, al, 1, 1, z);
         }
-        /* Keep the left fade anchored under the blade ornament while the strip slides in. */
-        page_fade_left(out, MX(STRIP_X0M), MX(STRIP_X0M + 56), MY(STRIP_YM), MY(L_Y0 - 19));
+    } else
+        sl_add(0, 0, PAGE_TW, (float)SY0, (float)SY1, 0, (float)SY0, 1, 1, 1, 0x1CC);
+    sl_add(0, 0, PAGE_TW, 0, (float)SY0, 0, 0, 1, 1, 1, 0x1CC);
+    /* the rows: each its band moved left (its part left of XE: past it, the description, left where it is), and
+     * what lies between them where it is */
+    const int ch = s_anim_src.chosen;
+    float below = (float)SY1, first = -1;
+    for (int i = 0; i < s_anim_src.rows && i < 16; i++) {
+        const float y = MY(L_Y0) + i * MU(L_PITCH);
+        /* (selected plate spans [0.6, 33.0]; neighbours shift -3 above / +1 below, so bands never overlap) */
+        const float y0 = i == ch ? y + MU(0.4f)
+                       : (ch >= 0 && i < ch) ? y + MU(0.5f)
+                       : (ch >= 0 && i == ch + 1) ? y + MU(3.5f) : y + MU(1.0f);
+        const float y1 = i == ch ? y + MU(33.4f)
+                       : (ch >= 0 && i == ch - 1) ? y + MU(30.4f) : y + MU(L_PITCH + 1.0f);
+        float Y0 = (float)(int)(y0 * k), Y1 = fminf((float)(int)(y1 * k), (float)PAGE_TH);
+        if (Y0 < below)
+            Y0 = below;
+        if (Y1 <= Y0)
+            continue;
+        if (first < 0) {
+            first = Y0;
+            sl_add(0, 0, PAGE_TW, below, Y0, 0, below, 1, 1, 1, 0x1CC);
+        } else
+            sl_add(0, 0, (float)XE, below, Y0, 0, below, 1, 1, 1, 0x1CC);
+        const int d = dx[i] > 0 ? (int)lroundf(dx[i] * k) : 0;
+        sl_add(0, (float)d, (float)XE, Y0, Y1, 0, Y0, 1, 1, 1, 0x1CC);
+        below = Y1;
     }
-    #undef AN_BAND
+    if (first >= 0)
+        sl_add(0, (float)XE, PAGE_TW, first, below, (float)XE, first, 1, 1, 1, 0x1CC);
+    sl_add(0, 0, PAGE_TW, below, PAGE_TH, 0, below, 1, 1, 1, 0x1CC);
     for (int i = 0; i < s_anim_src.rows && i < 16; i++)
         s_an_dx[i] = dx[i] > 0 ? dx[i] : 0;
     s_an_rows = s_anim_src.rows < 16 ? s_anim_src.rows : 16;
-    upload(&s_tex[2], out);
     return 1;
+}
+
+/* The page: whole (its tiles), or while it slides in, its slices (page_anim) */
+static void page_sprite(void)
+{
+    if (!sl_ready() || (!s_sl_n && !pgt_ready())) {
+        sprite(PT_SPRITE + 2, PG_X, PG_Y, 0x1CC, 0, PG_S, PG_S, 1.0f, 1.0f);
+        return;
+    }
+    if (!s_sl_n)                                       /* (still: the whole page, from its tiles) */
+        sl_add(0, 0, PAGE_TW, 0, PAGE_TH, 0, 0, 1, 1, 1, 0x1CC);
+    const float k = (float)PAGE_TW / PAGE_W, sc = PG_S / k;
+    for (int i = 0; i < s_sl_n; i++) {
+        const uint32_t d = s_sl_defs + i * 0x18;
+        const float tw = (float)s_sl[i].tw, th = (float)s_sl[i].th;
+        MEMF(d) = s_sl[i].X0 / tw;
+        MEMF(d + 4) = s_sl[i].Y0 / th;
+        MEMF(d + 8) = s_sl[i].X1 / tw;
+        MEMF(d + 12) = s_sl[i].Y1 / th;
+        MEM32(d + 0x10) = s_sl[i].tex;
+        MEM16(d + 0x14) = (uint16_t)s_sl[i].tw;        /* (its texture's size: the drawn size its texels' at sc) */
+        MEM16(d + 0x16) = (uint16_t)s_sl[i].th;
+        const float mx = PG_X + s_sl[i].DX / k * PG_S, my = PG_Y + s_sl[i].DY / k * PG_S;
+        const int xi = (int)floorf(mx), yi = (int)floorf(my);
+        s_sl[i].fx = mx - xi;                          /* (the sprite's place is whole units: the rest added to */
+        s_sl[i].fy = my - yi;                          /*  its corners, sl_verts, or the slices had seams) */
+        s_sl[i].w = (s_sl[i].X1 - s_sl[i].X0) * sc;    /* (its size as drawn: for sl_verts, before it is drawn) */
+        s_sl[i].h = (s_sl[i].Y1 - s_sl[i].Y0) * sc;
+        sprite(SL_SPRITE + i, xi, yi, s_sl[i].z, 0, sc, sc, 1.0f, s_sl[i].alpha);
+    }
+    s_sl_n = 0;
 }
 
 static void pt_draw(void)
@@ -3784,7 +4145,7 @@ static void pt_draw(void)
     }
     page_anim(0, s_cat);
     sel_glow(s_focus);                                 /* (the rows' blue moving with its row) */
-    sprite(PT_SPRITE + 2, PG_X, PG_Y, 0x1CC, 0, PG_S, PG_S, 1.0f, 1.0f);
+    page_sprite();
 }
 
 /* ---------- Are you sure? ---------- */
@@ -4876,7 +5237,7 @@ static void draw_exit_page(int focused, int row, int armed)
     s_anim_src.chosen = chosen;
     s_anim_src.strip = 0;
     s_anim_src.x1 = MX(DESC_X - 2);
-    upload(&s_tex[2], px);
+    page_upload(px);
 }
 
 static void pt_exit_draw(void)
@@ -4889,7 +5250,7 @@ static void pt_exit_draw(void)
         }
         page_anim(1, 0);                              /* (kept going: else, the box gone, it started again) */
         sel_glow(s_focus);
-        sprite(PT_SPRITE + 2, PG_X, PG_Y, 0x1CC, 0, PG_S, PG_S, 1.0f, 1.0f);
+        page_sprite();
         int r = ngb_confirm_tick();
         if (r == 1) {
             if (s_exit_row == 1)
@@ -4972,7 +5333,7 @@ static void pt_exit_draw(void)
     }
     page_anim(1, 0);
     sel_glow(s_focus);
-    sprite(PT_SPRITE + 2, PG_X, PG_Y, 0x1CC, 0, PG_S, PG_S, 1.0f, 1.0f);
+    page_sprite();
 }
 
 /* What the mouse points at: 0 the Settings page, 1 Exit's, 2 the box. */
@@ -6221,6 +6582,10 @@ loc_0021A960: ;
     }
     if ((eax & 0xFFFF) == OV_SPRITE && s_ov_def) {     /* Settings: the Controls panel */
         eax = s_ov_def;
+        esp += 4; return;
+    }
+    if ((eax & 0xFFFF) >= SL_SPRITE && (eax & 0xFFFF) < SL_SPRITE + SL_N && s_sl_defs) {   /* the page's slices */
+        eax = s_sl_defs + ((eax & 0xFFFF) - SL_SPRITE) * 0x18;
         esp += 4; return;
     }
     if ((eax & 0xFFFF) == GL_SPRITE && s_gl_def) {     /* the chosen row's blue */
@@ -7498,6 +7863,8 @@ void sub_002216B0(void)
         }
     }
     sprite_submit();
+    if (eax && (MEM32(p) & 0xFFFF) >= SL_SPRITE && (MEM32(p) & 0xFFFF) < SL_SPRITE + SL_N)
+        sl_verts((MEM32(p) & 0xFFFF) - SL_SPRITE, verts);   /* (the page's slices: their places to the fraction) */
     if (eax && s_ov_open > 0 && (MEM32(p) & 0xFFFF) != OV_SPRITE) {   /* the Controls panel: what is under it */
         float cx = (MEMF(verts) + MEMF(verts + 7 * 4)) / 2, cy = (MEMF(verts + 4) + MEMF(verts + 15 * 4)) / 2;
         if (cx >= 42 && cx < 690 && cy >= OV_Y - 8 && cy < OV_Y + OV_H * OV_S + 4)
@@ -7673,6 +8040,14 @@ loc_002216CD: ;
     }
     if (ecx == GL_TEX && s_gl_entry) {                 /* the chosen row's blue */
         ecx = s_gl_entry;
+        goto pt_entry;
+    }
+    if (ecx >= PGT_TEX && ecx < PGT_TEX + PGT_N && s_pgt_entry[ecx - PGT_TEX]) {   /* the page's tiles */
+        ecx = s_pgt_entry[ecx - PGT_TEX];
+        goto pt_entry;
+    }
+    if (ecx == SB_TEX && s_sb_entry) {                 /* the bare strip, for the slide */
+        ecx = s_sb_entry;
         goto pt_entry;
     }
     if (ecx == GH_TEX && s_gh_entry) {                 /* the chosen category's */
