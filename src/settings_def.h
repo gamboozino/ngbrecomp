@@ -132,7 +132,7 @@ typedef enum NgbSettingId {
     X(NGB_SET_FOV,         "Field of View",           "How much the camera shows in play, from top to bottom. 50 is the game's own (Original); the cutscenes keep it.") \
     X(NGB_SET_BOSSNAMES,   "Boss Names",              "The boss's name by its health bar in a boss fight: over its middle or at its left.") \
     X(NGB_SET_MENUASPECT,  "Menus and Screens",       "Corrected: the menus, chapter cards and other full screens in their own 3:2 shape on a wide screen, the sides filled.") \
-    X(NGB_SET_SKIPDEATH,   "Skip Death Screen",       "After dying, Continue is chosen at once and the stage starts again, as NG2's option.") \
+    X(NGB_SET_SKIPDEATH,   "Skip Death Screen",       "After dying, Continue is chosen at once and the stage starts again.") \
     X(NGB_SET_AUTOCHAPTER, "Auto Chapter Screen",     "The chapter card and the text after loading go on by themselves, without a button.") \
     X(NGB_SET_AUTOGUARD,   "Auto Guard",              "Ryu blocks every hit he could block, as if Block were pressed. For this session only.") \
     X(NGB_SET_KEEP60,      "Keep 60 FPS",             "On: the scenes the game shows at 30 FPS, such as the airship engines' sparks, shown at 60. The game's speed is the same.") \

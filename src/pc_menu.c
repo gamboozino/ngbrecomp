@@ -298,7 +298,7 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { T_SHURIKEN, "Shuriken Icon" },
     { D_SHURIKEN, "On: the HUD shows the Shuriken or Windmill Shuriken when one is equipped." },
     { T_SKIPDEATH, "Skip Death Screen" },
-    { D_SKIPDEATH, "After dying, Continue is chosen at once and the stage starts again, as NG2's option." },
+    { D_SKIPDEATH, "After dying, Continue is chosen at once and the stage starts again." },
     { T_AUTOCHAPTER, "Auto Chapter Screen" },
     { D_AUTOCHAPTER, "The chapter card and the text after loading go on by themselves, without a button." },
     { T_MUSICVOL, "Music Volume" },
