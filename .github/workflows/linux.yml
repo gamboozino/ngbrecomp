@@ -1,0 +1,45 @@
+name: Linux build check
+
+on:
+  push:
+    branches: ['**']   # not tags: a release's tag is a commit master already ran
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config clang \
+            libsdl2-dev libepoxy-dev libglib2.0-dev libgl-dev \
+            glslang-dev spirv-tools
+      - name: Fetch runtime dependencies
+        run: xboxrecomp/third_party/fetch.sh
+      - name: Compile runtime and non-generated src/
+        run: |
+          cmake -S . -B build/ci-check -G Ninja \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DNGB_COMPILE_CHECK=ON
+          cmake --build build/ci-check --target ngb_ci_check --parallel
+      - name: Build and run POSIX tests
+        run: |
+          for test in vcpu_posix veh_posix; do
+            cmake -S "xboxrecomp/tests/$test" -B "build/$test" -G Ninja \
+              -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Release
+            cmake --build "build/$test" --parallel
+            ctest --test-dir "build/$test" --output-on-failure --timeout 30
+          done
