@@ -16,8 +16,7 @@
 
 int xbox_mod_file(const char *rel, char *out, size_t n);   /* xboxrecomp kernel_path.c: a mod in a game file's place */
 
-int ngb_pc_setting(int which);
-void ngb_pc_set_setting(int which, int value);   /* src/ingame_menu.c */
+#include "ingame_menu.h"
 int ngb_ut_charging(void);   /* src/ut_charge.c */
 
 static SDL_SpinLock s_lock;

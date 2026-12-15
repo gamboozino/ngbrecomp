@@ -34,7 +34,7 @@ int ngb_camera_first_person(void)
  * block; the bows as the quick menu knows them, src/quick_select.c) and the first-person view up -- how a bow is
  * aimed -- with the HUD on. 2 for the Strongbow, whose arrows fly straight to the middle (#230), 1 another bow. The
  * renderer asks as each frame is presented (src/d3d/vk/backend.cpp), on the title's thread. */
-int ngb_pc_setting(int which);
+#include "ingame_menu.h"
 
 /* Right Stick Aims the Bow, getting to the aim (src/bindings.c): a bow equipped and its first-person view not up
  * yet. The game goes to that view when the left stick is pushed with the bow drawn; there the right stick's push

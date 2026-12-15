@@ -54,10 +54,12 @@
 #include "recomp_icall_feedback.h"
 #include "usb/ohci.h"
 #include "usb/usb_gamepad.h"
+#include "ingame_menu.h"
 extern void xbox_InputInit(void);
 #if defined(NGB_NV2A_VK)
 #include <SDL_locale.h>   /* SDL_GetPreferredLocales: the text language (#236); not SDL.h (its main) */
 #include "launcher.h"
+#include "texpack.h"
 #include "quick_select.h"
 
 /* Skip intro movie: see src/movie_skip.c. The kernel's open hook tells it
@@ -386,7 +388,6 @@ static LONG CALLBACK veh_handler(PEXCEPTION_POINTERS ep)
     /* The renderer could not start and is saying so: the other renderer's start-up on the PFIFO thread
      * crashing in the GPU's driver meanwhile (Mali, #196) ended the program before the message showed. That
      * message ends it; this thread waits. */
-    extern int ngb_renderer_fatal_elsewhere(void);
     if (ngb_renderer_fatal_elsewhere()) {
         fprintf(stderr, "[CRASH] at RIP=0x%llX while the renderer's message is up: this thread waits\n",
                 (unsigned long long)ep->ContextRecord->Rip);
@@ -887,7 +888,6 @@ static void *guest_main(void *unused)
                 g_apu_state ? "up" : "FAILED to initialise");
     }
     {
-        extern int ngb_pc_setting(int which);
         extern void ngb_audio_set_positional(int mode);
         extern void ngb_audio_set_output(int choice);
         extern void dsound_hle_set_hrtf_tables(uint32_t index, uint32_t filters);
@@ -1319,10 +1319,7 @@ int main(int argc, char **argv)
             strcat(dir, "/textures");
             setenv("NV2A_TEX_REPLACE", dir, 1);
         }
-        {
-            extern void pgraph_vk_texpack_set_enabled(bool enabled);
-            pgraph_vk_texpack_set_enabled(cfg.texture_packs != 0);
-        }
+        pgraph_vk_texpack_set_enabled(cfg.texture_packs != 0);
         if (!getenv("NV2A_SHADER_CACHE")) {
             /* Compiled shaders, so a new effect only stutters once. */
             const char *xdg = getenv("XDG_CACHE_HOME"), *home = ngb_home();

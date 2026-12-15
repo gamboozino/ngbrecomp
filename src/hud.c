@@ -12,7 +12,7 @@
 #define RECOMP_GENERATED_CODE
 #include "recomp_funcs.h"
 
-int ngb_pc_setting(int which);   /* src/ingame_menu.c: 24 the HUD shown */
+#include "ingame_menu.h"   /* 24 the HUD shown */
 /* This frame's run of it found play (src/pc_menu.c: such a frame is never a 2D screen; cleared at the frame's end) */
 volatile int ngb_hud_in_play;
 
@@ -52,7 +52,6 @@ void sub_001FA210(void)
     int on = ngb_pc_setting(24);
     static int hidden_for = -1;   /* the HUD off: whether the window showed then (-1: the HUD is on) */
     if (!MEM8(0xDB9AD5)) {
-        extern void ngb_karma_window_press(void);   /* src/ingame_menu.c */
         int shows = MEM16(0x8DB6DC) != 0 && MEM16(0x8DB6DC) != 7;
         if (!on && hidden_for < 0) {
             hidden_for = shows;

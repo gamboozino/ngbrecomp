@@ -42,6 +42,8 @@
 
 #include "xbox_memory_layout.h"   /* xbox_HeapAlloc, xbox_ContiguousAlloc */
 #include "launcher.h"                 /* ngb_vsync_name, ngb_vsync_step */
+#include "ingame_menu.h"
+#include "pause_tab.h"
 
 /* Rounding inline: built for any x86-64 (no SSE4.1), lroundf, floorf and floor were calls into the C library, made
  * for each texel of the page (and the letters' rasterizing), and drawing it took two frames */
@@ -61,12 +63,6 @@ static inline int ngb_iceil(double x) { int t = (int)x; return t < x ? t + 1 : t
 
 extern const unsigned char ngb_font_tab[], ngb_font_body[], ngb_font_label[];
 extern const unsigned int ngb_font_tab_len, ngb_font_body_len;
-
-int ngb_pc_setting(int which);
-int ngb_settings_size_count(int aspect);              /* src/launcher.c */
-void ngb_settings_size_at(int aspect, int i, int *w, int *h);   /* src/launcher.c */
-void ngb_pc_set_setting(int which, int value);
-int ngb_pc_setting_default(int which);   /* src/ingame_menu.c */
 
 #define PT_TAB      5             /* the tab's row: before Exit, which is 6 then */
 #define PT_SPRITE   0x7F00        /* our sprite ids: plate, glow, page */
@@ -88,107 +84,85 @@ int ngb_pc_setting_default(int which);   /* src/ingame_menu.c */
 
 /* ---------- the settings ---------- */
 
-/* The settings, numbered as ngb_pc_setting has them. */
-enum { S_RENDER, S_TEXTURE, S_SHADOW, S_DISPLAY, S_VSYNC, S_FPS, S_WINDOW, S_ASPECT,
-       S_SKIP, S_LAUNCHER, S_MSAA, S_HEALTH, S_NINPO, S_ESSENCE, S_ALLDIFF, S_SCARABS, S_ALLCOST, S_EXTRACOST,
-       S_GLOW, S_QUICKFREEZE, S_QUICKSCALE, S_INFITEMS, S_INFAMMO, S_POSAUDIO, S_HUD, S_AUDIOOUT,
-       S_MISSIONS, S_ARCADE, S_MOVIES, S_LOADDETAIL, S_RTHREAD, S_INTERCEPT, S_ALLWEAP,
-       S_ESSCHARGE, S_CUTSKIP, S_GPUDRV /* (Android, where both drivers work) */, S_RESPONSIVE, S_ALLARM, S_ALLSCROLL,
-       S_ONEHIT, S_INSTANT /* Cheats' Instant Charge (src/ut_charge.c, #52; Cheats' Unlocks row was 40) */,
-       S_HUDSTYLE, S_HUDASPECT, S_TALISMAN, S_CROSSHAIR, S_INTERP,
-       S_UNUSED46 /* (taken, with no row: cheats_unlocked, src/ingame_menu.c) */, S_SHURIKEN,
-       S_FOV = 51, S_BOSSNAMES, S_MENUASPECT,   /* Display's Field of View, Boss Names, Menus and Screens (#301) */
-       S_SKIPDEATH, S_AUTOCHAPTER,          /* Gameplay's Skip Death Screen, Auto Chapter Screen (src/death_screen.c) */
-       S_AUTOGUARD = 57,                    /* Cheats' Auto Guard (src/auto_guard.c, #142) */
-       S_KEEP60 = 58,                       /* Display's Keep 60 FPS (src/keep_60fps.c, #193) */
-       S_MUSICVOL = 60, S_SEVOL, S_VOICEVOL,   /* the game's own volumes (ngb_volume; 48-50 are the touch controls') */
-       S_TEXPACK = 63,                      /* Graphics' Texture Packs (texpack.c, #344) */
-       S_DEFAULTS, S_LOCKCHEATS,            /* not settings: a page's Default Settings, Cheats' Lock Cheats (A only) */
-       S_COUNT };
+/* The settings, aliased from settings_def.h (plus page-local actions). */
+enum {
+    S_RENDER      = NGB_SET_RENDER,
+    S_TEXTURE     = NGB_SET_TEXTURE,
+    S_SHADOW      = NGB_SET_SHADOW,
+    S_DISPLAY     = NGB_SET_DISPLAY,
+    S_VSYNC       = NGB_SET_VSYNC,
+    S_FPS         = NGB_SET_FPS,
+    S_WINDOW      = NGB_SET_WINDOW,
+    S_ASPECT      = NGB_SET_ASPECT,
+    S_SKIP        = NGB_SET_SKIP,
+    S_LAUNCHER    = NGB_SET_LAUNCHER,
+    S_MSAA        = NGB_SET_MSAA,
+    S_HEALTH      = NGB_SET_HEALTH,
+    S_NINPO       = NGB_SET_NINPO,
+    S_ESSENCE     = NGB_SET_ESSENCE,
+    S_ALLDIFF     = NGB_SET_ALLDIFF,
+    S_SCARABS     = NGB_SET_SCARABS,
+    S_ALLCOST     = NGB_SET_ALLCOST,
+    S_EXTRACOST   = NGB_SET_EXTRACOST,
+    S_GLOW        = NGB_SET_GLOW,
+    S_QUICKFREEZE = NGB_SET_QUICKFREEZE,
+    S_QUICKSCALE  = NGB_SET_QUICKSCALE,
+    S_INFITEMS    = NGB_SET_INFITEMS,
+    S_INFAMMO     = NGB_SET_INFAMMO,
+    S_POSAUDIO    = NGB_SET_POSAUDIO,
+    S_HUD         = NGB_SET_HUD,
+    S_AUDIOOUT    = NGB_SET_AUDIOOUT,
+    S_MISSIONS    = NGB_SET_MISSIONS,
+    S_ARCADE      = NGB_SET_ARCADE,
+    S_MOVIES      = NGB_SET_MOVIES,
+    S_LOADDETAIL  = NGB_SET_LOADDETAIL,
+    S_RTHREAD     = NGB_SET_RTHREAD,
+    S_INTERCEPT   = NGB_SET_INTERCEPT,
+    S_ALLWEAP     = NGB_SET_ALLWEAP,
+    S_ESSCHARGE   = NGB_SET_ESSCHARGE,
+    S_CUTSKIP     = NGB_SET_CUTSKIP,
+    S_GPUDRV      = NGB_SET_GPUDRV,
+    S_RESPONSIVE  = NGB_SET_RESPONSIVE,
+    S_ALLARM      = NGB_SET_ALLARM,
+    S_ALLSCROLL   = NGB_SET_ALLSCROLL,
+    S_ONEHIT      = NGB_SET_ONEHIT,
+    S_INSTANT     = NGB_SET_INSTANT,
+    S_HUDSTYLE    = NGB_SET_HUDSTYLE,
+    S_HUDASPECT   = NGB_SET_HUDASPECT,
+    S_TALISMAN    = NGB_SET_TALISMAN,
+    S_CROSSHAIR   = NGB_SET_CROSSHAIR,
+    S_INTERP      = NGB_SET_INTERP,
+    S_UNUSED46    = NGB_SET_CHEATS_UNLOCKED,
+    S_SHURIKEN    = NGB_SET_SHURIKEN,
+    S_FOV         = NGB_SET_FOV,
+    S_BOSSNAMES   = NGB_SET_BOSSNAMES,
+    S_MENUASPECT  = NGB_SET_MENUASPECT,
+    S_SKIPDEATH   = NGB_SET_SKIPDEATH,
+    S_AUTOCHAPTER = NGB_SET_AUTOCHAPTER,
+    S_AUTOGUARD   = NGB_SET_AUTOGUARD,
+    S_KEEP60      = NGB_SET_KEEP60,
+    S_MUSICVOL    = NGB_SET_MUSICVOL,
+    S_SEVOL       = NGB_SET_SEVOL,
+    S_VOICEVOL    = NGB_SET_VOICEVOL,
+    S_TEXPACK     = NGB_SET_TEXPACK,
+    S_DEFAULTS    = NGB_SET_COUNT,
+    S_LOCKCHEATS,            /* not settings: a page's Default Settings, Cheats' Lock Cheats (A only) */
+    S_COUNT
+};
 #define IS_ACTION(s) ((s) == S_DEFAULTS || (s) == S_LOCKCHEATS)
 #define IS_VOL(s) ((s) >= S_MUSICVOL && (s) <= S_VOICEVOL)
 
 static const char *const s_label[S_COUNT] = {
-    "Render Resolution", "Anisotropic Filtering", "Shadow Resolution",
-    "Display", "V-Sync", "FPS Counter", "Window Size", "Aspect Ratio",
-    "Skip Intros", "Settings at Startup", "Anti-Aliasing (MSAA)",
-    "Infinite Health", "Infinite Ninpo", "Infinite Essence", "All Difficulties",
-    "Golden Scarabs", "All Costumes", "Extra Costume", "Bloom", "Quick Menu Pause",
-    "Quick Menu", "Infinite Items", "Infinite Projectiles", "Positional Audio", "HUD",
-    "Audio Output", "Missions", "Arcade Ninja Gaiden", "Movie Theater", "Lower Detail Under Load",
-    "Multithreaded Renderer", "Intercept", "All Weapons", "Essence-Only Charging", "Skip Any Cutscene", "GPU Driver",
-    "Responsive Menus", "All Armlets", "All Scrolls",
-    "One Hit Kill", "", "HUD Style", "HUD Aspect", "Talisman of Rebirth",
-    "Bow Crosshair", "Frame Interpolation", "", "Shuriken Icon",
-    [S_FOV] = "Field of View", [S_BOSSNAMES] = "Boss Names", [S_MENUASPECT] = "Menus and Screens",
-    [S_SKIPDEATH] = "Skip Death Screen", [S_AUTOCHAPTER] = "Auto Chapter Screen",
-    [S_AUTOGUARD] = "Auto Guard", [S_INSTANT] = "Instant Charge",
-    [S_KEEP60] = "Keep 60 FPS",
-    [S_MUSICVOL] = "Music Volume", [S_SEVOL] = "Sound Effects Volume", [S_VOICEVOL] = "Voice Volume",
-    [S_TEXPACK] = "Texture Packs",
-    [S_DEFAULTS] = "Default Settings", [S_LOCKCHEATS] = "Lock Cheats",
+#define NGB_X_LABEL(id, label, help) [id] = label,
+    NGB_SETTINGS_MENU_TABLE(NGB_X_LABEL)
+#undef NGB_X_LABEL
+    [S_DEFAULTS] = "Default Settings",
+    [S_LOCKCHEATS] = "Lock Cheats",
 };
 static const char *const s_help[S_COUNT] = {
-    "Draws the game at a multiple of the console's resolution.",
-    "Keeps textures sharp at an angle. Off: the console's filtering.",
-    "The detail of the characters' shadows; 1x is the console's.",
-    "A window, the whole screen, or a window without a frame.",
-    "No tearing. Mailbox: least delay. FIFO: steadiest. Adaptive: a late frame goes at once.",
-    "Frames per second, in the corner of the screen.",
-    "The size of the window when not full screen.",
-    "The shape of the picture and the window sizes offered.",
-    "Starts at the title screen. From the next start.",
-    "The settings screen before the game. From the next start.",
-    "Smooths the edges of the 3D: 2x to 8x samples a pixel.",
-    "Ryu's health stays full. For this session only.",
-    "Ninpo is always ready. For this session only.",
-    "As much essence as can be held. For this session only.",
-    "Every difficulty at New Game, Ninja Dog to Master Ninja.",
-    "All 50: Muramasa gives every reward. For this session only.",
-    "Every costume at the Costume Selection, and three it never offers.",
-    "Costumes in the game it never offers. From the next area.",
-    "The game's glow around bright things, steady and even at any resolution.",
-    "The game pauses while the quick menu is open (once Ryu's action ends).",
-    "A d-pad menu of weapons, Ninpo and items (Up and Down open it), at this size.",
-    "Healing items, talismans and jewels are not used up. For this session only.",
-    "Shuriken, smoke bombs, arrows and spears are not used up. For this session only.",
-    "Sounds placed around you. Console: as on the Xbox. Mixed: brighter, easier to place. Clear: by level only.",
-    "The health and Ninpo bar, weapons and the rest drawn over play. Off: a clear screen.",
-    "Speakers. Auto: 5.1 when the output device has 5.1 or 7.1 channels, else stereo. Needs a restart of the game.",
-    "MISSIONS in the main menu without earning it.",
-    "ARCADE NINJA GAIDEN in the main menu without earning it.",
-    "MOVIE THEATER in the main menu without earning it.",
-    "Eases off detail when busy, as on the Xbox; Ryu's shadow may flicker.",
-    "Drawing on a thread of its own, for slower CPUs. Needs restart.",
-    "Tap guard as a hit lands to turn it aside (the Hurricane Pack's move Black left out).",
-    "Every weapon, at Level 1 or at its highest level, with its ammunition. Turned off, they are taken back.",
-    "Holding attack no longer charges an Ultimate Technique: only absorbing essence does.",
-    "Start skips any movie or in-game cutscene, watched before or not. Off: as on the Xbox.",
-    "Phone: the phone's own Vulkan driver. Turnip: Mesa's, built into the app. Needs a restart of the game.",
-    "Start at the title, in a cutscene's opening wait and after equipping in the pause menu works at once.",
-    "Every armlet and band. Turned off, they are taken back.",
-    "The Izuna Drop, Counter Attack and Guillotine Throw scrolls. Turned off, they are taken back.",
-    "Any hit that hurts an enemy or a boss kills it. For this session only.",
-    "",
-    "Compact: the health bar, weapon and karma window smaller and nearer the screen's corners.",
-    "Corrected: the HUD in its own shape on a wide screen, not stretched across it.",
-    "Off: a Talisman of Rebirth is never used; at no health Ryu dies, the talismans kept.",
-    "On: a dot in the middle of the screen while aiming a bow in first person.",
-    "Experimental. Pictures between the game's frames, on a 120 Hz or faster display.",
-    "",
-    "On: the HUD shows the Shuriken or Windmill Shuriken when one is equipped.",
-    [S_FOV] = "How much the camera shows in play, from top to bottom. 50 is the game's own (Original); the cutscenes keep it.",
-    [S_BOSSNAMES] = "The boss's name by its health bar in a boss fight: over its middle or at its left.",
-    [S_MENUASPECT] = "Corrected: the menus, chapter cards and other full screens in their own 3:2 shape on a wide screen, the sides filled.",
-    [S_SKIPDEATH] = "After dying, Continue is chosen at once and the stage starts again, as NG2's option.",
-    [S_AUTOCHAPTER] = "The chapter card and the text after loading go on by themselves, without a button.",
-    [S_AUTOGUARD] = "Ryu blocks every hit he could block, as if Block were pressed. For this session only.",
-    [S_INSTANT] = "Ultimate Techniques charge at once, to the strongest the weapon has. For this session only.",
-    [S_KEEP60] = "On: the scenes the game shows at 30 FPS, such as the airship engines' sparks, shown at 60. The game's speed is the same.",
-    [S_MUSICVOL] = "Sets the music volume.",       /* (the game's own words, OPTIONS' Audio Settings) */
-    [S_SEVOL] = "Sets the sound effects volume.",
-    [S_VOICEVOL] = "Sets the voice volume.",
-    [S_TEXPACK] = "Uses custom textures from the textures folder. Off: the game's original textures.",
+#define NGB_X_HELP(id, label, help) [id] = help,
+    NGB_SETTINGS_MENU_TABLE(NGB_X_HELP)
+#undef NGB_X_HELP
     [S_DEFAULTS] = "Every setting on this page as it was at the first start.",
     [S_LOCKCHEATS] = "Turns every cheat and unlock off, and hides Cheats until \"Do you want to use cheats?\" "
                      "in RECOMP SETTINGS is answered Yes again.",
@@ -3600,8 +3574,6 @@ static void ctl_mouse(int r, int *row)
     if (c < 3 && CTL_IS_BIND(rr) && !(c == 2 && ngb_bind_pad_fixed(rr - CTL_BIND0)))
         s_ctl_col = c;
 }
-
-void ngb_cheats_lock(void);
 
 /* A page's Default Settings (its settings as at the first start) or Cheats' Lock Cheats */
 static void page_action(int set)
@@ -7831,14 +7803,12 @@ void sub_002216B0(void)
             def = 0;
     }
     if (!def && (MEM32(p) & 0xFFFF) == 0xC5) {        /* the title's PRESS START BUTTON */
-        extern void ngb_title_seen(void);              /* (src/ingame_menu.c: Return to Main Menu) */
         extern void ngb_responsive_title(void);
-        ngb_title_seen();
+        ngb_title_seen();                              /* (src/ingame_menu.c: Return to Main Menu) */
         ngb_responsive_title();                        /* (src/responsive.c: Start taken at once) */
     }
     if (!def && (MEM32(p) & 0xFFFF) == 0x146) {       /* GAME OVER's words: Menus and Screens boxes the screen from its */
-        extern void ngb_gameover_seen(void);           /* first frame, over the dying game (src/ingame_menu.c) */
-        ngb_gameover_seen();
+        ngb_gameover_seen();                           /* first frame, over the dying game (src/ingame_menu.c) */
     }
     ngb_gp_poll();                                     /* the game's art for the prompts, once loaded */
     ps_check(MEM32(p) & 0xFFFF);                       /* a PlayStation pad's buttons (#113) */

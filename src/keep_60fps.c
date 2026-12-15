@@ -18,7 +18,7 @@
 #define RECOMP_GENERATED_CODE
 #include "recomp_funcs.h"
 
-int ngb_pc_setting(int which);   /* src/ingame_menu.c: 58 Keep 60 FPS */
+#include "ingame_menu.h"   /* 58 Keep 60 FPS */
 
 static int s_held;   /* a half-rate frame shown at full rate since the option was last seen off */
 

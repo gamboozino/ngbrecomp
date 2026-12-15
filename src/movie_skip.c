@@ -32,7 +32,7 @@ int ngb_skip_intro;
 static volatile int s_skip_current;
 static int s_released;   /* the buttons let go since this movie began */
 int ngb_skip_button(void);
-int ngb_pc_setting(int which);   /* src/ingame_menu.c: 34 Skip Any Cutscene */
+#include "ingame_menu.h"   /* 34 Skip Any Cutscene */
 
 void ngb_movie_read(const char *host_path)
 {

@@ -28,6 +28,7 @@
 #include <unistd.h>
 
 #include "xbox_memory_layout.h"
+#include "ingame_menu.h"
 
 /* A debugging option from the environment, read once (these are asked per sprite or per frame). */
 #define ENV_ONCE(name) (__extension__({ static const char *v_ = (const char *)1; \
@@ -41,7 +42,6 @@
 static void text_language_tick(void)
 {
     extern uint32_t xbox_XcLanguage;   /* (ULONG: 32 bits everywhere) */
-    extern void ngb_text_language_chosen(int japanese);
     static int armed, last;
     uint32_t v = *(volatile uint32_t *)XBOX_PTR(0x00DB9890u);
     int boot = xbox_XcLanguage == 2 ? 0 : 1;
@@ -1570,7 +1570,7 @@ void ngb_aspect_frame_end(void);   /* src/pc_menu.c */
 void ngb_frame_tick(void)
 {
     { extern void ngb_menu_frame(void); ngb_menu_frame(); }   /* src/menu_mouse.c: the frames, for the controls */
-    { extern void ngb_tab_game_frame(void); ngb_tab_game_frame(); }   /* src/ingame_menu.c: the pause tab's page (#261) */
+    ngb_tab_game_frame();   /* src/ingame_menu.c: the pause tab's page (#261) */
     { extern void ngb_camera_frame(void); ngb_camera_frame(); }   /* src/camera.c: which view the stick turns */
     { extern void ngb_quick_tick(void); ngb_quick_tick(); }
     { extern void ngb_volume_tick(void); ngb_volume_tick(); }   /* src/pause_tab.c: a volume changed there, saved */
@@ -1742,8 +1742,6 @@ void sub_001DB520(void)
 /* Talisman of Rebirth (Gameplay, setting 43): sub_002FD3E0 is asked, as Ryu's health reaches 0, whether he
  * dies (al 1); with a Talisman of Rebirth (item 0xFB, counted by sub_001542C0) it brings him back
  * (sub_002FD470) and takes one away (al 0). Off: never used, Ryu dies with them kept. */
-int ngb_pc_setting(int which);
-
 /**
  * sub_002FD3E0
  * Original: 0x002FD3E0 - 0x002FD46A (138 bytes, 55 insns)

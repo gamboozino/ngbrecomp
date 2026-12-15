@@ -145,8 +145,7 @@ static const struct { int edge; float x, y, r; } s_classic[NCTRL] = {
                                                  * clear of Start on a less wide screen) */
 };
 #define CLASSIC_KNOB 0.12f                        /* the right stick's knob in Classic, its ring smaller (#285) */
-int ngb_pc_setting(int which);                    /* src/ingame_menu.c (48: the touch layout) */
-void ngb_pc_set_setting(int which, int value);
+#include "ingame_menu.h"                    /* 48: the touch layout */
 #pragma weak ngb_pc_setting
 #pragma weak ngb_pc_set_setting
 static int s_layout = -1, s_layout_save;          /* 0 the default, 1 Classic (under s_lock); to be saved */

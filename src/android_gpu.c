@@ -239,8 +239,7 @@ static PFN_vkGetInstanceProcAddr own_driver(const char *file)
 
 /* ---- Graphics > GPU Driver, where both drivers work ---- */
 
-int ngb_pc_setting(int which);                   /* src/ingame_menu.c: 35 GPU Driver, 0 the phone's, 1 Turnip */
-void ngb_pc_set_setting(int which, int value);
+#include "ingame_menu.h"                   /* 35 GPU Driver, 0 the phone's, 1 Turnip */
 #pragma weak ngb_pc_setting                      /* (the arcade's programs have no settings: the phone's driver) */
 #pragma weak ngb_pc_set_setting
 

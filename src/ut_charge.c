@@ -21,7 +21,7 @@
 #define RECOMP_GENERATED_CODE
 #include "recomp_funcs.h"
 
-int ngb_pc_setting(int which);   /* src/ingame_menu.c: 33 Essence-Only Charging, 40 Instant Charge */
+#include "ingame_menu.h"   /* 33 Essence-Only Charging, 40 Instant Charge */
 extern ptrdiff_t g_xbox_mem_offset;
 
 /* Whether Ryu is in the charging action now (kind 0xB9, the byte at the player block's +4). D-Pad Camera

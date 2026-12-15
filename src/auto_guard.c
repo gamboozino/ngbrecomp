@@ -17,7 +17,7 @@
 #define RECOMP_GENERATED_CODE
 #include "recomp_funcs.h"
 
-int ngb_pc_setting(int which);   /* src/ingame_menu.c: 57 Auto Guard (a cheat) */
+#include "ingame_menu.h"   /* 57 Auto Guard (a cheat) */
 
 static uint32_t s_could;   /* the player block that could block this tick, 0 none */
 

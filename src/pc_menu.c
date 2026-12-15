@@ -39,14 +39,9 @@
 #include "xbox_memory_layout.h"   /* xbox_HeapAlloc: guest memory */
 #include "port.h"
 #include "launcher.h"                 /* ngb_vsync_name, ngb_vsync_step */
-
-/* Settings, from src/ingame_menu.c: 0 render scale (1-8), 1 smooth
- * texture filtering, 2 shadow map scale (1, 2, 4, 8), 3 fullscreen,
- * 4 V-Sync, 5 the FPS counter, 6 the window size, 7 the aspect ratio. */
-int ngb_pc_setting(int which);
-void ngb_pc_set_setting(int which, int value);
-int ngb_settings_size_count(int aspect);   /* src/launcher.c */
-void ngb_settings_size_at(int aspect, int i, int *w, int *h);
+#include "ingame_menu.h"
+#include "pause_tab.h"
+#include "pc_menu.h"
 
 #define MENU_STATE 0xDA41D0       /* the Options menu: page, row, ... */
 #define PAGE_GFX   10             /* ours: Graphics, Display, Sound, Gameplay, Cheats, Controls */
@@ -117,7 +112,6 @@ static struct { const uint8_t *kinds; int n; } s_ours[N_OURS] = {
     { s_rows_ctrl, (int)sizeof s_rows_ctrl },
 };
 static void pc_page_defaults(int page);
-void ngb_cheats_lock(void);   /* src/ingame_menu.c */
 #define N_WS  (int)sizeof s_rows_ws
 #define N_STD (int)sizeof s_rows_std
 
@@ -632,7 +626,6 @@ static void pc_menu_init(void)
 
 /* At startup, before the game runs: the Options menu reads the page table
  * once when it opens. */
-void ngb_pause_tab_init(void);   /* src/pause_tab.c */
 void ngb_general_page_init(void);   /* src/main_menu.c */
 int ngb_general_no_flag(void);
 
@@ -1697,24 +1690,67 @@ loc_00180241: ;
  * CC: cdecl, 0 params, returns int_or_void
  * Frame: standard_frame
  */
-/* Our rows' settings (the numbers ngb_pc_setting has), + 1: 0 none */
+/* Our rows' settings (NgbSettingId + 1; 0 none) */
 static const uint8_t s_kind_setting[] = {
-    [ROW_RENDER] = 1, [ROW_TEXTURE] = 2, [ROW_SHADOW] = 3, [ROW_DISPLAY] = 4, [ROW_VSYNC] = 5, [ROW_FPS] = 6,
-    [ROW_WINDOW] = 7, [ROW_ASPECT] = 8, [ROW_SKIP] = 9, [ROW_LAUNCHER] = 10, [ROW_MSAA] = 11, [ROW_HEALTH] = 12,
-    [ROW_NINPO] = 13, [ROW_ESSENCE] = 14, [ROW_ALLDIFF] = 15, [ROW_SCARABS] = 16, [ROW_ALLCOST] = 17,
-    [ROW_EXTRACOST] = 18, [ROW_GLOW] = 19, [ROW_QUICKFREEZE] = 20, [ROW_QUICKSCALE] = 21, [ROW_INFITEMS] = 22,
-    [ROW_INFAMMO] = 23, [ROW_POSAUDIO] = 24, [ROW_HUD] = 25, [ROW_AUDIOOUT] = 26, [ROW_MISSIONS] = 27,
-    [ROW_ARCADE] = 28, [ROW_MOVIES] = 29, [ROW_LOADDETAIL] = 30, [ROW_RTHREAD] = 31, [ROW_INTERCEPT] = 32,
-    [ROW_ALLWEAP] = 33, [ROW_ESSCHARGE] = 34, [ROW_CUTSKIP] = 35, [ROW_RESPONSIVE] = 37, [ROW_ALLARM] = 38,
-    [ROW_ALLSCROLL] = 39, [ROW_ONEHIT] = 40, [ROW_HUDSTYLE] = 42, [ROW_HUDASPECT] = 43, [ROW_TALISMAN] = 44,
-    [ROW_CROSSHAIR] = 45, [ROW_INTERP] = 46, [ROW_SHURIKEN] = 48, [ROW_MUSICVOL] = 61, [ROW_SEVOL] = 62,
-    [ROW_VOICEVOL] = 63, [ROW_FOV] = 52, [ROW_BOSSNAMES] = 53, [ROW_MENUASPECT] = 54,
-    [ROW_SKIPDEATH] = 55, [ROW_AUTOCHAPTER] = 56, [ROW_AUTOGUARD] = 58,
-    [ROW_KEEP60] = 59, [ROW_GPUDRV] = 36, [ROW_INSTANT] = 41, [ROW_TEXPACK] = 64,
+    [ROW_RENDER]      = NGB_SET_RENDER + 1,
+    [ROW_TEXTURE]     = NGB_SET_TEXTURE + 1,
+    [ROW_SHADOW]      = NGB_SET_SHADOW + 1,
+    [ROW_DISPLAY]     = NGB_SET_DISPLAY + 1,
+    [ROW_VSYNC]       = NGB_SET_VSYNC + 1,
+    [ROW_FPS]         = NGB_SET_FPS + 1,
+    [ROW_WINDOW]      = NGB_SET_WINDOW + 1,
+    [ROW_ASPECT]      = NGB_SET_ASPECT + 1,
+    [ROW_SKIP]        = NGB_SET_SKIP + 1,
+    [ROW_LAUNCHER]    = NGB_SET_LAUNCHER + 1,
+    [ROW_MSAA]        = NGB_SET_MSAA + 1,
+    [ROW_HEALTH]      = NGB_SET_HEALTH + 1,
+    [ROW_NINPO]       = NGB_SET_NINPO + 1,
+    [ROW_ESSENCE]     = NGB_SET_ESSENCE + 1,
+    [ROW_ALLDIFF]     = NGB_SET_ALLDIFF + 1,
+    [ROW_SCARABS]     = NGB_SET_SCARABS + 1,
+    [ROW_ALLCOST]     = NGB_SET_ALLCOST + 1,
+    [ROW_EXTRACOST]   = NGB_SET_EXTRACOST + 1,
+    [ROW_GLOW]        = NGB_SET_GLOW + 1,
+    [ROW_QUICKFREEZE] = NGB_SET_QUICKFREEZE + 1,
+    [ROW_QUICKSCALE]  = NGB_SET_QUICKSCALE + 1,
+    [ROW_INFITEMS]    = NGB_SET_INFITEMS + 1,
+    [ROW_INFAMMO]     = NGB_SET_INFAMMO + 1,
+    [ROW_POSAUDIO]    = NGB_SET_POSAUDIO + 1,
+    [ROW_HUD]         = NGB_SET_HUD + 1,
+    [ROW_AUDIOOUT]    = NGB_SET_AUDIOOUT + 1,
+    [ROW_MISSIONS]    = NGB_SET_MISSIONS + 1,
+    [ROW_ARCADE]      = NGB_SET_ARCADE + 1,
+    [ROW_MOVIES]      = NGB_SET_MOVIES + 1,
+    [ROW_LOADDETAIL]  = NGB_SET_LOADDETAIL + 1,
+    [ROW_RTHREAD]     = NGB_SET_RTHREAD + 1,
+    [ROW_INTERCEPT]   = NGB_SET_INTERCEPT + 1,
+    [ROW_ALLWEAP]     = NGB_SET_ALLWEAP + 1,
+    [ROW_ESSCHARGE]   = NGB_SET_ESSCHARGE + 1,
+    [ROW_CUTSKIP]     = NGB_SET_CUTSKIP + 1,
+    [ROW_GPUDRV]      = NGB_SET_GPUDRV + 1,
+    [ROW_RESPONSIVE]  = NGB_SET_RESPONSIVE + 1,
+    [ROW_ALLARM]      = NGB_SET_ALLARM + 1,
+    [ROW_ALLSCROLL]   = NGB_SET_ALLSCROLL + 1,
+    [ROW_ONEHIT]      = NGB_SET_ONEHIT + 1,
+    [ROW_INSTANT]     = NGB_SET_INSTANT + 1,
+    [ROW_HUDSTYLE]    = NGB_SET_HUDSTYLE + 1,
+    [ROW_HUDASPECT]   = NGB_SET_HUDASPECT + 1,
+    [ROW_TALISMAN]    = NGB_SET_TALISMAN + 1,
+    [ROW_CROSSHAIR]   = NGB_SET_CROSSHAIR + 1,
+    [ROW_INTERP]      = NGB_SET_INTERP + 1,
+    [ROW_SHURIKEN]    = NGB_SET_SHURIKEN + 1,
+    [ROW_FOV]         = NGB_SET_FOV + 1,
+    [ROW_BOSSNAMES]   = NGB_SET_BOSSNAMES + 1,
+    [ROW_MENUASPECT]  = NGB_SET_MENUASPECT + 1,
+    [ROW_SKIPDEATH]   = NGB_SET_SKIPDEATH + 1,
+    [ROW_AUTOCHAPTER] = NGB_SET_AUTOCHAPTER + 1,
+    [ROW_AUTOGUARD]   = NGB_SET_AUTOGUARD + 1,
+    [ROW_KEEP60]      = NGB_SET_KEEP60 + 1,
+    [ROW_MUSICVOL]    = NGB_SET_MUSICVOL + 1,
+    [ROW_SEVOL]       = NGB_SET_SEVOL + 1,
+    [ROW_VOICEVOL]    = NGB_SET_VOICEVOL + 1,
+    [ROW_TEXPACK]     = NGB_SET_TEXPACK + 1,
 };
-int ngb_pc_setting_default(int which);   /* src/ingame_menu.c */
-void ngb_cheats_lock(void);
-
 /* Default Settings on one of our pages: its settings as at the first start */
 static void pc_page_defaults(int page)
 {
@@ -2477,7 +2513,6 @@ void ngb_menu_box(float *kx, float *ky)
     const float k = ngb_hud_shape(), screen = (16.0f / 9) / (k * 4.0f / 3);   /* (the screen's shape) */
     /* (not the title's PRESS START BUTTON screen: its picture is the game's 16:9 art, squeezed at 4:3. 0x45A7F8 is 1
      * while the first one is up (src/responsive.c), 0 on one gone back to from the main menu: its prompt drawn) */
-    extern int ngb_title_recent(void);
     /* (nor a movie: it has its own Movie Display Ratio, 4:3 with bars or across, and was narrowed twice) */
     const int movie = s_movie_ms && now_ms() - s_movie_ms < 200;
     const float want = ngb_pc_setting(53) && g_xbox_mem_offset && MEM32(0x45A7F8) != 1 && !ngb_title_recent() && !movie ? 3.0f / 2 : 16.0f / 9;

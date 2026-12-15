@@ -20,6 +20,7 @@
 
 #define D3D_FUNCS_TABLE
 #include "d3d_funcs.h"
+#include "ingame_menu.h"
 
 typedef int (*D3dHandler)(void);
 D3dHandler d3d_handlers[D3DF_COUNT];   /* filled by the renderer when it is on */
@@ -304,7 +305,6 @@ int d3d_hook(int fn)
      * (Direct3D_CreateDevice takes 0x3D9588 as set), in the title's own buffer. NGB_D3D_KICKOFF_KB=n another
      * size, 0 the title's. */
     if (fn == D3DF_Direct3D_CreateDevice) {
-        int ngb_pc_setting(int which);
         const char *thread = getenv("NGB_D3D_THREAD"), *k = getenv("NGB_D3D_KICKOFF_KB");
         const char *interp = getenv("NGB_INTERP");   /* Frame Interpolation starts the recording too (as src/d3d/hle.cpp; */
         int interp_on = interp ? strcmp(interp, "0") != 0 : ngb_pc_setting(45) != 0;   /* turned on later, 32 KB) */
@@ -381,7 +381,6 @@ void d3d_visibility_hook(void)
  * late now and then, and the shadow came and went every second or so, in nearly every area. The GPU's
  * share is reported as nothing, unless Graphics > Lower Detail Under Load keeps the title's own measurement:
  * on a slower PC its easing off steadied the frame time (#114). NGB_GPU_LOAD=1 or 0 overrides the setting. */
-int ngb_pc_setting(int which);
 void ngb_gpu_frame_reached(void)
 {
     static int forced = -2;

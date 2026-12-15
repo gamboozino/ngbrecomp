@@ -27,6 +27,10 @@
 #endif
 
 #include "launcher.h"
+#include "ingame_menu.h"
+#include "pause_tab.h"
+#include "pc_menu.h"
+#include "texpack.h"
 #include "launcher_font.h"
 #include "nv2a_window.h"
 #include "input/xinput_xbox.h"
@@ -58,8 +62,6 @@ static volatile unsigned s_khead, s_ktail;
 /* The picture's shape, now: the game's own mode (src/pc_menu.c), the
  * presenter's and the window's -- the window takes the nearest size of the
  * new shape's. */
-void ngb_game_set_aspect(int widescreen, double a);
-
 static void apply_aspect(NgbSettings *s, bool window)
 {
     ngb_game_set_aspect(s->aspect != ASPECT_4_3, ngb_settings_aspect_ratio(s));
@@ -138,82 +140,80 @@ int ngb_glow_step(int v, int step)
 static int setting_of(const NgbSettings *s, int which)
 {
     switch (which) {
-    case 0:  return s->scale;
-    case 1:  return s->anisotropy;
-    case 2:  return s->shadow_scale;
-    case 3:  return s->fullscreen;
-    case 4:  return s->vsync;
-    case 6: {                                  /* the window size: aspect * 8 + its index */
+    case NGB_SET_RENDER:         return s->scale;
+    case NGB_SET_TEXTURE:        return s->anisotropy;
+    case NGB_SET_SHADOW:         return s->shadow_scale;
+    case NGB_SET_DISPLAY:        return s->fullscreen;
+    case NGB_SET_VSYNC:          return s->vsync;
+    case NGB_SET_WINDOW: {                                  /* the window size: aspect * 8 + its index */
         int i = ngb_settings_size_index(s);
         return s->aspect * 8 + (i < 0 ? 0 : i);
     }
-    case 7:  return s->aspect;
-    case 8:  return s->skip_intro;
-    case 9:  return s->show_launcher;
-    case 10: return s->msaa;
-    case 18: return s->smooth_glow;
-    case 19: return s->quick_menu_freeze;
-    case 20: return s->quick_menu_scale;
-    case 23: return s->positional_audio;
-    case 24: return s->show_hud;
-    case 41: return s->hud_style;
-    case 42: return s->hud_aspect;
-    case 43: return s->talisman;
-    case 44: return s->bow_crosshair;
-    case 45: return s->frame_interp;
-    case 46: return s->cheats_unlocked;
-    case 47: return s->shuriken_icon;
-    case 51: return s->fov;
-    case 52: return s->boss_names;
-    case 53: return s->menu_aspect;
-    case 54: return s->skip_death_screen;
-    case 55: return s->auto_chapter_screen;
-    case 56: return s->mouse_bow_aim;
-    case 58: return s->keep_60fps;
-    case 59: return s->right_stick_bow_aim;
-    case 48: return s->touch_layout;
-    case 49: return ngb_touch_opacity_value(s->touch_opacity);
-    case 50: return s->touch_autohide;
-    case 29: return s->detail_under_load;
-    case 30: return s->render_thread;
-    case 31: return s->intercept;
-    case 33: return s->essence_charging;
-    case 34: return s->skip_cutscenes;
-    case 36: return s->responsive_menus;
-    case 35: return s->gpu_driver;
-    case 25: return s->audio_output;
-    case 63: return s->texture_packs;
-    default: return s->show_fps;
+    case NGB_SET_ASPECT:         return s->aspect;
+    case NGB_SET_SKIP:           return s->skip_intro;
+    case NGB_SET_LAUNCHER:       return s->show_launcher;
+    case NGB_SET_MSAA:           return s->msaa;
+    case NGB_SET_GLOW:           return s->smooth_glow;
+    case NGB_SET_QUICKFREEZE:    return s->quick_menu_freeze;
+    case NGB_SET_QUICKSCALE:     return s->quick_menu_scale;
+    case NGB_SET_POSAUDIO:       return s->positional_audio;
+    case NGB_SET_HUD:            return s->show_hud;
+    case NGB_SET_HUDSTYLE:       return s->hud_style;
+    case NGB_SET_HUDASPECT:      return s->hud_aspect;
+    case NGB_SET_TALISMAN:       return s->talisman;
+    case NGB_SET_CROSSHAIR:      return s->bow_crosshair;
+    case NGB_SET_INTERP:         return s->frame_interp;
+    case NGB_SET_CHEATS_UNLOCKED: return s->cheats_unlocked;
+    case NGB_SET_SHURIKEN:       return s->shuriken_icon;
+    case NGB_SET_FOV:            return s->fov;
+    case NGB_SET_BOSSNAMES:      return s->boss_names;
+    case NGB_SET_MENUASPECT:     return s->menu_aspect;
+    case NGB_SET_SKIPDEATH:      return s->skip_death_screen;
+    case NGB_SET_AUTOCHAPTER:    return s->auto_chapter_screen;
+    case NGB_SET_MOUSE_BOW_AIM:  return s->mouse_bow_aim;
+    case NGB_SET_KEEP60:         return s->keep_60fps;
+    case NGB_SET_RSTICK_BOW_AIM: return s->right_stick_bow_aim;
+    case NGB_SET_TOUCH_LAYOUT:   return s->touch_layout;
+    case NGB_SET_TOUCH_OPACITY:  return ngb_touch_opacity_value(s->touch_opacity);
+    case NGB_SET_TOUCH_AUTOHIDE: return s->touch_autohide;
+    case NGB_SET_LOADDETAIL:     return s->detail_under_load;
+    case NGB_SET_RTHREAD:        return s->render_thread;
+    case NGB_SET_INTERCEPT:      return s->intercept;
+    case NGB_SET_ESSCHARGE:      return s->essence_charging;
+    case NGB_SET_CUTSKIP:        return s->skip_cutscenes;
+    case NGB_SET_RESPONSIVE:     return s->responsive_menus;
+    case NGB_SET_GPUDRV:         return s->gpu_driver;
+    case NGB_SET_AUDIOOUT:       return s->audio_output;
+    case NGB_SET_TEXPACK:        return s->texture_packs;
+    default:                     return s->show_fps;
     }
 }
 
-int ngb_volume(int k);                 /* src/pause_tab.c: the game's own volumes, settings 60-62 */
-int ngb_volume_default(int k);
-void ngb_volume_set(int k, int v);
-
 int ngb_pc_setting(int which)
 {
-    if (which >= 60 && which <= 62)
-        return ngb_volume(which - 60);
-    if (which >= 11 && which <= 13)
-        return ngb_cheat(which - 11);
-    if (which == 15)
+    if (which >= NGB_SET_MUSICVOL && which <= NGB_SET_VOICEVOL)
+        return ngb_volume(which - NGB_SET_MUSICVOL);
+    if (which >= NGB_SET_HEALTH && which <= NGB_SET_ESSENCE)
+        return ngb_cheat(which - NGB_SET_HEALTH);
+    if (which == NGB_SET_SCARABS)
         return ngb_cheat(3);
-    if (which == 21 || which == 22)                    /* infinite items, infinite projectiles */
-        return ngb_cheat(which - 17);
-    if (which == 32 || which == 37 || which == 38 || which == 39)   /* all weapons, armlets, scrolls, one hit kill */
-        return ngb_cheat(which == 32 ? 6 : which - 30);
-    if (which == 57)                                   /* auto guard */
+    if (which == NGB_SET_INFITEMS || which == NGB_SET_INFAMMO)
+        return ngb_cheat(which - NGB_SET_INFITEMS + 4);
+    if (which == NGB_SET_ALLWEAP || which == NGB_SET_ALLARM ||
+        which == NGB_SET_ALLSCROLL || which == NGB_SET_ONEHIT)
+        return ngb_cheat(which == NGB_SET_ALLWEAP ? 6 : which - NGB_SET_ALLARM + 7);
+    if (which == NGB_SET_AUTOGUARD)
         return ngb_cheat(10);
-    if (which == 40)                                   /* instant charge */
+    if (which == NGB_SET_INSTANT)
         return ngb_cheat(11);
-    if (which == 14 || which == 16 || which == 17) {
-        ngb_pc_setting(0);
-        return which == 14 ? s_running.all_difficulties : which == 16 ? s_running.all_costumes : s_running.movie_43;
+    if (which == NGB_SET_ALLDIFF || which == NGB_SET_ALLCOST || which == NGB_SET_EXTRACOST) {
+        ngb_pc_setting(NGB_SET_RENDER);
+        return which == NGB_SET_ALLDIFF ? s_running.all_difficulties :
+               which == NGB_SET_ALLCOST ? s_running.all_costumes : s_running.movie_43;
     }
-    if (which >= 26 && which <= 28) {
-        ngb_pc_setting(0);
-        return s_running.unlock[which - 26];
+    if (which >= NGB_SET_MISSIONS && which <= NGB_SET_MOVIES) {
+        ngb_pc_setting(NGB_SET_RENDER);
+        return s_running.unlock[which - NGB_SET_MISSIONS];
     }
     if (!s_have_running) {
         ngb_settings_load(&s_running);
@@ -222,16 +222,18 @@ int ngb_pc_setting(int which)
     return setting_of(&s_running, which);
 }
 
-void ngb_pc_set_setting(int which, int value);
-
 /* Default Settings (the menus' rows): a setting as a first start has it; the cheats and unlocks off, the volumes the
  * game's own 60 */
 int ngb_pc_setting_default(int which)
 {
-    if (which >= 60 && which <= 62)
-        return ngb_volume_default(which - 60);
-    if ((which >= 11 && which <= 17) || which == 21 || which == 22 || (which >= 26 && which <= 28) || which == 32 ||
-        (which >= 37 && which <= 40) || which == 57)
+    if (which >= NGB_SET_MUSICVOL && which <= NGB_SET_VOICEVOL)
+        return ngb_volume_default(which - NGB_SET_MUSICVOL);
+    if ((which >= NGB_SET_HEALTH && which <= NGB_SET_EXTRACOST) ||
+        which == NGB_SET_INFITEMS || which == NGB_SET_INFAMMO ||
+        (which >= NGB_SET_MISSIONS && which <= NGB_SET_MOVIES) ||
+        which == NGB_SET_ALLWEAP ||
+        (which >= NGB_SET_ALLARM && which <= NGB_SET_INSTANT) ||
+        which == NGB_SET_AUTOGUARD)
         return 0;
     NgbSettings d;
     ngb_settings_defaults(&d);
@@ -242,95 +244,107 @@ int ngb_pc_setting_default(int which)
  * cheats?" is answered Yes */
 void ngb_cheats_lock(void)
 {
-    static const int all[] = { 11, 12, 13, 14, 15, 16, 21, 22, 26, 27, 28, 32, 37, 38, 39, 40, 57 };
+    static const int all[] = {
+        NGB_SET_HEALTH, NGB_SET_NINPO, NGB_SET_ESSENCE, NGB_SET_ALLDIFF, NGB_SET_SCARABS, NGB_SET_ALLCOST,
+        NGB_SET_INFITEMS, NGB_SET_INFAMMO, NGB_SET_MISSIONS, NGB_SET_ARCADE, NGB_SET_MOVIES, NGB_SET_ALLWEAP,
+        NGB_SET_ALLARM, NGB_SET_ALLSCROLL, NGB_SET_ONEHIT, NGB_SET_INSTANT, NGB_SET_AUTOGUARD
+    };
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
         ngb_pc_set_setting(all[i], 0);
-    ngb_pc_set_setting(46, 0);
+    ngb_pc_set_setting(NGB_SET_CHEATS_UNLOCKED, 0);
 }
 
 void ngb_pc_set_setting(int which, int value)
 {
-    if (which >= 60 && which <= 62) {
-        ngb_volume_set(which - 60, value);
+    if (which >= NGB_SET_MUSICVOL && which <= NGB_SET_VOICEVOL) {
+        ngb_volume_set(which - NGB_SET_MUSICVOL, value);
         return;
     }
-    if ((which >= 11 && which <= 13) || which == 15 || which == 21 || which == 22 || which == 32 || which == 37 ||
-        which == 38 || which == 39 || which == 40 || which == 57) {
-        ngb_cheat_set(which == 57 ? 10 : which == 40 ? 11 : which == 32 ? 6 : which >= 37 ? which - 30 : which == 15 ? 3 :
-                      which >= 21 ? which - 17 : which - 11, value);
+    if ((which >= NGB_SET_HEALTH && which <= NGB_SET_ESSENCE) || which == NGB_SET_SCARABS ||
+        which == NGB_SET_INFITEMS || which == NGB_SET_INFAMMO || which == NGB_SET_ALLWEAP ||
+        which == NGB_SET_ALLARM || which == NGB_SET_ALLSCROLL || which == NGB_SET_ONEHIT ||
+        which == NGB_SET_INSTANT || which == NGB_SET_AUTOGUARD) {
+        ngb_cheat_set(which == NGB_SET_AUTOGUARD ? 10 :
+                      which == NGB_SET_INSTANT ? 11 :
+                      which == NGB_SET_ALLWEAP ? 6 :
+                      which >= NGB_SET_ALLARM ? which - NGB_SET_ALLARM + 7 :
+                      which == NGB_SET_SCARABS ? 3 :
+                      which >= NGB_SET_INFITEMS ? which - NGB_SET_INFITEMS + 4 :
+                      which - NGB_SET_HEALTH, value);
         return;
     }
-    ngb_pc_setting(0);
+    ngb_pc_setting(NGB_SET_RENDER);
     switch (which) {
-    case 14: s_running.all_difficulties = value; ngb_set_all_difficulties(value); break;
-    case 16: s_running.all_costumes = value; ngb_set_all_costumes(value); break;
-    case 26: case 27: case 28: s_running.unlock[which - 26] = !!value; ngb_set_unlock(which - 26, !!value); break;
-    case 17: s_running.movie_43 = !!value; break;   /* the next movie (src/pc_menu.c) */
-    case 0: s_running.scale = value; break;
-    case 1: s_running.anisotropy = value; break;
-    case 10: s_running.msaa = value; break;
-    case 19: s_running.quick_menu_freeze = !!value; break;
-    case 20: s_running.quick_menu_scale = ngb_quick_scale_value(value); break;
-    case 2: s_running.shadow_scale = value; break;
-    case 3:
+    case NGB_SET_ALLDIFF: s_running.all_difficulties = value; ngb_set_all_difficulties(value); break;
+    case NGB_SET_ALLCOST: s_running.all_costumes = value; ngb_set_all_costumes(value); break;
+    case NGB_SET_MISSIONS: case NGB_SET_ARCADE: case NGB_SET_MOVIES:
+        s_running.unlock[which - NGB_SET_MISSIONS] = !!value;
+        ngb_set_unlock(which - NGB_SET_MISSIONS, !!value);
+        break;
+    case NGB_SET_EXTRACOST: s_running.movie_43 = !!value; break;   /* the next movie (src/pc_menu.c) */
+    case NGB_SET_RENDER: s_running.scale = value; break;
+    case NGB_SET_TEXTURE: s_running.anisotropy = value; break;
+    case NGB_SET_MSAA: s_running.msaa = value; break;
+    case NGB_SET_QUICKFREEZE: s_running.quick_menu_freeze = !!value; break;
+    case NGB_SET_QUICKSCALE: s_running.quick_menu_scale = ngb_quick_scale_value(value); break;
+    case NGB_SET_SHADOW: s_running.shadow_scale = value; break;
+    case NGB_SET_DISPLAY:
         s_running.fullscreen = value;
         nv2a_window_request(s_running.width, s_running.height, value);
         break;
-    case 4: s_running.vsync = value; nv2a_present_set_vsync(value); break;
-    case 5: s_running.show_fps = value; nv2a_present_set_show_fps(value); break;
-    case 8: s_running.skip_intro = value; break;        /* both at the next start */
-    case 9: s_running.show_launcher = value; break;
-    case 18: s_running.smooth_glow = value == 3 ? 3 : 2; break;
-    case 63: {
-        extern void pgraph_vk_texpack_set_enabled(bool enabled);
+    case NGB_SET_VSYNC: s_running.vsync = value; nv2a_present_set_vsync(value); break;
+    case NGB_SET_FPS: s_running.show_fps = value; nv2a_present_set_show_fps(value); break;
+    case NGB_SET_SKIP: s_running.skip_intro = value; break;        /* both at the next start */
+    case NGB_SET_LAUNCHER: s_running.show_launcher = value; break;
+    case NGB_SET_GLOW: s_running.smooth_glow = value == 3 ? 3 : 2; break;
+    case NGB_SET_TEXPACK:
         s_running.texture_packs = !!value;
         pgraph_vk_texpack_set_enabled(s_running.texture_packs != 0);
         break;
-    }
-    case 23: s_running.positional_audio = value < 0 || value > 3 ? 1 : value; ngb_audio_set_positional(s_running.positional_audio); break;
-    case 24: s_running.show_hud = !!value; break;
-    case 41: s_running.hud_style = !!value; break;
-    case 42: s_running.hud_aspect = !!value; break;
-    case 43: s_running.talisman = !!value; break;
-    case 44: s_running.bow_crosshair = !!value; break;
-    case 45: s_running.frame_interp = value < 0 ? 0 : value > 3 ? 3 : value; break;   /* at the next frame (src/d3d/hle.cpp) */
-    case 46: s_running.cheats_unlocked = !!value; break;
-    case 47: s_running.shuriken_icon = !!value; break;
-    case 51: s_running.fov = value == 0 || (value >= 55 && value <= 100) ? value : 0; break;
-    case 52: s_running.boss_names = value < 0 || value > 2 ? 0 : value; break;
-    case 53: s_running.menu_aspect = !!value; break;
-    case 54: s_running.skip_death_screen = !!value; break;
-    case 55: s_running.auto_chapter_screen = !!value; break;
-    case 56: s_running.mouse_bow_aim = !!value; break;
-    case 58: s_running.keep_60fps = !!value; break;   /* at the next frame (src/keep_60fps.c) */
-    case 59: s_running.right_stick_bow_aim = !!value; break;
-    case 48: s_running.touch_layout = value == 1; break;   /* (src/touch_pad.c's switch) */
-    case 49: s_running.touch_opacity = ngb_touch_opacity_value(value); break;   /* (src/touch_pad.c, at once) */
-    case 50: s_running.touch_autohide = value == 1; break;   /* (src/touch_pad.c's hide button) */
-    case 29: s_running.detail_under_load = !!value; break;
-    case 30: s_running.render_thread = !!value; break;   /* at the next start */
-    case 31: s_running.intercept = value < 0 ? 0 : value > 2 ? 2 : value; break;
-    case 33: s_running.essence_charging = !!value; break;
-    case 34: s_running.skip_cutscenes = !!value; break;
-    case 36: s_running.responsive_menus = !!value; break;
-    case 35: s_running.gpu_driver = value == 1; break;   /* at the next start (src/android_gpu.c) */
-    case 25:   /* the mixer's at the next start; the arcade's at its next */
+    case NGB_SET_POSAUDIO: s_running.positional_audio = value < 0 || value > 3 ? 1 : value; ngb_audio_set_positional(s_running.positional_audio); break;
+    case NGB_SET_HUD: s_running.show_hud = !!value; break;
+    case NGB_SET_HUDSTYLE: s_running.hud_style = !!value; break;
+    case NGB_SET_HUDASPECT: s_running.hud_aspect = !!value; break;
+    case NGB_SET_TALISMAN: s_running.talisman = !!value; break;
+    case NGB_SET_CROSSHAIR: s_running.bow_crosshair = !!value; break;
+    case NGB_SET_INTERP: s_running.frame_interp = value < 0 ? 0 : value > 3 ? 3 : value; break;   /* at the next frame (src/d3d/hle.cpp) */
+    case NGB_SET_CHEATS_UNLOCKED: s_running.cheats_unlocked = !!value; break;
+    case NGB_SET_SHURIKEN: s_running.shuriken_icon = !!value; break;
+    case NGB_SET_FOV: s_running.fov = value == 0 || (value >= 55 && value <= 100) ? value : 0; break;
+    case NGB_SET_BOSSNAMES: s_running.boss_names = value < 0 || value > 2 ? 0 : value; break;
+    case NGB_SET_MENUASPECT: s_running.menu_aspect = !!value; break;
+    case NGB_SET_SKIPDEATH: s_running.skip_death_screen = !!value; break;
+    case NGB_SET_AUTOCHAPTER: s_running.auto_chapter_screen = !!value; break;
+    case NGB_SET_MOUSE_BOW_AIM: s_running.mouse_bow_aim = !!value; break;
+    case NGB_SET_KEEP60: s_running.keep_60fps = !!value; break;   /* at the next frame (src/keep_60fps.c) */
+    case NGB_SET_RSTICK_BOW_AIM: s_running.right_stick_bow_aim = !!value; break;
+    case NGB_SET_TOUCH_LAYOUT: s_running.touch_layout = value == 1; break;   /* (src/touch_pad.c's switch) */
+    case NGB_SET_TOUCH_OPACITY: s_running.touch_opacity = ngb_touch_opacity_value(value); break;   /* (src/touch_pad.c, at once) */
+    case NGB_SET_TOUCH_AUTOHIDE: s_running.touch_autohide = value == 1; break;   /* (src/touch_pad.c's hide button) */
+    case NGB_SET_LOADDETAIL: s_running.detail_under_load = !!value; break;
+    case NGB_SET_RTHREAD: s_running.render_thread = !!value; break;   /* at the next start */
+    case NGB_SET_INTERCEPT: s_running.intercept = value < 0 ? 0 : value > 2 ? 2 : value; break;
+    case NGB_SET_ESSCHARGE: s_running.essence_charging = !!value; break;
+    case NGB_SET_CUTSKIP: s_running.skip_cutscenes = !!value; break;
+    case NGB_SET_RESPONSIVE: s_running.responsive_menus = !!value; break;
+    case NGB_SET_GPUDRV: s_running.gpu_driver = value == 1; break;   /* at the next start (src/android_gpu.c) */
+    case NGB_SET_AUDIOOUT:   /* the mixer's at the next start; the arcade's at its next */
         s_running.audio_output = value < 0 ? 0 : value > 2 ? 2 : value;
         ngb_audio_set_output(s_running.audio_output);
         break;
-    case 6:
+    case NGB_SET_WINDOW:
         if (value / 8 == s_running.aspect && value % 8 < ngb_settings_size_count(value / 8)) {
             ngb_settings_size_at(value / 8, value % 8, &s_running.width, &s_running.height);
             nv2a_window_request(s_running.width, s_running.height, s_running.fullscreen);
         }
         break;
-    case 7:
+    case NGB_SET_ASPECT:
         s_running.aspect = value < 0 ? 0 : value >= ASPECT_COUNT ? ASPECT_COUNT - 1 : value;
         ngb_settings_snap_size(&s_running);            /* the new shape's nearest size */
         apply_aspect(&s_running, true);
         break;
     }
-    if (which <= 2 || which == 10)
+    if (which <= NGB_SET_SHADOW || which == NGB_SET_MSAA)
         nv2a_set_quality(s_running.scale, s_running.anisotropy, s_running.shadow_scale, s_running.msaa);
     if (!getenv("NGB_NO_SETTINGS"))
         ngb_settings_save(&s_running);
@@ -899,7 +913,6 @@ static volatile int s_title_left;   /* the main menu up since the title's prompt
 void ngb_main_menu_seen(void) { s_main_menu_seen = 1; s_title_left = 1; }
 void ngb_title_seen(void)
 {
-    extern void ngb_boot_over(void);   /* src/pc_menu.c */
     ngb_boot_over();
     if (!s_title_at && getenv("NGB_MENU_LOG"))
         fprintf(stderr, "[MENU] title up\n");
@@ -987,11 +1000,6 @@ static void to_menu_tick(void)
 
 int ngb_menu_up(void);                              /* src/menu_mouse.c */
 int ngb_menu_up_controls(void);   /* src/menu_mouse.c: by the frames (#218) */
-int ngb_pause_tab_hit(float x, float y, int *zone); /* src/pause_tab.c */
-int ngb_scroll_mark_hit(float x, float y);          /* src/pause_tab.c: -1 the up mark, 1 the down one, 0 neither */
-int ngb_pause_exit_hit(float x, float y);
-int ngb_pause_tab_page(void);
-int ngb_confirm_hit(float x, float y);
 static int tab_hit(float x, float y, int *zone)
 {
     *zone = 0;
@@ -1101,7 +1109,6 @@ static volatile uint64_t s_move_ms;   /* when the mouse last moved */
  * values change with Left/Right, as the game's Options' own), so a click stepped nothing (src/pc_menu.c) */
 static void confirm_press(void)
 {
-    extern int ngb_pc_value_row_now(void);
     pulse_push(ngb_pc_value_row_now() ? XBOX_GAMEPAD_DPAD_RIGHT : 0x100 | 0x01);
 }
 
@@ -1351,9 +1358,6 @@ static void game_point(Uint32 window_id, int x, int y, float *gx, float *gy)
     *gx = pw > 0 ? (dx - px0) * 720.0f / pw : -1;
     {   /* the menus are drawn stretched, no wider than 16:9 (in the game's widescreen mode,
          * ngb_2d_stretched), else narrowed about the middle on a wider screen (ngb_hud_shape) */
-        extern float ngb_hud_shape(void);
-        extern int ngb_2d_stretched(void);
-        extern void ngb_menu_box(float *kx, float *ky);
         float k = ngb_hud_shape(), ky = 1.0f;
         if (ngb_2d_stretched())     /* kept 16:9 (or 3:2, Menus and Screens): narrowed or shortened to it */
             ngb_menu_box(&k, &ky);

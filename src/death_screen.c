@@ -31,7 +31,7 @@
 #define RECOMP_GENERATED_CODE
 #include "recomp_funcs.h"
 
-int ngb_pc_setting(int which);   /* src/ingame_menu.c: 54 Skip Death Screen, 55 Auto Chapter Screen */
+#include "ingame_menu.h"   /* 54 Skip Death Screen, 55 Auto Chapter Screen */
 
 static int s_continued;   /* Yes chosen at the Game Over with Skip Death Screen on: the reload's lore card goes on */
 

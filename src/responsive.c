@@ -28,7 +28,7 @@
 #define RECOMP_GENERATED_CODE
 #include "recomp_funcs.h"
 
-int ngb_pc_setting(int which);   /* src/ingame_menu.c: 34 Skip Any Cutscene, 36 Responsive Menus */
+#include "ingame_menu.h"   /* 34 Skip Any Cutscene, 36 Responsive Menus */
 
 /* The title's PRESS START BUTTON drawn (src/pause_tab.c) */
 void ngb_responsive_title(void)

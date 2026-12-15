@@ -47,9 +47,11 @@
 #include "kernel/kernel.h"
 #include "vk/spirv.h"
 #include "nv2a_vk_share.h"   // the NV2A renderer's device and presenter (NGB_RENDERER=d3d)
+#include "ingame_menu.h"
+#include "pc_menu.h"
+#include "texpack.h"
 extern "C" {
 #include "quick_select.h"
-extern "C" {
 bool nv2a_present_show_fps(void);   // xboxrecomp present_sdl.c: the frame counter on
 extern volatile int nv2a_fps_drawn_outside;   // (its own corner copy off once this draws it)
 int ngb_fps_picture(uint32_t* out, size_t max, int* w, int* h, unsigned* serial);   // src/fps_text.c
@@ -58,27 +60,11 @@ int ngb_fps_cap(int h, float* scale);
 int ngb_version_shown(void);
 int ngb_version_picture(uint32_t* out, size_t max, int* w, int* h, unsigned* serial);
 int ngb_bow_aiming(void);   // src/camera.c: Bow Crosshair
-float ngb_fov_screen_scale(void);   // src/pc_menu.c: Field of View
 }
 constexpr int kCrosshairSize = 64;   // Bow Crosshair's picture (src/quick_ui.c ngb_crosshair_picture)
 constexpr int kFpsWidth = 1024, kFpsHeight = 128;   // the counter's picture, at most (src/fps_text.c's)
-int ngb_pc_setting(int which);
-}
 
 extern "C" volatile int ngb_nv2a_logdraws;   // xemu pgraph/vk/draw.c
-// Texture packs (xboxrecomp pgraph/vk/texpack.c: NV2A_TEX_REPLACE's folder of <id>.png, NV2A_TEX_DUMP's)
-extern "C" {
-bool pgraph_vk_texpack_active(void);
-bool pgraph_vk_texpack_enabled(void);
-bool pgraph_vk_texpack_has(uint64_t id);
-uint8_t* pgraph_vk_texpack_load(uint64_t id, int* w, int* h);
-void pgraph_vk_texpack_free(uint8_t* px);
-int pgraph_vk_texpack_kind(uint64_t id);
-bool pgraph_vk_texpack_is_mem(uint64_t id);
-uint8_t* pgraph_vk_texpack_read(uint64_t id, size_t* len);
-void pgraph_vk_texpack_free_read(uint8_t* p);
-void pgraph_vk_texpack_dump(uint64_t id, const void* data, int w, int h, VkFormat fmt, VkComponentMapping map);
-}
 
 namespace gpu {
 namespace {
@@ -476,7 +462,6 @@ private:
     std::thread thread_;   // (last: started once the rest is made)
 };
 constexpr uint32_t kQuadVertices = 6;
-extern "C" int ngb_pc_setting(int which);
 #ifdef __ANDROID__
 extern "C" __attribute__((weak)) int ngb_touch_shown(void);   // src/touch_pad.c (Android): its controls on screen
 static bool touch_shown() { return ngb_touch_shown && ngb_touch_shown(); }
@@ -484,16 +469,7 @@ static bool touch_shown() { return ngb_touch_shown && ngb_touch_shown(); }
 static bool touch_shown() { return false; }   // (no touch controls; macOS's linker refuses a weak symbol never defined)
 #endif
 extern "C" int nv2a_dirty_stamp(const void* host, size_t len, uint64_t* stamp);   // xboxrecomp nv2a_dirty.c
-extern "C" float ngb_hud_shape(void);   // src/pc_menu.c: the menus' and HUD's narrowing
-extern "C" void ngb_menu_box(float* kx, float* ky);
-extern "C" int ngb_gameover_recent(void);   // src/ingame_menu.c: Game Over's words drawn just now   // src/pc_menu.c: the full 2D screens' box
-extern "C" double ngb_aspect_21_9(void);   // src/pc_menu.c: the screen's shape with "21:9" (2:1 to 12:5)
-extern "C" int ngb_2d_stretched(void);
 static bool hud_picture(float x0, float x1, float y0, float y1, float w, float h);   // (below, HudPlace)
-extern "C" [[noreturn]] void ngb_renderer_fatal(const char* detail);  // src/ingame_menu.c  // src/pc_menu.c: the game in its widescreen mode, its 2D as drawn
-extern "C" int ngb_2d_screen_flags(void);   // src/pc_menu.c: ngb_2d_screen_frame's parts, for gpu::Peek
-extern "C" int ngb_2d_screen_frame(int threed);   // src/pc_menu.c: a 2D screen (a menu, the title, a chapter
-                                                // card), knowing the 3D this frame has drawn so far
 // This frame's draws into display-sized targets, all and 3D (src/pc_menu.c: a frame of next to no 3D is a
 // 2D screen, which the game draws in its widescreen mode)
 extern "C" {

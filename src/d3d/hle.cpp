@@ -22,12 +22,11 @@
 #include "gpu/texture.h"
 #include "gpu/vertex.h"
 #include "kernel/kernel.h"
+#include "ingame_menu.h"
 
 extern "C" uint32_t xbox_HeapAlloc(uint32_t size, uint32_t align);
 extern "C" int ngb_render_threaded;  // src/pc_menu.c reads it: the Multithreaded Renderer is drawing
 extern "C" { int ngb_render_threaded = 0; }
-extern "C" int ngb_pc_setting(int which);   // src/ingame_menu.c
-extern "C" void ngb_pc_set_setting(int which, int value);
 
 using kernel::HostPtr;
 using kernel::R32;
@@ -604,9 +603,6 @@ void After(int fn, Call c) {
         break;
     }
 }
-
-extern "C" [[noreturn]] void ngb_renderer_fatal(const char* detail);  // src/ingame_menu.c
-extern "C" int ngb_pc_setting(int which);                            // src/ingame_menu.c
 
 bool g_started;
 

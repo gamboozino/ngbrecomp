@@ -25,7 +25,7 @@
 #define RECOMP_GENERATED_CODE
 #include "recomp_funcs.h"
 
-int ngb_pc_setting(int which);   /* src/ingame_menu.c: 31 Intercept, 0 off, 1 Black, 2 Hurricane Pack */
+#include "ingame_menu.h"   /* 31 Intercept, 0 off, 1 Black, 2 Hurricane Pack */
 int ngb_auto_guard(uint32_t block, int guarding);   /* src/auto_guard.c */
 
 /* Ryu's Intercept moves in chr_dat2: four 12-byte records 0x30 apart from 0xF120, their bytes 2-3 the move

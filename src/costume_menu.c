@@ -30,7 +30,8 @@
 #define EXTRAS 2
 #define EXTRA_FLAG 0x100          /* an extra costume's "flag" (| which): unlocked as extra_unlocked() says */
 
-int ngb_pc_setting(int which);                 /* src/ingame_menu.c: 16 All Costumes */
+#include "ingame_menu.h"                 /* 16 All Costumes */
+#include "pause_tab.h"
 uint32_t ngb_extra_costume_picture(int n);     /* src/pause_tab.c: costume n's picture, sprite id; 0 none */
 
 static uint32_t s_table;          /* ours: the game's five, then 1-2 */
@@ -382,8 +383,7 @@ loc_001773F9: ;
     edx = MEM32(esi);
     { uint32_t _icall_esp = g_esp;
     {
-        extern void ngb_sprite_range_dump(void);   /* src/pause_tab.c: debugging */
-        ngb_sprite_range_dump();
+        ngb_sprite_range_dump();   /* src/pause_tab.c: debugging */
     }
     costume_count_now();                      /* Costumes: how many this time */
     PUSH32(esp, (uint32_t)(s_n - 1));         /* Costumes: the last row */

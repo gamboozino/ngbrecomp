@@ -8,7 +8,7 @@
 #include <string.h>
 
 static void native_pause_check(void);
-int ngb_pc_setting(int which);
+#include "ingame_menu.h"
 int ngb_movie_active(void);
 extern uint64_t SDL_GetTicks64(void);
 static int s_in_quick;

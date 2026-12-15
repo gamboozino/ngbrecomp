@@ -14,7 +14,7 @@
 #define RECOMP_GENERATED_CODE
 #include "recomp_funcs.h"
 
-int ngb_pc_setting(int which);   /* src/ingame_menu.c: 34 Skip Any Cutscene */
+#include "ingame_menu.h"   /* 34 Skip Any Cutscene */
 void ngb_responsive_event_start(void);   /* src/responsive.c */
 void ngb_responsive_paused(void);
 int ngb_responsive_cutscene(void);
