@@ -165,6 +165,8 @@ set(NGB_HAND_GEN_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/costume_menu.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pc_menu.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/pause_tab.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pause_tab_prompts.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/pause_tab_hooks.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/game_prompts.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app_icon.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/menu_mouse.c
@@ -274,7 +276,11 @@ if(NGB_NV2A_VK)
     set(XRTP ${XBOXRECOMP_DIR}/third_party)
     add_library(ngb_d3d OBJECT
         src/d3d/hle.cpp
+        src/d3d/vk/pack_loader.cpp
         src/d3d/vk/backend.cpp
+        src/d3d/vk/backend_textures.cpp
+        src/d3d/vk/backend_draw.cpp
+        src/d3d/vk/backend_present.cpp
         src/d3d/vk/spirv.cpp
         src/d3d/gpu/shaders.cpp
         src/d3d/gpu/vertex.cpp

@@ -33,6 +33,7 @@ int ngb_pause_tab_lr(void);
 int ngb_pause_tab_repeat(void);
 int ngb_pause_tab_key(int *focus);
 int ngb_pause_page_key(int *focus, int page);
+int ngb_pause_page_arriving(int page);
 void ngb_tab_take_pad(void);
 void ngb_tab_pass_press(int dir);
 void ngb_tab_give_pad(void);
