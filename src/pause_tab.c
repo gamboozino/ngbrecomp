@@ -3436,6 +3436,7 @@ static void sprite(uint32_t id, int x, int y, int z, uint8_t anchor, float sx, f
 /* ---------- the page, each frame ---------- */
 
 int ngb_pause_tab_key(int *focus);   /* src/ingame_menu.c */
+int ngb_pause_page_arriving(int page);   /* (the same, on the frame L or R brings it the pad) */
 int ngb_pause_page_key(int *focus, int page);   /* (the same for the pause menu's tabs, 1 Settings, 2 Exit: */
 int ngb_pause_tab_lr(void);          /* their keys as the game's pages'; 1: the pad given or taken by L or R) */
 int ngb_pause_tab_repeat(void);      /* 1 when the last returned key came from auto-repeat or mouse wheel */
@@ -6257,7 +6258,10 @@ loc_0020D395: ;
     goto loc_0020D3BD;
 
 loc_0020D39D: ;
-    ecx = MEM32(0x8DB844);
+    /* Settings: the other tabs dimmed (0.6) while our page has the cursor, as the game dims them for its own pages
+     * (0x8DB844: one of its pages in state 3, which ours never are) */
+    ecx = MEM32(0x8DB844) || (pt_tabs() == 7 && (eax == PT_TAB || eax == 6) &&
+                               (s_focus || ngb_pause_page_arriving(eax == PT_TAB ? 1 : 2)));
     _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
     _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, 0 (32-bit) */
     xmm0 = XMM_SCALAR(MEMF(0x414BF4)); /* movss */

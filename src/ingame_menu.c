@@ -516,6 +516,16 @@ int ngb_pause_tab_repeat(void)
     return s_tab_repeat;
 }
 
+/* The page comes on by L or R this frame (still held, or a recent L/R mouse pulse): tab_key gives it the pad */
+static int page_lr_arrival(int page)
+{
+    const int arrived = page && (tab_frame_gap() || page != s_tab_page_last);
+    const uint32_t gf = __atomic_load_n(&s_game_frames, __ATOMIC_ACQUIRE);
+    const uint32_t lrf = __atomic_load_n(&s_lr_pulse_frame, __ATOMIC_ACQUIRE);
+    const int lr_arrived = (pad_bits() & (3u << 18)) || (lrf && gf - lrf < 4);
+    return arrived && !s_open && lr_arrived;
+}
+
 static int tab_key(int *focus, int page)
 {
     static const struct { uint32_t bit; int key; } map[] = {
@@ -540,12 +550,10 @@ static int tab_key(int *focus, int page)
     /* Come onto the page by L or R (still held, or a recent L/R mouse pulse): the pad its at once, as the game's
      * pages have it after a tab changed that way (from its list or its tab alike) */
     const int arrived = page && (tab_frame_gap() || page != s_tab_page_last);
+    const int lr_arrival = !*focus && page_lr_arrival(page);
     if (page)
         s_tab_page_last = page;
-    const uint32_t gf = __atomic_load_n(&s_game_frames, __ATOMIC_ACQUIRE);
-    const uint32_t lrf = __atomic_load_n(&s_lr_pulse_frame, __ATOMIC_ACQUIRE);
-    const int lr_arrived = (pad_bits() & (3u << 18)) || (lrf && gf - lrf < 4);
-    if (arrived && !*focus && !s_open && lr_arrived) {
+    if (lr_arrival) {
         *focus = s_tab_focus = 1;
         usb_gamepad_block = 1;
         s_wait_release = false;
@@ -658,6 +666,8 @@ static int tab_key(int *focus, int page)
 
 int ngb_pause_tab_key(int *focus) { return tab_key(focus, 0); }
 int ngb_pause_page_key(int *focus, int page) { return tab_key(focus, page); }
+/* (the tab row is drawn before the page: its other tabs dimmed already on the frame the page gets the pad by L or R) */
+int ngb_pause_page_arriving(int page) { return page_lr_arrival(page); }
 
 /* The Are you sure? box (src/pause_tab.c) has the pad as a tab's page
  * would: the game sees none until it is given back and let go. */
