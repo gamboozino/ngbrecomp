@@ -1152,6 +1152,12 @@ loc_0021A960: ;
         eax = s_ov_def;
         esp += 4; return;
     }
+#ifdef __ANDROID__
+    if ((eax & 0xFFFF) == SAVES_SPRITE && s_saves_def) { /* RECOMP SETTINGS: Saves category word */
+        eax = s_saves_def;
+        esp += 4; return;
+    }
+#endif
     if ((eax & 0xFFFF) >= SL_SPRITE && (eax & 0xFFFF) < SL_SPRITE + SL_N && s_sl_defs) {   /* the page's slices */
         eax = s_sl_defs + ((eax & 0xFFFF) - SL_SPRITE) * 0x18;
         esp += 4; return;
@@ -2427,8 +2433,20 @@ void sub_002216B0(void)
             esp += 4;
             return;
         }
+#ifdef __ANDROID__
+        if (!s_rp_emitting) {
+            uint32_t rpid = MEM32(p) & 0xFFFF;
+            rp_saves_capture(p);
+            if (ngb_recomp_saves_state() == 2 && rpid >= 0x242 && rpid <= 0x248 + 5)
+                MEMF(p + 0x1C) = 0.5f;                 /* dim rows 0..5 while inside Saves */
+        }
+#endif
     }
     sprite_submit();
+#ifdef __ANDROID__
+    if (!def && !s_rp_emitting && ngb_recomp_menu_active() && (MEM32(p) & 0xFFFF) == 0x248 + 5)
+        s_rp_pending = 1;
+#endif
     if (eax && (MEM32(p) & 0xFFFF) >= SL_SPRITE && (MEM32(p) & 0xFFFF) < SL_SPRITE + SL_N)
         sl_verts((MEM32(p) & 0xFFFF) - SL_SPRITE, verts);   /* (the page's slices: their places to the fraction) */
     if (eax && s_ov_open > 0 && (MEM32(p) & 0xFFFF) != OV_SPRITE) {   /* the Controls panel: what is under it */
@@ -2606,6 +2624,12 @@ loc_002216CD: ;
         ecx = s_ov_entry;
         goto pt_entry;
     }
+#ifdef __ANDROID__
+    if (ecx == SAVES_TEX && s_saves_entry) {           /* RECOMP SETTINGS: Saves category word */
+        ecx = s_saves_entry;
+        goto pt_entry;
+    }
+#endif
     if (ecx == GL_TEX && s_gl_entry) {                 /* the chosen row's blue */
         ecx = s_gl_entry;
         goto pt_entry;

@@ -2030,6 +2030,11 @@ void ngb_recomp_menu_seen(void);
 #define RP_LABEL0 0x248
 #define RP_LABELS 6
 #define RP_WORDS 6
+#ifdef __ANDROID__
+static GuestTex s_rp_saves;
+uint32_t s_saves_def, s_saves_entry;
+static void rp_saves_reset(void);
+#endif
 static const char *const s_rp_word[RP_WORDS] = { "GRAPHICS SETTINGS", "DISPLAY SETTINGS", "SOUND SETTINGS",
                                                  "GAMEPLAY", "CHEATS", "CONTROLS" };
 
@@ -2181,6 +2186,32 @@ static int rp_make_words(uint32_t hdr, uint32_t pal)
     int ok = x < w - 8 && make_texture(&s_rp[1].t, w, h, MEM32(hdr + 0xC) & 0xFF);
     if (ok)
         upload(&s_rp[1].t, px);
+#ifdef __ANDROID__
+    if (ok && !s_saves_def) {
+        int sw_tex = 256;
+        uint32_t *spx = calloc((size_t)sw_tex * h, sizeof *spx);
+        if (spx) {
+            int sw = styled_word(spx, sw_tex, h, &s_font_body, "SAVES", sx, 4, &st, 1);
+            if (sw > 0 && 4 + sw + 2 < sw_tex && make_texture(&s_rp_saves, sw_tex, h, MEM32(hdr + 0xC) & 0xFF)) {
+                upload(&s_rp_saves, spx);
+                uint32_t entry = xbox_HeapAlloc(8, 8);
+                uint32_t def = xbox_HeapAlloc(0x18, 8);
+                if (entry && def) {
+                    MEM32(entry) = s_rp_saves.hdr;
+                    MEM32(entry + 4) = s_rp_saves.hdr;
+                    memcpy((void *)XBOX_PTR(def), (void *)XBOX_PTR(dexit), 0x18);
+                    MEMF(def) = 4.0f / sw_tex;
+                    MEMF(def + 8) = (float)(4 + sw + 2) / sw_tex;
+                    MEM32(def + 0x10) = SAVES_TEX;
+                    MEM16(def + 0x14) = (uint16_t)sw_tex;
+                    s_saves_entry = entry;
+                    s_saves_def = def;
+                }
+            }
+            free(spx);
+        }
+    }
+#endif
     free(px);
     free(ref);
     return ok;
@@ -2265,6 +2296,9 @@ void ngb_recomp_pictures_off(void)
             MEMF(d + 8) = s_rp_orig_uv[i][1];
         }
     }
+#ifdef __ANDROID__
+    rp_saves_reset();
+#endif
 }
 
 
@@ -2474,8 +2508,8 @@ static void play_sound(int which)
 }
 
 /* One sprite into the game's list, as its own menu code does it. */
-void sprite_rgba(uint32_t id, int x, int y, int z, uint8_t anchor, float sx, float sy,
-                        float bright, float alpha, uint32_t argb)
+static void sprite_rgba_flip(uint32_t id, int x, int y, int z, uint8_t anchor, uint8_t flip_x,
+                             float sx, float sy, float bright, float alpha, uint32_t argb)
 {
     Saved sv;
     save(&sv);
@@ -2486,7 +2520,7 @@ void sprite_rgba(uint32_t id, int x, int y, int z, uint8_t anchor, float sx, flo
     MEM16(p + 6) = (uint16_t)y;
     MEM16(p + 8) = (uint16_t)z;
     MEM8(p + 0xA) = anchor;
-    MEM8(p + 0xB) = 1;
+    MEM8(p + 0xB) = flip_x;
     MEM8(p + 0xC) = 1;
     MEM32(p + 0x10) = 0;
     MEMF(p + 0x14) = sx;
@@ -2517,10 +2551,118 @@ void sprite_rgba(uint32_t id, int x, int y, int z, uint8_t anchor, float sx, flo
     restore(&sv);
 }
 
+void sprite_rgba(uint32_t id, int x, int y, int z, uint8_t anchor, float sx, float sy, float bright, float alpha, uint32_t argb)
+{
+    sprite_rgba_flip(id, x, y, z, anchor, 1, sx, sy, bright, alpha, argb);
+}
+
 void sprite(uint32_t id, int x, int y, int z, uint8_t anchor, float sx, float sy, float bright, float alpha)
 {
-    sprite_rgba(id, x, y, z, anchor, sx, sy, bright, alpha, 0xFFFFFFFFu);
+    sprite_rgba_flip(id, x, y, z, anchor, 1, sx, sy, bright, alpha, 0xFFFFFFFFu);
 }
+
+#ifdef __ANDROID__
+typedef struct {
+    uint32_t id;
+    int16_t x, y;
+    uint16_t z;
+    uint8_t anchor, flip_x;
+    float sx, sy, alpha;
+} RpCapSprite;
+
+int s_rp_emitting, s_rp_pending;
+static RpCapSprite s_rp_hi[4], s_rp_hi_tmp[4], s_rp_row5[8], s_rp_word5;
+static int s_rp_hi_n, s_rp_hi_tmp_n, s_rp_row5_n, s_rp_has_hi, s_rp_in_row5, s_rp_have_bar5;
+static int16_t s_rp_y4, s_rp_y5 = 0, s_rp_dy = 38, s_rp_bar5_x, s_rp_bar5_y;
+static int s_rp_have_y4;
+
+static void rp_saves_reset(void)
+{
+    s_rp_pending = 0;
+    s_rp_in_row5 = 0;
+    s_rp_row5_n = 0;
+    s_rp_hi_tmp_n = 0;
+    s_rp_have_y4 = 0;
+    s_rp_have_bar5 = 0;
+}
+
+void rp_saves_capture(uint32_t p)
+{
+    uint32_t id = MEM32(p) & 0xFFFF;
+    if (id < 0x242 || id > RP_LABEL0 + 5)
+        return;
+    RpCapSprite sp = {
+        id, (int16_t)MEM16(p + 4), (int16_t)MEM16(p + 6), MEM16(p + 8),
+        MEM8(p + 0xA), MEM8(p + 0xB), MEMF(p + 0x14), MEMF(p + 0x18), MEMF(p + 0x20)
+    };
+    if (id == 0x242 || id == 0x243) {
+        if (s_rp_hi_tmp_n < 4)
+            s_rp_hi_tmp[s_rp_hi_tmp_n++] = sp;
+    } else if (id == 0x245) {
+        if (s_rp_hi_tmp_n > 0) {
+            for (int i = 0; i < s_rp_hi_tmp_n; i++) {
+                s_rp_hi[i] = s_rp_hi_tmp[i];
+                s_rp_hi[i].x = (int16_t)(s_rp_hi[i].x - sp.x);
+                s_rp_hi[i].y = (int16_t)(s_rp_hi[i].y - sp.y);
+            }
+            s_rp_hi_n = s_rp_hi_tmp_n;
+            s_rp_has_hi = 1;
+            s_rp_hi_tmp_n = 0;
+        }
+        if (s_rp_in_row5 && s_rp_row5_n < 8) {
+            s_rp_bar5_x = sp.x;
+            s_rp_bar5_y = sp.y;
+            s_rp_have_bar5 = 1;
+            s_rp_row5[s_rp_row5_n++] = sp;
+        }
+    } else if (id == 0x244) {
+        if (s_rp_in_row5 && s_rp_row5_n < 8)
+            s_rp_row5[s_rp_row5_n++] = sp;
+    } else if (id == RP_LABEL0 + 4) {
+        s_rp_y4 = sp.y;
+        s_rp_have_y4 = 1;
+        s_rp_in_row5 = 1;
+        s_rp_row5_n = 0;
+        s_rp_have_bar5 = 0;
+        s_rp_hi_tmp_n = 0;
+    } else if (id == RP_LABEL0 + 5) {
+        s_rp_word5 = sp;
+        s_rp_y5 = sp.y;
+        if (s_rp_have_y4 && s_rp_y5 > s_rp_y4)
+            s_rp_dy = (int16_t)(s_rp_y5 - s_rp_y4);
+        s_rp_in_row5 = 0;
+    }
+}
+
+void ngb_recomp_saves_emit(void)
+{
+    if (!s_rp_pending || !s_saves_def || s_rp_row5_n == 0 || !ngb_recomp_menu_active())
+        return;
+    s_rp_pending = 0;
+    int state = ngb_recomp_saves_state();
+    int row5_open = (MEM8(0xDA41D0) == 15);
+    int x_shift = (row5_open ? -15 : 0) + (state == 2 ? 15 : 0);
+    float bright = (state == 0) ? 0.5f : 1.0f;
+    int16_t bar_x = (int16_t)((s_rp_have_bar5 ? s_rp_bar5_x : s_rp_row5[0].x) + x_shift);
+    int16_t bar_y = (int16_t)((s_rp_have_bar5 ? s_rp_bar5_y : s_rp_row5[0].y) + s_rp_dy);
+
+    s_rp_emitting = 1;
+    if ((state == 1 || state == 2) && s_rp_has_hi) {
+        for (int i = 0; i < s_rp_hi_n; i++)
+            sprite_rgba_flip(s_rp_hi[i].id, bar_x + s_rp_hi[i].x, bar_y + s_rp_hi[i].y, s_rp_hi[i].z,
+                             s_rp_hi[i].anchor, s_rp_hi[i].flip_x, s_rp_hi[i].sx, s_rp_hi[i].sy,
+                             bright, s_rp_word5.alpha, 0xFFFFFFFFu);
+    }
+    for (int i = 0; i < s_rp_row5_n; i++)
+        sprite_rgba_flip(s_rp_row5[i].id, s_rp_row5[i].x + x_shift, s_rp_row5[i].y + s_rp_dy, s_rp_row5[i].z,
+                         s_rp_row5[i].anchor, s_rp_row5[i].flip_x, s_rp_row5[i].sx, s_rp_row5[i].sy,
+                         bright, s_rp_row5[i].alpha, 0xFFFFFFFFu);
+    sprite_rgba_flip(SAVES_SPRITE, s_rp_word5.x + x_shift, s_rp_word5.y + s_rp_dy, s_rp_word5.z,
+                     s_rp_word5.anchor, s_rp_word5.flip_x, s_rp_word5.sx, s_rp_word5.sy,
+                     bright, s_rp_word5.alpha, 0xFFFFFFFFu);
+    s_rp_emitting = 0;
+}
+#endif
 
 /* ---------- the page, each frame ---------- */
 

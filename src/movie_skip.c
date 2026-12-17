@@ -25,11 +25,15 @@
 #define RECOMP_GENERATED_CODE
 #include "recomp_funcs.h"
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 #include <strings.h>
 
 int ngb_skip_intro;
 static volatile int s_skip_current;
+static int s_corrupt_current;
+static char s_checked_movie[4096];
+static int s_checked_bad;
 static int s_released;   /* the buttons let go since this movie began */
 int ngb_skip_button(void);
 #include "ingame_menu.h"   /* 34 Skip Any Cutscene */
@@ -42,12 +46,36 @@ void ngb_movie_read(const char *host_path)
             dir = base;
             base = c;
         }
-    if (!base || !dir || strncasecmp(dir + 1, "movie", 5) || base - dir != 6 || !strstr(base, ".sfd"))
+    const char *name = base ? base + 1 : host_path;
+    size_t nlen = strlen(name);
+    if (nlen < 4 || strcasecmp(name + nlen - 4, ".sfd") != 0)
         return;
-    base++;
+
+    if (strcmp(host_path, s_checked_movie) != 0) {
+        FILE *f = fopen(host_path, "rb");
+        if (f) {
+            unsigned char hdr[4] = { 0 };
+            int bad = fread(hdr, 1, 4, f) != 4 ||
+                      hdr[0] != 0x00 || hdr[1] != 0x00 || hdr[2] != 0x01 || hdr[3] != 0xBA;
+            fclose(f);
+            snprintf(s_checked_movie, sizeof s_checked_movie, "%s", host_path);
+            s_checked_bad = bad;
+            if (bad)
+                fprintf(stderr, "Movie %s is damaged (missing or invalid SFD header); "
+                                "skipping so the game does not hang.\n", host_path);
+        } else {
+            __atomic_store_n(&s_corrupt_current, 0, __ATOMIC_RELEASE);
+            goto skip_check;
+        }
+    }
+    __atomic_store_n(&s_corrupt_current, s_checked_bad, __ATOMIC_RELEASE);
+
+skip_check:
+    if (!base || !dir || strncasecmp(dir + 1, "movie", 5) || base - dir != 6)
+        return;
     s_released = 0;
     s_skip_current = ngb_skip_intro &&
-        (!strcasecmp(base, "2_VI_WIDE_B.sfd") || !strcasecmp(base, "4_VI_STD_B.sfd"));
+        (!strcasecmp(name, "2_VI_WIDE_B.sfd") || !strcasecmp(name, "4_VI_STD_B.sfd"));
 }
 
 static int ngb_movie_skip_now(void)
@@ -100,6 +128,12 @@ loc_00344BFE: ;
 
 loc_00344C04: ;
     eax = MEM32(ecx + 4);
+    if ((eax == 1 || eax == 2) && __atomic_exchange_n(&s_corrupt_current, 0, __ATOMIC_ACQ_REL)) {
+        extern void ngb_movie_playing(int playing);
+        ngb_movie_playing(0);
+        eax = 3;                 /* MWPLY_STAT_PLAYEND: skip damaged movie instead of hanging */
+        esp += 4; return;
+    }
     {   /* preparing or playing: the game's widescreen mode for it (src/pc_menu.c); ended: not */
         extern void ngb_movie_playing(int playing);
         ngb_movie_playing(eax == 1 || eax == 2);

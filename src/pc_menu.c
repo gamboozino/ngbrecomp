@@ -50,9 +50,18 @@
 #define PAGE_GAME  13             /* Gameplay: the optional changes to play (the Quick Menu) */
 #define PAGE_CHEAT 14
 #define PAGE_CTRL  15             /* Controls: the bindings' panel (src/pause_tab.c) over it */
+#ifdef __ANDROID__
+#define PAGE_SAVES 16             /* Saves: Import / Export (src/android_install.c) */
+#define N_OURS     7
+#else
 #define N_OURS     6
+#endif
 #define DEF_ACTION 17             /* our pages' Default Settings: the page's settings as at the first start */
 #define LOCK_ACTION 18            /* Cheats' Lock Cheats: every cheat off, the cheats hidden again; the page left */
+#ifdef __ANDROID__
+#define SAVE_IMPORT_ACTION 19
+#define SAVE_EXPORT_ACTION 20
+#endif
 #define PC_CLOSER  8              /* a page of more than seven rows: closer, clear of the information line */
 
 enum { ROW_SCREEN, ROW_MOVIE, ROW_PC, ROW_DEFAULT, ROW_EXIT,
@@ -72,6 +81,7 @@ enum { ROW_SCREEN, ROW_MOVIE, ROW_PC, ROW_DEFAULT, ROW_EXIT,
        ROW_GPUDRV,                              /* Graphics' GPU Driver (Android, setting 35: src/android_gpu.c) */
        ROW_INSTANT,                             /* Cheats' Instant Charge (setting 40, #52) */
        ROW_TEXPACK,                             /* Graphics' Texture Packs (setting 63, #344) */
+       ROW_SAVE_IMPORT, ROW_SAVE_EXPORT,        /* Android Saves: Import, Export (#352) */
 };
 #define IS_VOL_ROW(k) ((k) >= ROW_MUSICVOL && (k) <= ROW_VOICEVOL)
 
@@ -103,6 +113,9 @@ static const uint8_t s_rows_cheat[] = { ROW_HEALTH, ROW_NINPO, ROW_ESSENCE, ROW_
                                         ROW_ONEHIT, ROW_AUTOGUARD, ROW_INSTANT, ROW_ALLDIFF, ROW_ALLCOST, ROW_MISSIONS, ROW_ARCADE, ROW_MOVIES,
                                         ROW_ALLWEAP, ROW_ALLARM, ROW_ALLSCROLL, ROW_LOCK, ROW_PCDEF, ROW_EXIT };
 static const uint8_t s_rows_ctrl[] = { ROW_BACK };   /* (under the Controls panel, src/pause_tab.c: a page has a row) */
+#ifdef __ANDROID__
+static const uint8_t s_rows_saves[] = { ROW_SAVE_IMPORT, ROW_SAVE_EXPORT };
+#endif
 static struct { const uint8_t *kinds; int n; } s_ours[N_OURS] = {
     { s_rows_gfx, (int)sizeof s_rows_gfx },
     { s_rows_disp, (int)sizeof s_rows_disp },
@@ -110,6 +123,9 @@ static struct { const uint8_t *kinds; int n; } s_ours[N_OURS] = {
     { s_rows_game, (int)sizeof s_rows_game },
     { s_rows_cheat, (int)sizeof s_rows_cheat },
     { s_rows_ctrl, (int)sizeof s_rows_ctrl },
+#ifdef __ANDROID__
+    { s_rows_saves, (int)sizeof s_rows_saves },
+#endif
 };
 static void pc_page_defaults(int page);
 #define N_WS  (int)sizeof s_rows_ws
@@ -177,6 +193,12 @@ static void pc_page_defaults(int page);
 #define T_GPUDRV   0x20346            /* GPU Driver (Android, src/android_gpu.c): 0x20300 + 2 * its setting */
 #define D_GPUDRV   0x20347
 #define T_GPUDRV0  0x2025A            /* + 0..1: Phone, Turnip */
+#define T_SAVES       0x20260         /* Android Save Import/Export (#352) */
+#define D_SAVES       0x20261
+#define T_SAVE_IMPORT 0x20262
+#define D_SAVE_IMPORT 0x20263
+#define T_SAVE_EXPORT 0x20264
+#define D_SAVE_EXPORT 0x20265
 #define T_BOSS0    0x2022F            /* + 0..2 */
 #define D_MUSICVOL 0x2021A            /* + 0..2 */
 #define T_AUDIOOUT 0x201CF            /* Audio Output: Auto, Stereo, 5.1 (src/audio) */
@@ -450,7 +472,18 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { T_EXTRA0 + 0, "Game's Choice" }, { T_EXTRA0 + 1, "Extra 1" }, { T_EXTRA0 + 2, "Extra 2" },
     { T_EXTRA0 + 3, "Extra 3" },
     { D_CONTROLS, "The keys, mouse buttons and controller buttons used in play." },
+    { T_SAVES, "Saves" },
+    { D_SAVES, "Import or export your game saves." },
+    { T_SAVE_IMPORT, "Import" },
+    { D_SAVE_IMPORT, "Import saves from a .zip archive or folder (restarts the game)." },
+    { T_SAVE_EXPORT, "Export" },
+    { D_SAVE_EXPORT, "Export your saves to a .zip archive." },
 };
+
+#ifdef __ANDROID__
+extern void ngb_android_import_saves(void);               /* src/android_install.c */
+extern void ngb_android_export_saves(void);
+#endif
 
 static int s_ready;
 static uint32_t s_labels_ws, s_labels_std;               /* guest: text ids */
@@ -479,7 +512,10 @@ static uint32_t make_rows(const uint8_t *kinds, int n)
         case ROW_SCREEN:  src = 0x429968; break;
         case ROW_PC:      src = 0x429968; break;
         case ROW_PCDEF:
-        case ROW_LOCK:    src = 0x429968; break;          /* a row with an action, as Screen Adjustment's */
+        case ROW_LOCK:
+        case ROW_SAVE_IMPORT:
+        case ROW_SAVE_EXPORT:
+                      src = 0x429968; break;          /* a row with an action, as Screen Adjustment's */
         case ROW_DEFAULT: src = 0x4299A0; break;
         case ROW_EXIT:
         case ROW_BACK:    src = 0x4299BC; break;
@@ -502,6 +538,12 @@ static uint32_t make_rows(const uint8_t *kinds, int n)
             MEM8(e + 1) = DEF_ACTION;
         if (kinds[i] == ROW_LOCK)
             MEM8(e + 1) = LOCK_ACTION;
+#ifdef __ANDROID__
+        if (kinds[i] == ROW_SAVE_IMPORT)
+            MEM8(e + 1) = SAVE_IMPORT_ACTION;
+        if (kinds[i] == ROW_SAVE_EXPORT)
+            MEM8(e + 1) = SAVE_EXPORT_ACTION;
+#endif
     }
     memset((void *)XBOX_PTR(va + 0x1C * n), 0, 0x1C);
     MEM8(va + 0x1C * n) = 0xFF;
@@ -520,7 +562,8 @@ static uint32_t make_labels(const uint8_t *kinds, int n)
                                    T_ALLSCROLL, T_ONEHIT, T_HUDSTYLE, T_HUDASPECT, T_TALISMAN,
                                    T_CROSSHAIR, T_INTERP, T_SHURIKEN, T_MUSICVOL, T_MUSICVOL + 1, T_MUSICVOL + 2,
                                    0x20004 /* (the game's Default Settings) */, T_LOCK, T_FOV, T_BOSS, T_MENUASPECT,
-                                   T_SKIPDEATH, T_AUTOCHAPTER, T_AUTOGUARD, T_KEEP60, T_GPUDRV, T_INSTANT, T_TEXPACK };
+                                   T_SKIPDEATH, T_AUTOCHAPTER, T_AUTOGUARD, T_KEEP60, T_GPUDRV, T_INSTANT, T_TEXPACK,
+                                   T_SAVE_IMPORT, T_SAVE_EXPORT };
     uint32_t va = xbox_HeapAlloc(4 * n, 4);
     for (int i = 0; i < n; i++)
         MEM32(va + 4 * i) = id[kinds[i]];
@@ -931,6 +974,21 @@ void ngb_recomp_menu_enter(void)
 
 int ngb_recomp_menu_active(void) { return s_recomp; }
 void ngb_recomp_menu_seen(void) { s_recomp_seen = s_recomp; }
+#ifdef __ANDROID__
+/* State of the 7th RECOMP SETTINGS category (Saves) for src/pause_tab.c:
+ * 2 = inside Saves page, 1 = cursor on Saves on page 0, 0 = inside another category, -1 = idle on page 0. */
+int ngb_recomp_saves_state(void)
+{
+    if (!s_recomp)
+        return -1;
+    int pg = page_now();
+    if (pg == PAGE_SAVES)
+        return 2;
+    if (pg == 0)
+        return MEM8(MENU_STATE + 1) == (PAGE_SAVES - PAGE_GFX) ? 1 : -1;
+    return 0;
+}
+#endif
 
 /* The main menu again (its drawer, each frame): the game's tables back. */
 void ngb_recomp_menu_tick(void)
@@ -1065,7 +1123,8 @@ static int pc_value_change(int row, int delta)
 {
     int kind = row_kind(row);
     int step = delta > 0 ? 1 : -1;
-    if (kind < ROW_RENDER || kind == ROW_BACK || kind == ROW_PCDEF || kind == ROW_LOCK)
+    if (kind < ROW_RENDER || kind == ROW_BACK || kind == ROW_PCDEF || kind == ROW_LOCK ||
+        kind == ROW_SAVE_IMPORT || kind == ROW_SAVE_EXPORT)
         return 0;                                      /* (actions: the engine's) */
     if (!delta)
         return 1;
@@ -1389,6 +1448,20 @@ loc_0017F5F9: ;
         ngb_cheats_lock();
         SET_LO8(edx, 0xFD);
     }
+#ifdef __ANDROID__
+    if (s_recomp && MEM8(edi) == PAGE_SAVES) {
+        if (LO8(edx) == SAVE_IMPORT_ACTION) {
+            menu_sound(5);
+            ngb_android_import_saves();
+            goto loc_0017F681;
+        }
+        if (LO8(edx) == SAVE_EXPORT_ACTION) {
+            menu_sound(5);
+            ngb_android_export_saves();
+            goto loc_0017F681;
+        }
+    }
+#endif
     eax = ZX8(LO8(edx));
     _fb = (uint32_t)(0xFC) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* sub source, before the write */
     eax = eax - 0xFC;
@@ -2426,13 +2499,20 @@ void sub_00220870(void)
                                            (D_MUSICVOL + 1) & 0xFFFF, (D_MUSICVOL + 2) & 0xFFFF, D_PCDEF & 0xFFFF,
                                            D_LOCK & 0xFFFF, D_FOV & 0xFFFF, D_BOSS & 0xFFFF, D_MENUASPECT & 0xFFFF,
                                            D_SKIPDEATH & 0xFFFF, D_AUTOCHAPTER & 0xFFFF, D_AUTOGUARD & 0xFFFF,
-                                           D_KEEP60 & 0xFFFF, D_GPUDRV & 0xFFFF, D_INSTANT & 0xFFFF, D_TEXPACK & 0xFFFF };
+                                           D_KEEP60 & 0xFFFF, D_GPUDRV & 0xFFFF, D_INSTANT & 0xFFFF, D_TEXPACK & 0xFFFF,
+                                           D_SAVE_IMPORT & 0xFFFF, D_SAVE_EXPORT & 0xFFFF };
     RECOMP_ENTRY(0x00220870u);
     uint32_t out = ecx;
     uint32_t level = MEM16(0x8DE430), tab = MEM16(0x8DE4CC), row = MEM16(0x8DE468);
     uint16_t id = 0;
 
     pc_menu_init();
+#ifdef __ANDROID__
+    {
+        extern void ngb_recomp_saves_emit(void);   /* src/pause_tab.c: 7th category row (SAVES) */
+        ngb_recomp_saves_emit();
+    }
+#endif
     {   /* PC: the Controls panel (src/pause_tab.c) over RECOMP SETTINGS' Controls page (the game's own
          * Button Settings is left as it is: over it, leaving it showed its page and moved its cursor;
          * NGB_CONTROLS_IN_OPTIONS=1 puts it there too) */
@@ -2453,6 +2533,9 @@ void sub_00220870(void)
         id = tab == PAGE_CHEAT - PAGE_GFX ? (uint16_t)(D_CHEATS & 0xFFFF)
            : tab == PAGE_GAME - PAGE_GFX ? (uint16_t)(D_GAMEPLAY & 0xFFFF)
            : tab == PAGE_CTRL - PAGE_GFX ? (uint16_t)(D_CONTROLS & 0xFFFF)
+#ifdef __ANDROID__
+           : tab == PAGE_SAVES - PAGE_GFX ? (uint16_t)(D_SAVES & 0xFFFF)
+#endif
            : tab < N_OURS ? (uint16_t)((D_CAT0 + tab) & 0xFFFF) : 0x36;
     } else if (level == 0) {
         if (tab < 6)

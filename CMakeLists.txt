@@ -361,6 +361,7 @@ if(NGB_COMPILE_CHECK)
         ${NGB_GEN_INCLUDE_DIR}
         ${XBOXRECOMP_DIR}/include
         ${XBOXRECOMP_DIR}/src
+        ${XBOXRECOMP_DIR}/third_party/xxHash
     )
     if(NOT MSVC)
         target_compile_options(ngb_gen PRIVATE -Werror=implicit-function-declaration)
@@ -391,6 +392,7 @@ else()
         ${CMAKE_CURRENT_SOURCE_DIR}/src/recomp/gen
         ${XBOXRECOMP_DIR}/include
         ${XBOXRECOMP_DIR}/src
+        ${XBOXRECOMP_DIR}/third_party/xxHash
     )
 
     if(WIN32)
@@ -512,6 +514,7 @@ if(NOT WIN32 AND NOT ANDROID)
     if(Qt6_FOUND)
         set(CMAKE_AUTORCC ON)
         add_executable(ngb-setup src/setup/ngb_setup.cpp src/setup/setup.qrc src/install.c)
+        target_include_directories(ngb-setup PRIVATE ${XBOXRECOMP_DIR}/third_party/xxHash)
         target_link_libraries(ngb-setup PRIVATE Qt6::Widgets)
         set_target_properties(ngb-setup PROPERTIES CXX_STANDARD 17
             RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})

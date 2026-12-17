@@ -91,6 +91,10 @@ void ngb_menu_mark(void);
 
 #define TK_SPRITE (PT_SPRITE + 9)
 #define TK_TEX    (PT_TEX + 9)
+#ifdef __ANDROID__
+#define SAVES_SPRITE (PT_SPRITE + 19)
+#define SAVES_TEX    (PT_TEX + 19)
+#endif
 
 #define PT_SCALE 0.88f
 #define EXIT_TAB (pt_tabs() == 7 ? 6u : 5u)
@@ -193,6 +197,12 @@ extern uint32_t s_gl_entry, s_gl_def;
 extern uint32_t s_gh_entry, s_gh_def;
 extern uint32_t s_cp_entry[2], s_cp_def[2];
 extern uint32_t s_tl_def, s_tl_entry;
+#ifdef __ANDROID__
+extern uint32_t s_saves_def, s_saves_entry;
+extern int s_rp_emitting, s_rp_pending;
+int ngb_recomp_saves_state(void);
+void rp_saves_capture(uint32_t p);
+#endif
 
 uint32_t *read_texture(uint32_t hdr, uint32_t pal_hdr, int *w, int *h);
 int make_texture(GuestTex *t, int w, int h, uint32_t fmt_low);

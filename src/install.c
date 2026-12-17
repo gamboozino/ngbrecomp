@@ -31,6 +31,7 @@
 #include <shlobj.h>
 #define mkdir(path, mode) _mkdir(path)
 #define fseeko _fseeki64
+#define ftello _ftelli64
 #define off_t int64_t
 #else
 #include <signal.h>
@@ -39,6 +40,10 @@
 
 #include "install.h"
 #include "port.h"
+
+#define XXH_INLINE_ALL
+#include "xxhash.h"
+#include "game_manifest.h"
 
 static void restart_portable(const char *src);
 
@@ -203,36 +208,15 @@ static uint64_t fnv1a(const unsigned char *p, size_t n, uint64_t h)
 
 static uint32_t le32(const unsigned char *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 
-int ngb_check_xbe(const char *dir)
+static int check_xbe_buf(const unsigned char *d, long size, const char *label)
 {
-    char p[4096];
-    unsigned char *d;
-    long size;
-    FILE *f;
     int ok = 1, nsec = (int)(sizeof s_xbe_sections / sizeof s_xbe_sections[0]);
 
-    snprintf(p, sizeof p, "%s/default.xbe", dir);
-    f = fopen(p, "rb");
-    if (!f)
-        return -1;
-    fseek(f, 0, SEEK_END);
-    size = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    d = size > 0 && size < (64l << 20) ? malloc((size_t)size) : NULL;
-    if (!d || fread(d, 1, (size_t)size, f) != (size_t)size) {
-        fclose(f);
-        free(d);
-        return 1;
-    }
-    fclose(f);
-    if ((uint64_t)size == NGB_XBE_SIZE && fnv1a(d, (size_t)size, 0xcbf29ce484222325ull) == NGB_XBE_FNV) {
-        free(d);
+    if ((uint64_t)size == NGB_XBE_SIZE && fnv1a(d, (size_t)size, 0xcbf29ce484222325ull) == NGB_XBE_FNV)
         return 0;                                   /* the very file */
-    }
     /* Otherwise the game's sections, wherever the header puts them. */
     if (size < 0x180 || memcmp(d, "XBEH", 4) != 0 || le32(d + 0x11C) != (uint32_t)nsec) {
-        fprintf(stderr, "%s: not this game's XBE (%ld bytes)\n", p, size);
-        free(d);
+        fprintf(stderr, "%s: not this game's XBE (%ld bytes)\n", label, size);
         return 1;
     }
     {
@@ -248,24 +232,190 @@ int ngb_check_xbe(const char *dir)
             raw = le32(h + 12);
             rsz = le32(h + 16);
             if (rsz != s_xbe_sections[i].size || (uint64_t)raw + rsz > (uint64_t)size) {
-                fprintf(stderr, "%s: section %s is %u bytes, not %u\n", p, s_xbe_sections[i].name, rsz,
+                fprintf(stderr, "%s: section %s is %u bytes, not %u\n", label, s_xbe_sections[i].name, rsz,
                         s_xbe_sections[i].size);
                 ok = 0;
                 continue;
             }
             got = fnv1a(d + raw, rsz, 0xcbf29ce484222325ull);
             if (got != s_xbe_sections[i].fnv) {
-                fprintf(stderr, "%s: section %s differs (%016llx)\n", p, s_xbe_sections[i].name,
+                fprintf(stderr, "%s: section %s differs (%016llx)\n", label, s_xbe_sections[i].name,
                         (unsigned long long)got);
                 ok = 0;
             }
         }
     }
-    free(d);
     if (ok)
         fprintf(stderr, "%s: a modified header (a media patch?), the game's sections as in the retail "
-                        "release: accepted\n", p);
+                        "release: accepted\n", label);
     return ok ? 0 : 1;
+}
+
+int ngb_check_xbe(const char *dir)
+{
+    char p[4096];
+    unsigned char *d;
+    long size;
+    FILE *f;
+    int rc;
+
+    snprintf(p, sizeof p, "%s/default.xbe", dir);
+    f = fopen(p, "rb");
+    if (!f)
+        return -1;
+    fseek(f, 0, SEEK_END);
+    size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    d = size > 0 && size < (64l << 20) ? malloc((size_t)size) : NULL;
+    if (!d || fread(d, 1, (size_t)size, f) != (size_t)size) {
+        fclose(f);
+        free(d);
+        return 1;
+    }
+    fclose(f);
+    rc = check_xbe_buf(d, size, p);
+    free(d);
+    return rc;
+}
+
+static int ascii_strcasecmp(const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++) {
+        unsigned char ca = (unsigned char)*a, cb = (unsigned char)*b;
+        if (ca >= 'A' && ca <= 'Z') ca += 'a' - 'A';
+        if (cb >= 'A' && cb <= 'Z') cb += 'a' - 'A';
+        if (ca != cb)
+            return (int)ca - (int)cb;
+    }
+    return (int)(unsigned char)*a - (int)(unsigned char)*b;
+}
+
+static int manifest_find(const char *rel)
+{
+    int lo = 0, hi = NGB_MANIFEST_COUNT - 1;
+    while (lo <= hi) {
+        int mid = lo + (hi - lo) / 2;
+        int cmp = ascii_strcasecmp(rel, s_game_manifest[mid].path);
+        if (cmp == 0)
+            return mid;
+        if (cmp < 0)
+            hi = mid - 1;
+        else
+            lo = mid + 1;
+    }
+    return -1;
+}
+
+#if !defined(_WIN32)
+/* Case-insensitive path lookup fallback on POSIX when a player extracted an ISO
+ * with a tool that changed filename casing (e.g. media/sound.xsb). */
+static FILE *open_ci(const char *dir, const char *rel)
+{
+    char cur[4096];
+    snprintf(cur, sizeof cur, "%s", dir);
+    const char *p = rel;
+    while (*p) {
+        const char *slash = strchr(p, '/');
+        size_t len = slash ? (size_t)(slash - p) : strlen(p);
+        char want[256];
+        if (len >= sizeof want)
+            return NULL;
+        memcpy(want, p, len);
+        want[len] = 0;
+
+        DIR *d = opendir(cur);
+        if (!d)
+            return NULL;
+        struct dirent *e;
+        char matched[256] = "";
+        while ((e = readdir(d))) {
+            if (ascii_strcasecmp(e->d_name, want) == 0) {
+                snprintf(matched, sizeof matched, "%s", e->d_name);
+                break;
+            }
+        }
+        closedir(d);
+        if (!matched[0])
+            return NULL;
+        size_t clen = strlen(cur);
+        if (clen + 1 + strlen(matched) >= sizeof cur)
+            return NULL;
+        cur[clen] = '/';
+        memcpy(cur + clen + 1, matched, strlen(matched) + 1);
+        p = slash ? slash + 1 : p + len;
+    }
+    return fopen(cur, "rb");
+}
+#endif
+
+int ngb_check_files(const char *dir, char *msg, size_t n)
+{
+    int bad = 0;
+    char first[512] = "";
+    unsigned char edge[8192];
+
+    for (int i = 0; i < NGB_MANIFEST_COUNT; i++) {
+        const NgbManifestFile *m = &s_game_manifest[i];
+        char p[4096];
+        snprintf(p, sizeof p, "%s/%s", dir, m->path);
+        FILE *f = fopen(p, "rb");
+#if !defined(_WIN32)
+        if (!f && errno == ENOENT)
+            f = open_ci(dir, m->path);
+#endif
+        if (!f) {
+            if (!bad)
+                snprintf(first, sizeof first, "missing: %s", m->path);
+            bad++;
+            continue;
+        }
+        if (fseeko(f, 0, SEEK_END) != 0) {
+            fclose(f);
+            if (!bad)
+                snprintf(first, sizeof first, "unreadable: %s", m->path);
+            bad++;
+            continue;
+        }
+        off_t sz = ftello(f);
+        if (sz != (off_t)m->size) {
+            fclose(f);
+            if (!bad)
+                snprintf(first, sizeof first, "wrong size: %s", m->path);
+            bad++;
+            continue;
+        }
+        uint64_t got = 0;
+        int read_ok = 0;
+        if (fseeko(f, 0, SEEK_SET) == 0) {
+            if (m->size <= 8192) {
+                if (fread(edge, 1, m->size, f) == m->size) {
+                    got = XXH64(edge, m->size, 0);
+                    read_ok = 1;
+                }
+            } else {
+                if (fread(edge, 1, 4096, f) == 4096 &&
+                    fseeko(f, (off_t)(m->size - 4096), SEEK_SET) == 0 &&
+                    fread(edge + 4096, 1, 4096, f) == 4096) {
+                    got = XXH64(edge, 8192, 0);
+                    read_ok = 1;
+                }
+            }
+        }
+        fclose(f);
+        if (!read_ok || got != m->edge_xxh64) {
+            if (!bad)
+                snprintf(first, sizeof first, "damaged: %s", m->path);
+            bad++;
+        }
+    }
+
+    if (bad > 0 && msg && n > 0) {
+        if (bad == 1)
+            snprintf(msg, n, "%s", first);
+        else
+            snprintf(msg, n, "%s and %d other files", first, bad - 1);
+    }
+    return bad;
 }
 
 /* ---- XDVDFS ------------------------------------------------------------ */
@@ -276,6 +426,9 @@ typedef struct {
     uint64_t files, bytes;
     uint64_t total;     /* bytes to extract, from a first walk */
     int count_only;     /* that walk: sum the sizes, write nothing */
+    int skip_verify;    /* NGB_ANY_XBE: skip retail data hash checks */
+    uint32_t xbe_sector, xbe_size;
+    uint8_t seen[NGB_MANIFEST_COUNT];
 } Image;
 
 static int read_at(Image *im, uint64_t sector, void *buf, size_t len)
@@ -285,12 +438,25 @@ static int read_at(Image *im, uint64_t sector, void *buf, size_t len)
     return fread(buf, 1, len, im->f) == len ? 0 : -1;
 }
 
-static int copy_out(Image *im, uint32_t sector, uint32_t size, const char *dest)
+static int copy_out(Image *im, uint32_t sector, uint32_t size, const char *dest, const char *rel)
 {
     static unsigned char buf[1 << 20];
-    FILE *out = fopen(dest, "wb");
+    int mi = im->skip_verify ? -1 : manifest_find(rel);
+    XXH64_state_t xxh;
+    FILE *out;
     uint32_t left = size;
 
+    if (mi >= 0) {
+        if (size != s_game_manifest[mi].size) {
+            fail("The disc image appears damaged: %s is %u bytes (expected %u). "
+                 "Use a clean dump of the retail USA disc.",
+                 rel, size, s_game_manifest[mi].size);
+            return -1;
+        }
+        XXH64_reset(&xxh, 0);
+    }
+
+    out = fopen(dest, "wb");
     if (!out) {
         fail("Cannot write %s: %s", dest, strerror(errno));
         return -1;
@@ -312,6 +478,8 @@ static int copy_out(Image *im, uint32_t sector, uint32_t size, const char *dest)
             fail("The disc image is cut short (a damaged or incomplete download?).");
             return -1;
         }
+        if (mi >= 0)
+            XXH64_update(&xxh, buf, chunk);
         if (fwrite(buf, 1, chunk, out) != chunk) {
             fclose(out);
             fail("Cannot write %s: %s", dest, strerror(errno));
@@ -329,13 +497,22 @@ static int copy_out(Image *im, uint32_t sector, uint32_t size, const char *dest)
         fail("Cannot write %s: %s", dest, strerror(errno));
         return -1;
     }
+    if (mi >= 0) {
+        uint64_t got = XXH64_digest(&xxh);
+        if (got != s_game_manifest[mi].xxh64) {
+            fail("The disc image appears damaged: %s failed integrity check. "
+                 "Use a clean dump of the retail USA disc.", rel);
+            return -1;
+        }
+        im->seen[mi] = 1;
+    }
     return 0;
 }
 
 /* Every entry of a directory. Entries form a binary tree, but they also lie
  * contiguously within each sector, so a linear walk with a resync at every
  * sector boundary reads them all without trusting the tree links. */
-static int extract_dir(Image *im, uint32_t sector, uint32_t size, const char *dest)
+static int extract_dir(Image *im, uint32_t sector, uint32_t size, const char *dest, const char *rel)
 {
     unsigned char *data;
     int rc = 0;
@@ -357,7 +534,7 @@ static int extract_dir(Image *im, uint32_t sector, uint32_t size, const char *de
             uint32_t sec = e[4] | e[5] << 8 | e[6] << 16 | (uint32_t)e[7] << 24;
             uint32_t sz = e[8] | e[9] << 8 | e[10] << 16 | (uint32_t)e[11] << 24;
             unsigned attr = e[12], nlen = e[13];
-            char name[256], path[4096];
+            char name[256], path[4096], subrel[4096];
 
             if ((l == 0xFFFF && r == 0xFFFF) || nlen == 0 || off + 0x0E + nlen > end)
                 break;
@@ -369,17 +546,25 @@ static int extract_dir(Image *im, uint32_t sector, uint32_t size, const char *de
                 break;
             }
             snprintf(path, sizeof path, "%s/%s", dest, name);
+            if (rel[0])
+                snprintf(subrel, sizeof subrel, "%s/%s", rel, name);
+            else
+                snprintf(subrel, sizeof subrel, "%s", name);
             if (attr & 0x10) {
                 if (!im->count_only && mkdirs(path) != 0) {
                     fail_mkdirs(path);
                     rc = -1;
                 } else {
-                    rc = extract_dir(im, sec, sz, path);
+                    rc = extract_dir(im, sec, sz, path, subrel);
                 }
             } else if (im->count_only) {
                 im->total += sz;
+                if (ascii_strcasecmp(subrel, "default.xbe") == 0) {
+                    im->xbe_sector = sec;
+                    im->xbe_size = sz;
+                }
             } else {
-                rc = copy_out(im, sec, sz, path);
+                rc = copy_out(im, sec, sz, path, subrel);
             }
             off += (0x0E + nlen + 3) & ~3u;
         }
@@ -435,16 +620,55 @@ static int extract_iso(const char *iso, const char *dest)
             uint32_t root = desc[20] | desc[21] << 8 | desc[22] << 16 | (uint32_t)desc[23] << 24;
             uint32_t rsize = desc[24] | desc[25] << 8 | desc[26] << 16 | (uint32_t)desc[27] << 24;
             found = 1;
+            im.skip_verify = getenv("NGB_ANY_XBE") != NULL;
             fprintf(stderr, "Extracting the game from %s ...\n", iso);
             im.count_only = 1;
-            rc = extract_dir(&im, root, rsize, dest);
+            rc = extract_dir(&im, root, rsize, dest, "");
             im.count_only = 0;
+            if (rc == 0 && !im.skip_verify) {
+                /* Verify default.xbe before extracting 6 GB so PAL/JP or other-game ISOs
+                 * fail immediately with the right message instead of reporting "damaged". */
+                unsigned char *xbe = im.xbe_size > 0 && im.xbe_size < (64u << 20)
+                                     ? malloc(im.xbe_size) : NULL;
+                int xbe_ok = xbe && read_at(&im, im.xbe_sector, xbe, im.xbe_size) == 0 &&
+                             check_xbe_buf(xbe, (long)im.xbe_size, "default.xbe") == 0;
+                free(xbe);
+                if (!xbe_ok) {
+                    fail("This is not the retail USA Ninja Gaiden Black (NTSC) this "
+                         "build was made from.");
+                    rc = -1;
+                }
+            }
             if (rc == 0) {
                 if (mkdirs(dest) != 0) {
                     fail_mkdirs(dest);
                     rc = -1;
                 } else {
-                    rc = extract_dir(&im, root, rsize, dest);
+                    rc = extract_dir(&im, root, rsize, dest, "");
+                }
+            }
+            if (rc == 0 && !im.skip_verify) {
+                int missing = 0;
+                const char *first = NULL;
+                for (int j = 0; j < NGB_MANIFEST_COUNT; j++) {
+                    if (!im.seen[j]) {
+                        if (!first)
+                            first = s_game_manifest[j].path;
+                        missing++;
+                    }
+                }
+                if (missing > 0) {
+                    if (ngb_check_xbe(dest) != 0) {
+                        fail("This is not the retail USA Ninja Gaiden Black (NTSC) this "
+                             "build was made from.");
+                    } else if (missing == 1) {
+                        fail("The disc image is incomplete: %s is missing. "
+                             "Use a clean dump of the retail USA disc.", first);
+                    } else {
+                        fail("The disc image is incomplete: %s and %d other files are missing. "
+                             "Use a clean dump of the retail USA disc.", first, missing - 1);
+                    }
+                    rc = -1;
                 }
             }
             if (rc != 0 && !s_err[0])
@@ -887,9 +1111,11 @@ static int install_image(const char *src, const char *dest)
 
 int ngb_install(const char *src, const char *installed, char *out, size_t n)
 {
+    int in_place = 0;
     s_err[0] = 0;
     if (is_dir(src) && has_xbe(src)) {
         snprintf(out, n, "%s", src);
+        in_place = 1;
     } else {
         int rc = install_from(src, installed);
         if (rc < 0)
@@ -900,6 +1126,7 @@ int ngb_install(const char *src, const char *installed, char *out, size_t n)
                 char *slash = strrchr(out, '/');
                 if (slash) *slash = 0;
             }
+            in_place = 1;
         } else {
             snprintf(out, n, "%s", installed);
         }
@@ -907,6 +1134,14 @@ int ngb_install(const char *src, const char *installed, char *out, size_t n)
 
     switch (ngb_check_xbe(out)) {
     case 0:
+        if (in_place && !getenv("NGB_ANY_XBE")) {
+            char detail[512];
+            if (ngb_check_files(out, detail, sizeof detail) != 0) {
+                fail("Some game files in %s are missing or damaged (%s). "
+                     "Re-extract from a clean dump of the retail USA disc.", out, detail);
+                return -1;
+            }
+        }
         return 0;
     case 1:
         if (getenv("NGB_ANY_XBE"))
@@ -1217,9 +1452,11 @@ static void remember_game(const char *save_dir, const char *installed, const cha
     char p[4200];
     FILE *f;
 
-    if (!strcmp(dir, installed))
-        return;   /* installed: found there anyway */
     location_file(save_dir, p, sizeof p);
+    if (!strcmp(dir, installed)) {
+        unlink(p);   /* installed: found there anyway (drop any stale SD card location) */
+        return;
+    }
     char rel[4096];
     if (portable_relative(dir, rel, sizeof rel))
         dir = rel;
@@ -1239,6 +1476,26 @@ void ngb_remember_game(const char *save_dir, const char *dir)
     remember_game(save_dir, installed, dir);
 }
 
+#if defined(__ANDROID__)
+static int android_install_loop(const char *save_dir, const char *installed, char *out, size_t n)
+{
+    int ngb_android_pick_disc(char *out, size_t n);
+    int ngb_android_install(const char *src, const char *installed, char *out, size_t n);
+    char picked[4096];
+    for (;;) {
+        if (!ngb_android_pick_disc(picked, sizeof picked))
+            return -1;
+        int rc = ngb_android_install(picked, installed, out, n);
+        if (rc == 0)
+            break;
+        if (rc == -2)
+            return -1;   /* quit */
+    }
+    remember_game(save_dir, installed, out);
+    return 0;
+}
+#endif
+
 int ngb_find_game(const char *arg, const char *save_dir, const char *exe_dir,
                   char *out, size_t n)
 {
@@ -1249,11 +1506,16 @@ int ngb_find_game(const char *arg, const char *save_dir, const char *exe_dir,
     snprintf(installed, sizeof installed, "%s/game", save_dir);
     snprintf(beside, sizeof beside, "%sgame", exe_dir);
 
-    int from_env = 0;
+    int from_env = 0, remember_after_check = 0;
 
     if (!src && env && *env) {
         src = env;
         from_env = 1;
+    }
+    if (src && is_dir(src) && has_xbe(src)) {
+        snprintf(out, n, "%s", src);
+        remember_after_check = !from_env;
+        goto check;
     }
     if (!src) {
         if (has_xbe(installed)) { snprintf(out, n, "%s", installed); goto check; }
@@ -1262,8 +1524,6 @@ int ngb_find_game(const char *arg, const char *save_dir, const char *exe_dir,
 #if defined(__ANDROID__)
         {   /* the player's disc image chosen with the system's picker, installed with its progress shown (src/android_install.c);
              * a failed install back to the choice (an unrelated image picked), not the end */
-            int ngb_android_pick_disc(char *out, size_t n);
-            int ngb_android_install(const char *src, const char *installed, char *out, size_t n);
             int ngb_android_missing_card(const char *where);
             char was[4200], line[4096];
             location_file(save_dir, was, sizeof was);
@@ -1288,17 +1548,7 @@ int ngb_find_game(const char *arg, const char *save_dir, const char *exe_dir,
                     goto check;
                 }
             }
-            for (;;) {
-                if (!ngb_android_pick_disc(picked, sizeof picked))
-                    return -1;
-                int rc = ngb_android_install(picked, installed, out, n);
-                if (rc == 0)
-                    break;
-                if (rc == -2)
-                    return -1;   /* quit */
-            }
-            remember_game(save_dir, installed, out);
-            return 0;
+            return android_install_loop(save_dir, installed, out, n);
         }
 #elif !defined(_WIN32)
         switch (run_setup(exe_dir, installed, out, n)) {
@@ -1360,12 +1610,53 @@ int ngb_find_game(const char *arg, const char *save_dir, const char *exe_dir,
 check:
     switch (ngb_check_xbe(out)) {
     case 0:
+        if (!getenv("NGB_ANY_XBE")) {
+            char detail[512];
+            if (ngb_check_files(out, detail, sizeof detail) != 0) {
+                fprintf(stderr, "WARNING: game files in %s are missing or damaged (%s). "
+                                "Reinstall from a clean retail USA disc image.\n", out, detail);
+#if defined(__ANDROID__)
+                {
+                    int ngb_android_damaged_files(const char *detail);
+                    int r = ngb_android_damaged_files(detail);
+                    if (r == 0) {
+                        char old_out[4096];
+                        snprintf(old_out, sizeof old_out, "%s", out);
+                        if (android_install_loop(save_dir, installed, out, n) != 0)
+                            return -1;
+                        if (strcmp(old_out, out) != 0 && may_replace(old_out))
+                            remove_tree(old_out);
+                        return 0;
+                    }
+                    if (r < 0)
+                        return -1;
+                }
+#elif defined(_WIN32)
+                {
+                    char msg[1200];
+                    snprintf(msg, sizeof msg,
+                             "Some installed game files are missing or damaged (%s). "
+                             "This can cause crashes or black screens.\n\n"
+                             "Delete the game folder and reinstall from a clean retail USA disc image "
+                             "(your saves and settings are kept).\n\nContinue anyway?", detail);
+                    if (MessageBoxA(NULL, msg, "Ninja Gaiden Black",
+                                    MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
+                        return -1;
+                }
+#endif
+            }
+        }
+        if (remember_after_check)
+            remember_game(save_dir, installed, out);
         return 0;
     case 1:
         fprintf(stderr, "%s/default.xbe is not the retail USA Ninja Gaiden Black "
                         "this build was made from.\n", out);
-        if (getenv("NGB_ANY_XBE"))
+        if (getenv("NGB_ANY_XBE")) {
+            if (remember_after_check)
+                remember_game(save_dir, installed, out);
             return 0;
+        }
 #if defined(_WIN32)
         win_tell("The installed game is not the retail USA Ninja Gaiden Black (NTSC) "
                  "this build was made from.");

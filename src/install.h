@@ -32,6 +32,10 @@ void ngb_install_cancel(void);
 /* 0 when dir/default.xbe is the one this build was recompiled from. */
 int ngb_check_xbe(const char *dir);
 
+/* Fast check of all retail game files (existence, size, first+last 4 KB hash).
+ * 0 when all match, else the count of missing/damaged files (summary in msg). */
+int ngb_check_files(const char *dir, char *msg, size_t n);
+
 /* Portable mode (src/main.c): where the program is -- beside the AppImage on Linux -- and the file there
  * that turns it on. 1 on success. */
 int ngb_portable_base(char *dir, size_t n);
