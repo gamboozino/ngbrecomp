@@ -145,7 +145,8 @@ void VulkanBackend::QuickMenu(Image& dst) {
     float sx = float(dst.w) / (720 * aspect), sy = float(dst.h) / 720;
     float scale = percent / 100.0f;
     sx *= scale; sy *= scale;
-    VkViewport vp{0, float(dst.h) - NGB_QUICK_HEIGHT * sy,
+    // Sliding in and out: up to 80 of the menu's pixels below its place (a quarter of the layer; NG2's travel)
+    VkViewport vp{0, float(dst.h) - NGB_QUICK_HEIGHT * sy + qk_.shift * 80 * sy,
                   NGB_QUICK_WIDTH * sx, NGB_QUICK_HEIGHT * sy, 0, 1};
     VkRect2D sc{{0, 0}, {dst.w, dst.h}};
     d_.vkCmdSetViewport(cmd_, 0, 1, &vp); d_.vkCmdSetScissor(cmd_, 0, 1, &sc);

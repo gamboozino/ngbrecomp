@@ -62,6 +62,13 @@ uniformly around its lower-left anchor, including cards, icons, arrows and
 quantities. The background effect still covers the game picture. Changing
 scale does not resize render targets or alter the game's render resolution.
 
+The menu slides up into place as it fades in (200 ms, eased out), and drops
+back down as it fades out once closed (150 ms): up to 80 of the layer's pixels
+below its place, scaled with it. Closed, it is drawn on from its last state
+until it has faded; input and the pause end at once. The fade is applied to the
+premultiplied layer on the CPU (`quick_ui.c`, `ngb_quick_motion`); the slide is
+the presenter's viewport.
+
 Only when Quick Menu Pause has unlocked does a GPU pass lightly blur and
 dim the background. Waiting for an action and Pause Off bypass that pass.
 The menu is drawn afterward and stays sharp. The pass blits the current

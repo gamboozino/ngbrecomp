@@ -31,6 +31,7 @@ struct Peek {
 struct QuickPeek {
     int percent = 0;           // its size, 0 off
     int frozen = 0;            // the game paused behind it: its background effect
+    float shift = 0;           // how far below its place it is drawn as it slides in or out, 1 to 0
     std::vector<uint32_t> layer;   // NGB_QUICK_WIDTH x NGB_QUICK_HEIGHT, empty when it is closed
     bool fps = false;              // the frame counter shown (src/fps_text.c)
     std::vector<uint32_t> fps_px;  // its picture when it changed this frame (kFpsWidth x kFpsHeight), else empty

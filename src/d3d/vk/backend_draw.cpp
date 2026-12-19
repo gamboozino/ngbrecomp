@@ -427,6 +427,7 @@ void VulkanBackend::CaptureQuick(QuickPeek& q) {
     }
     q.percent = ngb_pc_setting(20);
     q.frozen = 0;
+    q.shift = 0;
     q.layer.clear();
     // (asked first: the layer made and cleared every frame while closed, 480 KB, was 2% of the title's thread on
     // a phone)
@@ -437,6 +438,7 @@ void VulkanBackend::CaptureQuick(QuickPeek& q) {
         return;
     }
     q.frozen = ngb_quick_frozen();
+    ngb_quick_motion(&q.shift);
 }
 
 void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) {

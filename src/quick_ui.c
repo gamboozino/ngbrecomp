@@ -27,6 +27,7 @@ static int s_hold;   /* open but taking no input: the weapon chosen loading (ngb
  * submenus -- 1 (the cursor's) as the menu opens (not by Left / Right: the card's navigation sound then), 3 back, as it is
  * cancelled -- and 5 the confirmation, the weapon already equipped chosen */
 static int s_sound;
+static float s_shown, s_shift = 1;   /* the menu's motion (ngb_quick_motion) */
 static int s_navigation;
 static int s_renderer_ready;
 static uint16_t s_command_item;
@@ -830,20 +831,51 @@ int ngb_crosshair_picture(uint32_t *pixels, int size)
     return 1;
 }
 
+/* The menu slides up into place as it fades in, and back down as it fades out (NG2's): how far it is shown,
+ * 0 to 1, rising over QUICK_IN_MS once open and falling over QUICK_OUT_MS once closed. Stepped by ngb_quick_layer,
+ * once a frame. */
+#define QUICK_IN_MS 200.0f
+#define QUICK_OUT_MS 150.0f
+
+static uint64_t s_shown_at;   /* the last step (SDL ms), 0 while nothing moves */
+
+static float quick_toward(float v, int up, float dt)
+{
+    v += up ? dt / QUICK_IN_MS : -dt / QUICK_OUT_MS;
+    return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+void ngb_quick_motion(float *shift)
+{
+    SDL_AtomicLock(&s_lock);
+    *shift = s_shift;
+    SDL_AtomicUnlock(&s_lock);
+}
+
 int ngb_quick_layer(uint32_t *pixels)
 {
-    if (!ngb_pc_setting(20)) return 0;
+    if (!ngb_pc_setting(20)) {
+        SDL_AtomicLock(&s_lock);   /* (turned Off: nothing left fading, and the next open from the start) */
+        s_shown = 0;
+        s_shift = 1;
+        s_shown_at = 0;
+        SDL_AtomicUnlock(&s_lock);
+        return 0;
+    }
     SDL_AtomicLock(&s_lock);
     s_renderer_ready = 1;
-    if (!s_open || !pixels)   /* (no pixels: only whether it is open) */
+    int busy = s_open || s_shown > 0;   /* (closed, the menu drawn on while it fades out) */
+    if (!busy || !pixels)   /* (no pixels: only whether it is drawn) */
     {
-        int open = s_open;
+        if (!busy)
+            s_shown_at = 0;
         SDL_AtomicUnlock(&s_lock);
-        return !pixels && open;
+        return !pixels && busy;
     }
-    int live = !s_hold;   /* (held: drawn, its input left alone) */
+    int live = s_open && !s_hold;   /* (held, or fading out: drawn, its input left alone) */
     unsigned bits = live ? s_held : 0, pressed = live ? s_edges : 0;
-    s_edges = 0;
+    if (s_open)
+        s_edges = 0;
     uint64_t now = SDL_GetTicks64();
     NgbQuickView *view = &s_menu.views[s_menu.category - 1];
     uint32_t dir = bits & Q_DIRECTIONS;
@@ -940,9 +972,15 @@ int ngb_quick_layer(uint32_t *pixels)
     uint64_t message_until = s_message_until;
     int open = s_open;
     unsigned revision = s_revision;
+    /* (a frame's time, at most: the first step after a wait is one frame's) */
+    float dt = s_shown_at && now - s_shown_at < 100 ? (float)(now - s_shown_at) : 16.7f;
+    s_shown_at = now;
+    s_shown = quick_toward(s_shown, open, dt);
+    /* Eased out both ways, as NG2's: opening, it rises fast and settles; closing, it drops away fast */
+    float shown = s_shown, out = 1 - shown;
+    s_shift = open ? out * out * out : 1 - shown * shown;
+    float fade = open ? 1 - out * out : shown;
     SDL_AtomicUnlock(&s_lock);
-    if (!open)
-        return 0;
     const int w = NGB_QUICK_WIDTH, h = NGB_QUICK_HEIGHT;
     memset(pixels, 0, (size_t)w * h * 4);
     s_px = pixels;
@@ -1015,5 +1053,14 @@ int ngb_quick_layer(uint32_t *pixels)
             fclose(f);
         }
     }
-    return open;
+    if (fade < 1)   /* (premultiplied: every channel by the fade) */
+    {
+        unsigned k = (unsigned)(fade * 256);
+        for (int i = 0; i < w * h; i++)
+        {
+            uint32_t p = pixels[i];
+            pixels[i] = ((p & 0x00FF00FFu) * k >> 8 & 0x00FF00FFu) | ((p >> 8 & 0x00FF00FFu) * k & 0xFF00FF00u);
+        }
+    }
+    return 1;
 }
