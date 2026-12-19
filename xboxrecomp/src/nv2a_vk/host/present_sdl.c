@@ -1703,7 +1703,7 @@ bool nv2a_window_pump(void)
         monitor_apply();
     {   /* the display the window is on, in the log when it changes (#197: what the desktop did with it) */
         static int on = -2;
-        int d = SDL_GetWindowDisplayIndex(s_window);
+        int d = s_window ? SDL_GetWindowDisplayIndex(s_window) : -1;
         if (d != on && d >= 0) {
             on = d;
             fprintf(stderr, "nv2a: window on display %d of %d (%s)\n", d + 1, SDL_GetNumVideoDisplays(), SDL_GetDisplayName(d));

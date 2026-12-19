@@ -213,28 +213,11 @@ VkImageView VulkanBackend::BindTexture(const State& s, int stage, TexInfo& info,
         if (sig_memo_.size() > 65536) sig_memo_.clear();
     }
     const uint32_t* palette = nullptr;
-    // The level maps (#356): 512x512 P8, their art in palette entries 0..223 and each door, wall or switch an entry
-    // of 224..254 the game recolours as it changes (yellow, red, blue), the pixels never. Every door state made a
-    // texture id of its own, hundreds a map for a pack to cover; map_id leaves those entries out, so one picture
-    // serves every state, the doors painted onto it in their colours of the moment (PaintMapDoors).
-    uint64_t map_id = 0;
+    const uint64_t sig_bytes = sig;   // (before the palette: a map's id hashes its own part of it, below)
     if (d.format == 0x0B && s.palettes[size_t(stage)]) {
         uint32_t pal = s.palettes[size_t(stage)];
         palette = static_cast<const uint32_t*>(HostPtr(ResourceDataOf(pal)));
-        if (d.width == 512 && d.height == 512 && d.levels == 1 && !d.cube && !d.linear && d.depth == 1)
-            map_id = Hash(palette, kMapDoorFirst * 4, sig ^ 0x4D41500000000000ull);
         sig = Hash(palette, 1024, sig);
-    }
-    // A map is told from the menus' sheets (512x512 P8 too, entries 224..254 plain art in them) only by those entries
-    // changing: seen once with other colours there, it is dumped under map_id (NV2A_TEX_DUMP), its first state under
-    // its own id as before. Looked up, map_id is only ever a picture a pack put there.
-    static std::unordered_map<uint64_t, uint64_t> map_first;   // map_id: the first full signature seen
-    static std::set<uint64_t> map_changed;                     // map_ids seen with their doors changed
-    static const bool map_dump = [] { const char* e = std::getenv("NV2A_TEX_DUMP"); return e && *e; }();
-    if (map_id && map_dump) {
-        if (map_first.size() > 4096) map_first.clear();
-        auto [it, fresh] = map_first.emplace(map_id, sig);
-        if (!fresh && it->second != sig) map_changed.insert(map_id);
     }
     const bool pack_en = pgraph_vk_texpack_enabled();
     if (pack_en != pack_enabled_last_) {
@@ -279,6 +262,25 @@ VkImageView VulkanBackend::BindTexture(const State& s, int stage, TexInfo& info,
             bump_key_ = key;
         }
         return tx.img.view;
+    }
+    // The level maps (#356): 512x512 P8, their art in palette entries 0..223 and each door, wall or switch an entry
+    // of 224..254 the game recolours as it changes (yellow, red, blue), the pixels never. Every door state made a
+    // texture id of its own, hundreds a map for a pack to cover; map_id leaves those entries out, so one picture
+    // serves every state, the doors painted onto it in their colours of the moment (PaintMapDoors). Worked out
+    // here, past the reuse above: a changed signature always comes this far, an unchanged one never needs it.
+    uint64_t map_id = 0;
+    if (palette && d.width == 512 && d.height == 512 && d.levels == 1 && !d.cube && !d.linear && d.depth == 1)
+        map_id = Hash(palette, kMapDoorFirst * 4, sig_bytes ^ 0x4D41500000000000ull);
+    // A map is told from the menus' sheets (512x512 P8 too, entries 224..254 plain art in them) only by those entries
+    // changing: seen once with other colours there, it is dumped under map_id (NV2A_TEX_DUMP), its first state under
+    // its own id as before. Looked up, map_id is only ever a picture a pack put there.
+    static std::unordered_map<uint64_t, uint64_t> map_first;   // map_id: the first full signature seen
+    static std::set<uint64_t> map_changed;                     // map_ids seen with their doors changed
+    static const bool map_dump = [] { const char* e = std::getenv("NV2A_TEX_DUMP"); return e && *e; }();
+    if (map_id && map_dump) {
+        if (map_first.size() > 4096) map_first.clear();
+        auto [it, fresh] = map_first.emplace(map_id, sig);
+        if (!fresh && it->second != sig) map_changed.insert(map_id);
     }
     if (tx.img.image) Retire(tx.img);   // made again: the old one goes when no frame in flight uses it
     uint32_t faces = d.cube ? 6 : 1;

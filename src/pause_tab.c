@@ -545,6 +545,10 @@ static int glyph_tex(uint32_t tex)
     if (!px)
         return -1;
     float *ink = malloc(sizeof *ink * iw * ih);
+    if (!ink) {
+        free(px);
+        return -1;
+    }
     for (int i = 0; i < iw * ih; i++) {
         uint32_t c = px[i];
         float l = ((c >> 16 & 255) + (c >> 8 & 255) + (c & 255)) / 3.0f;
