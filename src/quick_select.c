@@ -888,11 +888,39 @@ static int first_person_aim(void)
     unsigned kind = action_kind();
     return kind == 0x73 || kind == 0x74;
 }
-/* Whether a scene has Ryu out of the player's hands, where NG2 allows no menu. The game's flag for it is 0xD6A10A, 0
- * while he is not the player's (the scripts' 82.10C takes him, 82.10A gives him back, src/warp.c), but some attacks
- * clear it too (an uncharged hold-Y attack, the Dragon Sword's 360 input) and play on in their own actions, then the
- * recovery's idles (53/54, 65/66): a menu waits through those as through any attack. So with the flag clear, a scene
- * is one of:
+int ngb_ut_technique(void);   /* src/ut_charge.c */
+/* The bow held, drawn and waiting in the third-person view (the first-person one is first_person_aim): Ryu's
+ * motion (+0x2788) 1311-1313 (1313 the loop; ryu.chr's actions 675-687 play them, whatever the melee weapon). No menu
+ * then, as NG2's none while the bow is held. Its draw (1300-1305) and shots (1314-1319), a tap of the button, are any
+ * attack's: a menu waits through them, as NG2's; so does the bow lowered after (1306-1310). */
+static int bow_held(void)
+{
+    uint16_t motion = MEM16(0x4B4E50 + 0x2788);   /* Ryu's motion */
+    return motion >= 1311 && motion <= 1313;
+}
+/* A Ninpo's charge, as NG2's: no menu during Ninpo cast animations. Ryu's motions (+0x2788, the Ninpo's own
+ * set, 17500-17517, loaded with whichever is equipped), and where each charge ends:
+ *   1500        Inferno Ninpo cast (99 frames), released in 1501
+ *   1504        Ice Storm Ninpo cast (210 frames): the charge to frame 160
+ *   1516        Inazuma Ninpo cast (260 frames): the charge to frame 176
+ *   1502        Fire Wheels cast (56 frames), short enough to be any attack
+ * Frames 160 and 176 are where the motions' records (ryu.mtn section 2) start the hands' effects (op 35), the release;
+ * 1501's own is at 111, 11 frames into it. The game's frame of the motion is a u16 at +0x1E0 of Ryu's character data
+ * (0x4968B0 + 0xDD0 per slot, his slot at +0x27F0), from 1 as the records'. */
+static int ninpo_cast(void)
+{
+    uint16_t motion = MEM16(0x4B4E50 + 0x2788);   /* Ryu's motion */
+    if (motion == 1500)
+        return 1;
+    if (motion != 1504 && motion != 1516)
+        return 0;
+    uint16_t frame = MEM16(0x4968B0 + 0xDD0u * MEM8(0x4B4E50 + 0x27F0) + 0x1E0);
+    return frame < (motion == 1504 ? 160 : 176);
+}
+/* Whether a scene has Ryu out of the player's hands. The game's flag for it is 0xD6A10A, 0 while he is not the
+ * player's (the scripts' 82.10C takes him, 82.10A gives him back, src/warp.c), but some attacks clear it too
+ * (an uncharged hold-Y attack, the Dragon Sword's 360 input) and play on in their own actions, then the recovery's
+ * idles (53/54, 65/66): a menu waits through those as through any attack. So with the flag clear, a scene is one of:
  *   - 82.10C itself, marked as it runs (sub_002DE280, below): an area's trigger box, even mid-roll, a door, the
  *     chapter 2 lift;
  *   - Ryu walked by the script: his action 0;
@@ -966,14 +994,16 @@ static void quick_step(void)
         pause_menu(0);
         return;
     }
-    /* With Quick Menu Pause on, opened at once, the game's gate closed or not -- an attack finishing: as NG2's, the
-     * menu up while the action goes on (every button the game's), and paused and reading its input once the game allows
-     * a menu (ready), however long that is. Not with a bow aimed in the first-person view, where the game allows none
-     * for as long as it lasts (#76; the first-person look allows one), nor with Ryu taken by a script (control_taken):
-     * not opened there, and a menu waiting closes as it comes up (an attack cancelled into aiming, a door opened). */
-    int bow_aimed = first_person_aim(), taken = control_taken();
-    int blocked = bow_aimed || taken;
+    /* With Quick Menu Pause on, open the quick menu immediately, queue the pause and input reading while attacks are
+     * finishing, as in NG2. Blocked during cutscenes, when casting ninpo, aiming a bow in first-person view or holding
+     * the bow charge, and during an Essence or Ultimate Technique, its charge and lunge included (src/ut_charge.c: an
+     * uncharged lunge permits the quick menu). */
     int requested = 0;
+    int scene = control_taken();
+    int technique = ngb_ut_technique();
+    int bow_aimed = first_person_aim() || bow_held();
+    int ninpo = ninpo_cast();
+    int blocked = scene || technique || bow_aimed || ninpo;
     /* With Quick Menu Pause on, opened at once, in play or with the world held (during the hold it takes no input,
      * and pauses and takes the controls once the hold ends). With it off, only once the game allows a menu (ready):
      * until then the press waits, and opens the menu if the game allows one within 250 ms of it (ngb_quick_take_open).
@@ -984,9 +1014,9 @@ static void quick_step(void)
         ngb_quick_take_open();
     else if (freeze || ready)
         requested = ngb_quick_take_open();
-    /* Nor while the game cross-fades a held picture to the world (0xC0611C bit 0, quick_swap_done): a cutscene's end
-     * (the second's), where a menu paused on the frame Ryu was given back, his and the enemies just placed motions not
-     * yet begun (T-poses). Only opening: a weapon's load sets it too, its menu held up meanwhile. */
+    /* Nor while the game cross-fades a held picture to the world (0xC0611C bit 0, quick_swap_done): a cutscene's end.
+     * When the menu paused on the frame Ryu was given back control, he and the enemies could appear T-posed. Only
+     * opening: a weapon's load sets it too, its menu held up meanwhile. */
     if (requested && (MEM32(0xC0611C) & 1))
     {
         requested = 0;

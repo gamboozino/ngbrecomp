@@ -38,7 +38,17 @@ first-person view (Ryu's action kind 0x73, and 0x74 a shot from it), where the
 game allows no menu for as long as it lasts (#76), opens none (the first-person
 look, which leaves his action alone, allows one), and a menu waiting closes as
 it comes up (an attack
-cancelled into aiming). A cutscene's closing cross-fade (0xC0611C bit 0) opens none.
+cancelled into aiming). So does an Essence or Ultimate Technique, as NG2's: from
+the charge's start through the lunge and the technique (`src/ut_charge.c`: a
+release out of a charge that had a level); a hold-Y attack let go uncharged is
+any attack. The bow held (Ryu's motion, +0x2788, 1311-1313) opens none
+either, cancelled into from an attack or not, as NG2's; a tap's draw and shot
+(1300-1305, 1314-1319) and the bow lowered (1306-1310) are any attack. A Ninpo's
+charge opens none and closes a menu waiting (motion 1500, the charge before 1501's
+release; 1504 to its frame 160 and 1516 to its 176, where their records start the
+release's effects: the game's frame of the motion, u16 at +0x1E0 of Ryu's
+character data, from 1); its release, and the Fire Wheels' short cast (1502), are any
+attack. A cutscene's closing cross-fade (0xC0611C bit 0) opens none.
 An in-game cutscene starting (the event runner's state, 0x8D3A50) closes it too,
 and so does Ryu taken by a script: out of the player's hands (0xD6A10A 0) by
 the script command 82.10C (`sub_002DE280`, kept in `src/quick_select.c`: a
