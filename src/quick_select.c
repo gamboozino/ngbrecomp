@@ -485,14 +485,34 @@ static void make_view(NgbQuickView *v, int category)
         {
             /* the melee view's: its own slot's (the Spear Gun, listed there, has the ranged slot) */
             if (category != NGB_QUICK_MELEE || cls == 1 || v->equipped == 0xFFFF)
-            {
-                v->index = v->count;
                 v->equipped = item;
-            }
         }
         e->other_slot = category == NGB_QUICK_MELEE && cls != 1;
         v->count++;
     }
+    /* In the pause menu's order: the game lists the inventory in its slots' order (as taken), then sorts each list
+     * by its descriptor's byte 0x26, smallest first (0x0017DFA0, by 0x0017E560: a selection sort -- the first
+     * still unsorted swapped with each later one smaller, as here, so ties fall as its own) */
+    for (int i = 0; i < v->count; i++)
+    {
+        uint32_t ri = record(v->entries[i].id);
+        uint8_t key = ri ? MEM8(ri + 0x26) : 0;
+        for (int j = i + 1; j < v->count; j++)
+        {
+            uint32_t rj = record(v->entries[j].id);
+            uint8_t k = rj ? MEM8(rj + 0x26) : 0;
+            if (key > k)
+            {
+                NgbQuickEntry t = v->entries[i];
+                v->entries[i] = v->entries[j];
+                v->entries[j] = t;
+                key = k;
+            }
+        }
+    }
+    for (int i = 0; i < v->count; i++)   /* (the cursor on the equipped one, wherever it went) */
+        if (v->entries[i].id == v->equipped)
+            v->index = i;
 }
 static void make_menu(NgbQuickMenu *menu, int category, int ready)
 {
