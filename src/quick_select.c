@@ -521,6 +521,223 @@ static void make_menu(NgbQuickMenu *menu, int category, int ready)
     menu->ready = ready;
     for (int i = 0; i < NGB_QUICK_CATEGORIES; i++) make_view(&menu->views[i], i + 1);
 }
+/* A quick-menu swap (s_quick_swap, while 0x002FD820 starts it) plays on as NG2's does: Black's weapon change quiets
+ * everything for its load (on the Xbox, to keep the disc and memory to the new weapon). Two functions it calls are
+ * hand-written here for it.
+ *
+ * 0x001E38E0, the sound effects' pause (0xF6: all 40 slots, 0x8D3AD8 / 0xBB37F0): each one playing has its position
+ * kept and is stopped, for 0x001E3960 to start again from there. Skipped: the effects -- an area's rumble or wind --
+ * play on. (Stopped and started again at once, the position read back was not quite where the sound was, and a loop
+ * clicked.)
+ *
+ * 0x00168E50 (the tasks the load holds), the last call before 0x002FD820 waits on the game's objects -- a frame at
+ * a time, up to a second and more on the first swap -- undoes the rest it has set up by then (quiet_swap):
+ * - the game's four streams held (0x0031EE10): let go again (0x0031EE50; the exit then finds none held).
+ * - the picture of the screen shown under the HUD while the world is away (0x00321340: 0xBB4CA0 its opacity, from
+ *   0xBB4C98 to 0xBB4C9C over 0xBB4C90 frames, 0x00206270), over black: faded to half over ten frames, the load
+ *   was seen dimmed, and the exit (0x002FDAE0) took it from there to nothing over twenty, the world coming back
+ *   half dark. Held whole instead, as the game's other load of this kind (0x0017B780) has it; and the exit's
+ *   cross-fade to the world left out (quick_swap_done): a still picture over a world that moves on (Quick Menu
+ *   Pause Off) ghosted, and with the pause, the picture holds the menu's blur and dimming already (src/quick_ui.c
+ *   ngb_quick_motion), which as the menu closes is taken up again over the world.
+ * - the music streams' duck (0x0031F0A0, types 2 and 3): their level (0xBB4BFC) stepped down by 0xBB37E4 a frame
+ *   to 0.4 (0xBB4BF0, 0x414AB4), 0xBB4C48 1, which the exit steps back up to 1.0 (0xBB4C48 2) and lets go. Held
+ *   at full, so that return is from 1.0 to 1.0. */
+static int s_quick_swap;
+/**
+ * sub_001E38E0
+ * Original: 0x001E38E0 - 0x001E3958 (120 bytes, 44 insns)
+ * Category: game_audio
+ * CC: cdecl, 0 params, returns int_or_void
+ * Frame: standard_frame
+ */
+void sub_001E38E0(void)
+{
+    RECOMP_ENTRY(0x001E38E0u);
+    if (s_quick_swap) { esp += 4; return; }   /* (a quick-menu swap: they play on, nothing to resume) */
+    uint32_t ebp = 0;
+    ebp = g_ebp;  /* frameless: caller's frame */
+    int _flags = 0; /* fallback flag var */
+    uint32_t _fa = 0, _fb = 0;
+    int32_t _fas = 0, _fbs = 0;
+    (void)_fa; (void)_fb; (void)_fas; (void)_fbs;
+
+loc_001E38E0: ;
+    PUSH32(esp, ebp);
+    PUSH32(esp, esi);
+    PUSH32(esp, edi);
+    esi = 0xBB37F0;
+    ebp = 0x8D3AD8;
+    /* nop */
+
+loc_001E38F0: ;
+    eax = MEM32(esp + 0x10);
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0xF6) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0xF6 (32-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_001E3900; /* je: equal / zero */
+
+loc_001E38FB: ;
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(MEM32(ebp + 8)) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, MEM32(ebp + 8) (32-bit) */
+    if (CMP_NE(_fa, _fb)) goto loc_001E3943; /* jne: not equal / not zero */
+
+loc_001E3900: ;
+    eax = MEM32(esi);
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0 (32-bit) */
+    MEM32(ebp) = 1;
+    if (CMP_EQ(_fa, _fb)) goto loc_001E3943; /* je: equal / zero */
+
+loc_001E390D: ;
+    edi = esi + 0x40;
+    { uint32_t _icall_esp = g_esp;
+    PUSH32(esp, edi);
+    PUSH32(esp, eax);
+    PUSH32(esp, 0x001E3917u); RECOMP_ICALL_SAFE(0x0037B7D8u, _icall_esp); /* manual call 0x0037B7D8 */
+    }
+
+loc_001E3917: ;
+    eax = MEM32(edi);
+    eax = eax & 1;
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* and result */
+    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(1) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 1 (8-bit) */
+    if (CMP_NE(_fa, _fb)) goto loc_001E3943; /* jne: not equal / not zero */
+
+loc_001E3920: ;
+    edx = MEM32(esi);
+    { uint32_t _icall_esp = g_esp;
+    PUSH32(esp, 0);
+    ecx = edi + 0x10;
+    PUSH32(esp, ecx);
+    PUSH32(esp, edx);
+    PUSH32(esp, 0x001E392Eu); RECOMP_ICALL_SAFE(0x0037B7F4u, _icall_esp); /* manual call 0x0037B7F4 */
+    }
+
+loc_001E392E: ;
+    eax = MEM32(esi);
+    { uint32_t _icall_esp = g_esp;
+    PUSH32(esp, 0);
+    PUSH32(esp, 0);
+    PUSH32(esp, 0);
+    PUSH32(esp, eax);
+    MEM32(edi + 0x14) = 1;
+    PUSH32(esp, 0x001E3943u); RECOMP_ICALL_SAFE(0x0037B794u, _icall_esp); /* manual call 0x0037B794 */
+    }
+
+loc_001E3943: ;
+    _fb = (uint32_t)(0x18) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
+    ebp = ebp + 0x18;
+    _fa = (uint32_t)(ebp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
+    _fb = (uint32_t)(0x80) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
+    esi = esi + 0x80;
+    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
+    _fa = (uint32_t)(ebp) & 0xFFFFFFFFu; _fb = (uint32_t)(0x8D3E98) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ebp, 0x8D3E98 (32-bit) */
+    if (CMP_L(_fas, _fbs)) goto loc_001E38F0; /* jl: less (signed <) */
+
+loc_001E3954: ;
+    POP32(esp, edi);
+    POP32(esp, esi);
+    POP32(esp, ebp);
+    esp += 4; return; /* ret */
+
+}
+
+/* The exit's cross-fade from the held picture to the world: none, the world shown at once (above) */
+static void quick_swap_done(void)
+{
+    /* (whether or not the start set the fade up, 0xC0611C -- with the game paused it may not have: the exit then
+     * fades from what an earlier one left) */
+    MEMF(0xBB4C98) = MEMF(0xBB4C9C) = MEMF(0xBB4CA0) = 0;
+    /* ended as 0x00206270 ends it, its count out and not held: 0xC0611C's bit 0 cleared, the picture no longer drawn.
+     * (Left one step more, at nothing, it was still drawn on the first frame after the load: a picture across the
+     * screen between the world and the HUD, which the presenter takes for a 2D screen's -- the frame's 3D counted
+     * from nothing again -- so that frame's quick menu background missed its place under the HUD and went over the
+     * whole frame, HUD and all, at the present; now and then, as the step fell.) */
+    MEM32(0xBB4C8C) = 0;
+    MEM32(0xBB4C90) = 1;   /* (not 0: divided by) */
+    MEM32(0xC0611C) &= ~1u;
+    /* And the exit's screen colour (0x003238C0: black at 127, then from there to nothing over 20 frames, 0x00BB5660
+     * on): a dark world fading in, a moment after the load. Finished at once, by the game's own updater -- from
+     * nothing, its count at its end. */
+    if (!MEM32(0xBB567C))   /* (toward nothing: a fade in, not one to black) */
+    {
+        MEM8(0xBB5663) = 0;
+        MEM32(0xBB5678) = 0;
+        MEM32(0xBB5684) = MEM32(0xBB5688);
+    }
+}
+static void quiet_swap(void)
+{
+    GuestContext c = save_context();   /* (0x00168E50's own work follows, on its registers) */
+    call(sub_0031EE50);                /* the four streams 0x0031EE10 held, let go again */
+    restore_context(&c);
+    MEMF(0xBB4C98) = MEMF(0xBB4C9C) = MEMF(0xBB4CA0) = 1.0f;
+    if (MEM32(0xBB4C48) == 1)
+    {
+        MEMF(0xBB4BFC) = MEMF(0xBB4BF0) = 1.0f;
+        MEMF(0xBB37E4) = 0;
+    }
+}
+/**
+ * sub_00168E50
+ * Original: 0x00168E50 - 0x00168E83 (51 bytes, 19 insns)
+ * CC: cdecl, 0 params, returns int_or_void
+ * Frame: fpo_leaf
+ */
+void sub_00168E50(void)
+{
+    RECOMP_ENTRY(0x00168E50u);
+    if (s_quick_swap)
+        quiet_swap();
+    int _flags = 0; /* fallback flag var */
+    uint32_t _fa = 0, _fb = 0;
+    int32_t _fas = 0, _fbs = 0;
+    (void)_fa; (void)_fb; (void)_fas; (void)_fbs;
+
+loc_00168E50: ;
+    ecx = MEM32(eax + 4);
+    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, 0 (32-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_00168E82; /* je: equal / zero */
+
+loc_00168E57: ;
+    edx = eax;
+    /* nop */
+
+loc_00168E60: ;
+    eax = MEM32(eax);
+    eax = eax << 5;
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* shift result */
+    _fb = (uint32_t)(0xD21C00) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
+    eax = eax + 0xD21C00;
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
+    ecx = MEM32(eax);
+    _fa = (uint32_t)(LO8(ecx)) & 0xFFu; _fb = (uint32_t)(1) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* test LO8(ecx), 1 (8-bit) */
+    if (TEST_Z(_fa, _fb)) goto loc_00168E76; /* je: equal / zero */
+
+loc_00168E71: ;
+    ecx = ecx | 0x20;
+    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* or result */
+    MEM32(eax) = ecx;
+
+loc_00168E76: ;
+    ecx = MEM32(edx + 0xC);
+    _fb = (uint32_t)(8) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
+    edx = edx + 8;
+    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
+    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, 0 (32-bit) */
+    eax = edx;
+    if (CMP_NE(_fa, _fb)) goto loc_00168E60; /* jne: not equal / not zero */
+
+loc_00168E82: ;
+    esp += 4; return; /* ret */
+
+}
+
 static void apply(uint16_t item, int category)
 {
     if (!can_pause() || !stock(item))
@@ -576,7 +793,14 @@ static void apply(uint16_t item, int category)
          * inventory transition, including the world/player restoration on
          * exit, even when selection itself is configured to remain live. */
         s_in_quick = 1;
+        /* Quieted for the load as NG2's is not: s_quick_swap keeps the effects playing, the music at full and
+         * the picture undimmed (above). */
+        s_quick_swap = 1;
+        /* Confirmed as the button is pressed, as NG2's is: the load plays the effects on, so the sound is heard
+         * through it. */
+        play_sound(5, "confirmation");
         call(sub_002FD820);
+        s_quick_swap = 0;
         eax = cls - 1;
         PUSH32(esp, item);
         unsigned accepted = call(sub_002EAA20) & 255;
@@ -584,13 +808,10 @@ static void apply(uint16_t item, int category)
         PUSH32(esp, 1);
         call(sub_00166B90);
         esp += 4;
+        quick_swap_done();
         s_in_quick = 0;
         fprintf(stderr, "[QUICK] equipped accepted=%u slot=%u item=%04X actual=%04X\n", accepted, cls - 1, item,
                 MEM16(0x58A570 + player + (cls - 1) * 2));
-        /* The native resource transition pauses active voices. Confirm only
-         * after it has restored the world and resumed audio. */
-        if (accepted && MEM16(0x58A570 + player + (cls - 1) * 2) == item)
-            play_sound(5, "confirmation");
     }
     else
     {
@@ -672,16 +893,22 @@ static void quick_step(void)
     int ready = can_pause();
     int sound = ngb_quick_take_sound();
     if (sound && regular_play())
-        play_sound(sound, sound == 1 ? "menu in" : "menu back");
+        play_sound(sound, sound == 1 ? "menu in" : sound == 3 ? "menu back" : "confirmation");
     if (ngb_quick_take_command(&item, &category) && ready)
     {
         /* With the game paused (Quick Menu Pause), a restorative leaves the menu open, so several can be used
          * in a row (#200); its count is rebuilt below, and one more than can help reads "Already full". Live,
          * it closes as before: open, the menu keeps the controls while the fight goes on. A weapon or Ninpo
-         * closes it either way: equipping one reloads the world. */
-        if (category != NGB_QUICK_ITEMS || !ngb_quick_frozen())
+         * closes it either way, once loaded: the menu stays up, taking no input, through the load (about half
+         * a second; the game goes on presenting frames meanwhile), as NG2's does. */
+        int weapon = category != NGB_QUICK_ITEMS;
+        if (weapon)
+            ngb_quick_hold();
+        else if (!ngb_quick_frozen())
             ngb_quick_close();
         dispatch_command(item, category);
+        if (weapon)
+            ngb_quick_close();
     }
     if (!ngb_quick_wanted()) pause_menu(0);
     if (!regular_play())

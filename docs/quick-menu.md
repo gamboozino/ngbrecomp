@@ -13,7 +13,8 @@ one at once (held, they keep stepping, as inside the menu); in play the game
 does nothing with the d-pad. Once open, Up/Down changes
 category and Left/Right the card, a press going round; held, Up goes to Melee
 Weapons and Down to Consumables, and Left/Right step on to the first or last card
-and stop there; A confirms and B cancels. A weapon or Ninpo confirmed closes the menu; a
+and stop there; A confirms and B cancels. A weapon or Ninpo confirmed closes the menu
+once the game has loaded it (it stays up, taking no input, through the load); a
 consumable used with Quick Menu Pause on leaves it open, so several can be used in a row (#200). Each category lists its entries in the pause menu's order (the
 game's: the inventory's slots, sorted by each descriptor's byte 0x26, 0x0017E560). Up and Down stop at the first and last category (the folded card and arrow past
 the end not drawn); `NGB_QUICK_WRAP=1` goes round instead. Each category opens on the equipped weapon
@@ -130,8 +131,22 @@ card's navigation sound. Item recovery audio
 follows confirmation by 100 ms, dispatched on a later guest frame without
 delaying the effect or blocking gameplay/music. A rapid subsequent command
 flushes the pending recovery before confirming the next selection; leaving
-gameplay clears it. Weapon confirmation follows the complete resource
-transition so its audio pause cannot interrupt the new tone. Confirming the
+gameplay clears it. Weapon confirmation plays as the button is pressed, just
+before the resource transition (NG2's; the effects play on through the load), and
+choosing the weapon already equipped closes the menu as a cancel does, with the
+confirmation alone (closed through the command's path, Ryu's run went back to its
+first step). That transition quiets everything for its load, and a quick-menu swap
+undoes it before the load's wait on the game's objects (up to a second and more on
+the first swap), as NG2 plays on through a weapon change: the sound effects' stop
+(0x001E38E0) is skipped, so a looping effect neither cuts out nor clicks; the
+game's four streams (0x0031EE10) are let go again; the music streams' duck to 0.4
+(0x0031F0A0) is held at full; and the picture of the screen shown under the HUD
+while the world is away (0xBB4CA0, its opacity over black: faded to half over the
+load, then to nothing over twenty frames after it, so the load and the world's
+return were seen dimmed) is held whole, then dropped for the world at once. The exit's screen colour (0x003238C0: black at half,
+fading out over 20 frames, 0xBB5660 on), a dark world coming back after the load,
+is finished at once. 0x001E38E0 and 0x00168E50 (the last call before that wait, where
+the rest is undone) are hand-written in `quick_select.c` for it. Confirming the
 already equipped weapon also plays the tone without reloading its assets.
 Each actual carousel step queues navigation sound 1 for the guest thread,
 including held-button repeat. Opening, blocked movement with a single entry,

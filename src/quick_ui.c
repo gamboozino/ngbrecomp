@@ -22,9 +22,10 @@ int ngb_ut_charging(void);   /* src/ut_charge.c */
 static SDL_SpinLock s_lock;
 static NgbQuickMenu s_menu;
 static int s_open, s_command, s_block;
+static int s_hold;   /* open but taking no input: the weapon chosen loading (ngb_quick_hold) */
 /* A game's menu sound to play (the game's thread: ngb_quick_take_sound), 0 none: the pause pages' own, as the game's
  * submenus -- 1 (the cursor's) as the menu opens (not by Left / Right: the card's navigation sound then), 3 back, as it is
- * cancelled */
+ * cancelled -- and 5 the confirmation, the weapon already equipped chosen */
 static int s_sound;
 static int s_navigation;
 static int s_renderer_ready;
@@ -266,6 +267,7 @@ void ngb_quick_open(const NgbQuickMenu *menu)
     s_message[0] = 0;
     s_revision++;
     s_open = 1;
+    s_hold = 0;
     s_sound = 1;
     s_block = 1;
     int step = s_request_step;
@@ -294,10 +296,20 @@ int ngb_quick_take_sound(void)
     return sound;
 }
 
+/* A weapon or Ninpo chosen: the menu stays up, taking no input, while the game loads it (NG2's), then closes */
+void ngb_quick_hold(void)
+{
+    SDL_AtomicLock(&s_lock);
+    s_hold = s_open;
+    s_repeat = 0;
+    SDL_AtomicUnlock(&s_lock);
+}
+
 void ngb_quick_close(void)
 {
     SDL_AtomicLock(&s_lock);
     s_open = 0;
+    s_hold = 0;
     s_command = 0;
     s_navigation = 0;
     SDL_AtomicUnlock(&s_lock);
@@ -829,7 +841,8 @@ int ngb_quick_layer(uint32_t *pixels)
         SDL_AtomicUnlock(&s_lock);
         return !pixels && open;
     }
-    unsigned bits = s_held, pressed = s_edges;
+    int live = !s_hold;   /* (held: drawn, its input left alone) */
+    unsigned bits = live ? s_held : 0, pressed = live ? s_edges : 0;
     s_edges = 0;
     uint64_t now = SDL_GetTicks64();
     NgbQuickView *view = &s_menu.views[s_menu.category - 1];
@@ -887,7 +900,15 @@ int ngb_quick_layer(uint32_t *pixels)
     if (s_open && s_menu.ready && s_confirm_ready && (pressed & Q_CONFIRM) && view->count)
     {
         NgbQuickEntry *e = &view->entries[view->index];
-        if (e->usable)
+        /* The weapon or Ninpo already equipped: closed as a cancel is. The game loads nothing for it
+         * (src/quick_select.c apply), but closing through the command's path -- held, the confirmation sound,
+         * closed by the game's thread -- set Ryu's run back to its first step, which a cancel does not */
+        if (view->category != NGB_QUICK_ITEMS && e->id == view->equipped && !e->other_slot)
+        {
+            s_open = 0;
+            s_sound = 5;   /* (only the sound: nothing else of the command's path) */
+        }
+        else if (e->usable)
         {
             s_command_item = e->id;
             s_command_category = view->category;
