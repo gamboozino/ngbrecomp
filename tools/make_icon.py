@@ -3,7 +3,7 @@
 # N with the banner's own glow, cropped square and scaled down, nothing redrawn.
 #   tools/make_icon.py
 # writes packaging/windows/ngb.ico (PNG entries 256..16; built into the program too: src/app_icon.c),
-# packaging/appimage/ngb.png (256) and the Android adaptive icon's foreground,
+# packaging/appimage/ngb.png (256), both on a black square, and the Android adaptive icon's foreground,
 # packaging/android/res/mipmap-xxxhdpi/ic_launcher_fg.png (432 px, the letter inside the 264 px circle every
 # launcher's mask keeps; on black: res/values/colors.xml). Run with python3 -I; needs numpy and Pillow.
 import os, numpy as np
@@ -36,8 +36,14 @@ def scaled(sq, z):
     p = np.asarray(Image.fromarray(np.clip(pm + .5, 0, 255).astype(np.uint8), 'RGBA').resize((z, z), Image.LANCZOS)).astype(np.float32)
     al = p[..., 3:4]; p[..., :3] = np.where(al > 0, p[..., :3] * 255 / np.maximum(al, 1), 0)
     return Image.fromarray(np.clip(p + .5, 0, 255).astype(np.uint8), 'RGBA')
+def on_black(sq):
+    # the desktop's icons: the letter on a black square, so it reads on any background
+    a = sq[..., 3:4] / 255; out = np.zeros_like(sq)
+    out[..., :3] = sq[..., :3] * a; out[..., 3] = 255
+    return out
 s = max(crop.shape[:2]) + 6
-imgs = {z: scaled(square(crop, s), z) for z in (256, 128, 64, 48, 32, 16)}
+S = int(round(s / 0.86))                                      # the letter and its glow in the middle 86%
+imgs = {z: scaled(on_black(square(crop, S)), z) for z in (256, 128, 64, 48, 32, 16)}
 imgs[256].save(os.path.join(root, 'packaging', 'windows', 'ngb.ico'), sizes=[(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)],
                append_images=[imgs[z] for z in (128, 64, 48, 32, 16)])
 # Android: the N (letter, not glow) inside the 264 px safe circle of a 432 px foreground, on black

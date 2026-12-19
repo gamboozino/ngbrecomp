@@ -20,7 +20,7 @@
 #include "port.h"
 
 #define APP_ID "ninja-gaiden-black"
-#define ICON_VERSION 4         /* raised whenever the icon changes: the desktop's files written again */
+#define ICON_VERSION 5         /* raised whenever the icon changes: the desktop's files written again */
 
 int stbi_write_png(const char *filename, int w, int h, int comp, const void *data, int stride_in_bytes);
 unsigned char *stbi_load_from_memory(const unsigned char *buf, int len, int *x, int *y, int *comp, int req);
