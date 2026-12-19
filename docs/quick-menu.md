@@ -24,13 +24,22 @@ profiles keep their original four bindings; new confirm/cancel actions get
 their defaults. The old `quick_weapons` / `quick_items` keys now mean
 Category Up / Category Down. Do not migrate them by overwriting user choices.
 
-Opening is allowed during an action. The native inventory gate `0x00166BD0`
-is checked every guest frame; until it allows selection, the world continues,
-category changes and confirmation are blocked, and no pause is acquired.
-Left/Right can browse the current category; B can cancel while waiting.
-Once ready, Quick Menu Pause can hold gameplay. Off leaves gameplay live,
-and another action can lock categories/confirmation again. A press blocked
-while waiting is discarded, including a held press across the transition.
+With Quick Menu Pause on, opening is allowed during an action, as NG2's: the
+menu comes up at once, and the native inventory gate `0x00166BD0` is checked
+every guest frame; until it allows selection -- however long that is: a combo
+finishing -- the world continues, no pause is acquired and the menu reads no
+input at all, every button (A and B, the d-pad, the keyboard's keys) the game's,
+so the combo goes on. Once ready, gameplay is held and the menu takes its
+controls. With it off, the menu opens only once the gate allows selection: a
+press waits 250 ms for it, then is dropped. Open, it leaves gameplay live, and
+another action can make it wait again. A press while waiting is
+discarded, including one held across the transition. A bow aimed in the
+first-person view (Ryu's action kind 0x73, and 0x74 a shot from it), where the
+game allows no menu for as long as it lasts (#76), opens none (the first-person
+look, which leaves his action alone, allows one), and a menu waiting closes as
+it comes up (an attack
+cancelled into aiming). The world held for a moment (0xDB9AD5: a killing blow's
+freeze) does not close a menu waiting; it opens and pauses only with it clear.
 Host confirmation stays pending until the guest rechecks the gate; a stale
 live-mode request leaves the menu open. Audio keeps its existing service.
 

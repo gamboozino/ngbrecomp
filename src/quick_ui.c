@@ -22,6 +22,7 @@ int ngb_ut_charging(void);   /* src/ut_charge.c */
 static SDL_SpinLock s_lock;
 static NgbQuickMenu s_menu;
 static int s_open, s_command, s_block;
+static int quick_controls(void);
 static int s_hold;   /* open but taking no input: the weapon chosen loading (ngb_quick_hold) */
 /* A game's menu sound to play (the game's thread: ngb_quick_take_sound), 0 none: the pause pages' own, as the game's
  * submenus -- 1 (the cursor's) as the menu opens (not by Left / Right: the card's navigation sound then), 3 back, as it is
@@ -159,7 +160,7 @@ void ngb_quick_poll(void)
     }
     int utcam = ngb_bind_dpad_camera() && ngb_ut_charging();   /* (asked outside s_lock) */
     SDL_AtomicLock(&s_lock);
-    if (utcam && !(ngb_pc_setting(20) && (s_open || s_block))) {   /* (ngb_quick_controls_active, s_lock held) */
+    if (utcam && !(ngb_pc_setting(20) && quick_controls())) {   /* (ngb_quick_controls_active, s_lock held) */
         /* the D-pad is the camera while an Ultimate Technique charges (src/bindings.c, #150): no quick-menu
          * open queued from it, and a button still held as the charge ends is not a press then */
         s_request = 0;
@@ -209,11 +210,19 @@ int ngb_quick_take_open(void)
     return category;
 }
 
+/* Whether the menu has the controls (s_lock held): open and reading them -- not while it waits for the game to allow
+ * it (the action finishing: as NG2's, every button the game's until then, the combo going on) -- or, closed, a
+ * button it had still held */
+static int quick_controls(void)
+{
+    return s_open ? s_menu.ready : s_block;
+}
+
 int ngb_quick_controls_active(void)
 {
     if (!ngb_pc_setting(20)) return 0;
     SDL_AtomicLock(&s_lock);
-    int active = s_open || s_block;
+    int active = quick_controls();
     SDL_AtomicUnlock(&s_lock);
     return active;
 }
@@ -244,7 +253,7 @@ int ngb_quick_event(const void *event)
         s_mouse = 0;
     }
     SDL_AtomicLock(&s_lock);
-    int used = s_open && ngb_pc_setting(20);
+    int used = s_open && s_menu.ready && ngb_pc_setting(20);   /* (waiting for the game: the keys the game's) */
     if (used && ev->type == SDL_KEYDOWN && ev->key.keysym.sym == SDLK_F1)
     {
         s_open = 0;
@@ -270,7 +279,7 @@ void ngb_quick_open(const NgbQuickMenu *menu)
     s_open = 1;
     s_hold = 0;
     s_sound = 1;
-    s_block = 1;
+    s_block = s_menu.ready;   /* (waiting for the game: none of the buttons its until it reads them) */
     int step = s_request_step;
     s_request_step = 0;
     NgbQuickView *opened = &s_menu.views[s_menu.category - 1];
@@ -332,7 +341,9 @@ void ngb_quick_refresh(const NgbQuickMenu *menu)
         s_menu.ready = menu->ready;
         /* A press during the unfinished action cannot become a category
          * change or confirmation as soon as that action ends. */
-        s_edges &= ~(Q_UP | Q_DOWN | Q_CONFIRM);
+        s_edges &= ~(Q_UP | Q_DOWN | Q_LEFT | Q_RIGHT | Q_CONFIRM | Q_CANCEL);
+        if (menu->ready)
+            s_block = 1;   /* (its buttons its own from here, until let go after it closes) */
         s_repeat = 0;
         s_command = 0;
         s_confirm_ready = !(s_held & (Q_CONFIRM | Q_CANCEL));
@@ -881,7 +892,9 @@ int ngb_quick_layer(uint32_t *pixels)
         SDL_AtomicUnlock(&s_lock);
         return !pixels && busy;
     }
-    int live = s_open && !s_hold;   /* (held, or fading out: drawn, its input left alone) */
+    /* (held, fading out, or waiting for the game to allow it -- as NG2's, which reads nothing until then: drawn, its
+     * input left alone) */
+    int live = s_open && !s_hold && s_menu.ready;
     unsigned bits = live ? s_held : 0, pressed = live ? s_edges : 0;
     if (s_open)
         s_edges = 0;
@@ -1000,15 +1013,16 @@ int ngb_quick_layer(uint32_t *pixels)
     s_w = w;
     s_h = h;
     /* NG2's cross: one expanded row, with the adjacent categories folded
-     * above and below it. Every texture here comes from Black's spr.afs. */
+     * above and below it. Every texture here comes from Black's spr.afs. Drawn the same waiting for the game to
+     * allow it as ready (NG2's: only the background, with the pause, comes then). */
     const float cx = 184, cy = 145;
     if (any_above) {
-        category_panel(above_category, &above_entry, 72, ready ? 220 : 120);
-        category_arrow(184, 40, 0, ready ? 255 : 100);
+        category_panel(above_category, &above_entry, 72, 220);
+        category_arrow(184, 40, 0, 255);
     }
     if (any_below) {
-        category_panel(below_category, &below_entry, 218, ready ? 220 : 120);
-        category_arrow(184, 250, 1, ready ? 255 : 100);
+        category_panel(below_category, &below_entry, 218, 220);
+        category_arrow(184, 250, 1, 255);
     }
     if (v.count)
     {

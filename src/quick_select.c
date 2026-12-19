@@ -127,11 +127,19 @@ static uint32_t refill_effect(uint16_t item, int *kind)
         *kind = found;
     return found ? base + o : 0;
 }
-static int regular_play(void)
+/* In play: no movie, the pause menu not up (0x7F1B12), Ryu alive. A menu open stays through what else holds the world
+ * for a moment (0xDB9AD5: an enemy's killing blow among them, which a menu waiting for a hold-Y attack to end met), */
+static int in_play(void)
 {
-    return !ngb_movie_active() && (!MEM8(0xDB9AD5) || s_pause) && MEM8(0x7F1B12) == 1 && !MEM8(0x7F1B11) &&
+    return !ngb_movie_active() && MEM8(0x7F1B12) == 1 && !MEM8(0x7F1B11) &&
            (MEM8(0xDB9894) == 2 || MEM8(0xDB9894) == 3) && MEM8(0x4B7640) < 0x20 &&
            MEM16(0x58A566 + MEM8(0x4B7640) * 0x210u) != 0;
+}
+/* but pauses only with it clear (or the menu's own pause holding it), and with Quick Menu Pause off opens only so
+ * too (with it on, a menu opened during the hold waits through it, as through an attack) */
+static int regular_play(void)
+{
+    return in_play() && (!MEM8(0xDB9AD5) || s_pause);
 }
 /* The pad's held buttons (0xD219A1) that Guard takes: the game's Button Settings (0xDB9420) give it
  * button 0-7 (that bit), X + A (8: bits 0 and 2) or Y + B (9: bits 1 and 3); sub_000DFCF0 reads them so. */
@@ -863,7 +871,20 @@ static void dispatch_command(uint16_t item, int category)
         apply(item, category);
     }
 }
-static uint64_t s_closed_since;   /* the gate closed on an open menu, since (SDL ms) */
+/* Ryu's action's kind (+4 of his character data; none without his slot, 0x4B7640) */
+static unsigned action_kind(void)
+{
+    unsigned slot = MEM8(0x4B7640);   /* Ryu's character slot */
+    return slot < 0x20 ? MEM8(0x4968B0u + slot * 0xDD0u + 4u) : 0;
+}
+/* A bow aimed in the first-person view: Ryu's action's kind 0x73 (the aim, ryu.chr's actions 392-399, from the frame
+ * it starts, before the first-person camera's first run) or 0x74 (a shot from it, action 715). The game allows no
+ * menu there (#76). The first-person look leaves his action alone (his idle), and allows one. */
+static int first_person_aim(void)
+{
+    unsigned kind = action_kind();
+    return kind == 0x73 || kind == 0x74;
+}
 static void quick_step(void)
 {
     if (!regular_play()) s_recovery_sound = 0;
@@ -911,32 +932,36 @@ static void quick_step(void)
             ngb_quick_close();
     }
     if (!ngb_quick_wanted()) pause_menu(0);
-    if (!regular_play())
+    if (!in_play())
     {
         ngb_quick_close();
         pause_menu(0);
         return;
     }
-    /* The game allows no menu while the gate is closed -- an attack finishing, but also states that last:
-     * aiming the bow in first person, its own Start ignored there too. A request waits for the gate (it
-     * lapses after a quarter second, src/quick_ui.c), and a menu the gate stays closed on for a second
-     * closes: open there, it showed the cards with nothing working but Left and Right (#76). */
-    int requested = ready ? ngb_quick_take_open() : 0;
+    /* With Quick Menu Pause on, opened at once, the game's gate closed or not -- an attack finishing: as NG2's, the
+     * menu up while the action goes on (every button the game's), and paused and reading its input once the game allows
+     * a menu (ready), however long that is. Not with a bow aimed in the first-person view, where the game allows none
+     * for as long as it lasts (#76; the first-person look allows one): not opened there, and a menu waiting closes as
+     * it comes up (an attack cancelled into aiming). */
+    int bow_aimed = first_person_aim();
+    int blocked = bow_aimed;
+    int requested = 0;
+    /* With Quick Menu Pause on, opened at once, in play or with the world held (during the hold it takes no input,
+     * and pauses and takes the controls once the hold ends). With it off, only once the game allows a menu (ready):
+     * until then the press waits, and opens the menu if the game allows one within 250 ms of it (ngb_quick_take_open).
+     * Otherwise the press is cleared, so it cannot open the menu later: blocked (once the block ends), or held with
+     * Quick Menu Pause off. */
+    int freeze = ngb_pc_setting(19);   /* Quick Menu Pause */
+    if (blocked || !(regular_play() || freeze))
+        ngb_quick_take_open();
+    else if (freeze || ready)
+        requested = ngb_quick_take_open();
     category = ngb_quick_category();
-    if (category && !ready && !s_pause)
+    if (category && blocked && !s_pause)
     {
-        if (!s_closed_since)
-            s_closed_since = SDL_GetTicks64();
-        else if (SDL_GetTicks64() - s_closed_since > 1000)
-        {
-            fprintf(stderr, "[QUICK] closed: the game allows no menu now\n");
-            ngb_quick_close();
-            s_closed_since = 0;
-            return;
-        }
+        ngb_quick_close();
+        return;
     }
-    else
-        s_closed_since = 0;
     if (category)
     {
         NgbQuickMenu menu;
@@ -963,7 +988,7 @@ static void quick_step(void)
             play_sound(in, "menu in");
         /* Keep the input history of the action already in progress. In
          * particular, clearing it here could release a charged attack.
-         * Host binding filters consume menu controls on subsequent polls. */
+         * Host binding filters consume menu controls once it is ready. */
     }
     pause_menu(ngb_quick_frozen());
 }
@@ -978,7 +1003,7 @@ void sub_00166960(void)
 void ngb_quick_tick(void)
 {
     /* The pause-check hook is absent in cutscenes and other game states. */
-    if (!s_in_quick && (!regular_play() || !ngb_pc_setting(20)))
+    if (!s_in_quick && (!in_play() || !ngb_pc_setting(20)))
     {
         s_recovery_sound = 0;
         ngb_quick_close();
