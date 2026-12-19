@@ -123,7 +123,10 @@ must not appear as one arrow. Healing still excludes permanent upgrades.
 Healing effects and inventory debit use the game's own routines. Successful
 health/ninpo refill uses recovery sound `0xA1` / `0xA6` at volume `0x40`.
 These are the inventory gauge's recovery effects. A successful weapon
-selection or item use also plays confirmation sound 5. Item recovery audio
+selection or item use also plays confirmation sound 5. Opening the menu plays the cursor's
+sound 1 and cancelling it (B, or F1) its back sound 3, the back sound as the pause
+menu's Settings and Exit pages; opened by Left or Right it plays only the
+card's navigation sound. Item recovery audio
 follows confirmation by 100 ms, dispatched on a later guest frame without
 delaying the effect or blocking gameplay/music. A rapid subsequent command
 flushes the pending recovery before confirming the next selection; leaving

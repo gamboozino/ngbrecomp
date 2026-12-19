@@ -22,6 +22,10 @@ int ngb_ut_charging(void);   /* src/ut_charge.c */
 static SDL_SpinLock s_lock;
 static NgbQuickMenu s_menu;
 static int s_open, s_command, s_block;
+/* A game's menu sound to play (the game's thread: ngb_quick_take_sound), 0 none: the pause pages' own, as the game's
+ * submenus -- 1 (the cursor's) as the menu opens (not by Left / Right: the card's navigation sound then), 3 back, as it is
+ * cancelled */
+static int s_sound;
 static int s_navigation;
 static int s_renderer_ready;
 static uint16_t s_command_item;
@@ -242,6 +246,7 @@ int ngb_quick_event(const void *event)
     if (used && ev->type == SDL_KEYDOWN && ev->key.keysym.sym == SDLK_F1)
     {
         s_open = 0;
+        s_sound = 3;
         used = 0;
     }
     SDL_AtomicUnlock(&s_lock);
@@ -261,13 +266,15 @@ void ngb_quick_open(const NgbQuickMenu *menu)
     s_message[0] = 0;
     s_revision++;
     s_open = 1;
+    s_sound = 1;
     s_block = 1;
     int step = s_request_step;
     s_request_step = 0;
     NgbQuickView *opened = &s_menu.views[s_menu.category - 1];
     if (step && opened->count > 1) {                  /* opened by Left / Right: that card at once, */
         opened->index = (opened->index + step + opened->count) % opened->count;
-        s_navigation++;                                /* its sound, */
+        s_navigation++;                                /* its sound (and not the menu's own), */
+        s_sound = 0;
         s_repeat = step < 0 ? Q_LEFT : Q_RIGHT;        /* and held, on as inside the menu */
         s_repeat_at = SDL_GetTicks64() + 380;
     }
@@ -276,6 +283,15 @@ void ngb_quick_open(const NgbQuickMenu *menu)
     const NgbQuickView *view = &menu->views[category - 1];
     fprintf(stderr, "[QUICK] menu open category=%d count=%d pause=%d ready=%d%s\n", view->category,
             view->count, view->freeze, menu->ready, step ? step < 0 ? " (Left: the card before)" : " (Right: the next card)" : "");
+}
+
+int ngb_quick_take_sound(void)
+{
+    SDL_AtomicLock(&s_lock);
+    int sound = s_sound;
+    s_sound = 0;
+    SDL_AtomicUnlock(&s_lock);
+    return sound;
 }
 
 void ngb_quick_close(void)
@@ -865,6 +881,7 @@ int ngb_quick_layer(uint32_t *pixels)
     if (s_confirm_ready && (pressed & Q_CANCEL))
     {
         s_open = 0;
+        s_sound = 3;
         fprintf(stderr, "[QUICK] cancelled category=%d\n", view->category);
     }
     if (s_open && s_menu.ready && s_confirm_ready && (pressed & Q_CONFIRM) && view->count)

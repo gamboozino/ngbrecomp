@@ -37,6 +37,7 @@ int ngb_quick_controls_active(void);
 int ngb_quick_available(void);
 void ngb_quick_refresh(const NgbQuickMenu *menu);
 void ngb_quick_close(void);
+int ngb_quick_take_sound(void);   /* the menu's own sound to play, the game's id (0 none) */
 int ngb_quick_wanted(void);
 int ngb_quick_frozen(void);
 #define NGB_QUICK_WIDTH 384

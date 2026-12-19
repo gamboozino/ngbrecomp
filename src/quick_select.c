@@ -670,6 +670,9 @@ static void quick_step(void)
      * category changes and applying a selection must wait for it. Recheck
      * queued host input here: live gameplay may have begun another action. */
     int ready = can_pause();
+    int sound = ngb_quick_take_sound();
+    if (sound && regular_play())
+        play_sound(sound, sound == 1 ? "menu in" : "menu back");
     if (ngb_quick_take_command(&item, &category) && ready)
     {
         /* With the game paused (Quick Menu Pause), a restorative leaves the menu open, so several can be used
@@ -728,6 +731,9 @@ static void quick_step(void)
         NgbQuickMenu menu;
         make_menu(&menu, requested, ready);
         ngb_quick_open(&menu);
+        int in = ngb_quick_take_sound();   /* (its own, at once) */
+        if (in)
+            play_sound(in, "menu in");
         /* Keep the input history of the action already in progress. In
          * particular, clearing it here could release a charged attack.
          * Host binding filters consume menu controls on subsequent polls. */
