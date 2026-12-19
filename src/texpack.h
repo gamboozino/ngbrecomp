@@ -23,6 +23,8 @@ int pgraph_vk_texpack_kind(uint64_t id);
 bool pgraph_vk_texpack_is_mem(uint64_t id);
 uint8_t *pgraph_vk_texpack_read(uint64_t id, size_t *len);
 void pgraph_vk_texpack_free_read(uint8_t *p);
+void pgraph_vk_texpack_own(uint32_t addr, uint32_t len);   /* a texture the port draws: never dumped */
+bool pgraph_vk_texpack_is_own(uint32_t addr);
 #ifdef VK_VERSION_1_0
 void pgraph_vk_texpack_dump(uint64_t id, const void *data, int w, int h,
                             VkFormat fmt, VkComponentMapping map);

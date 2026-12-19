@@ -299,6 +299,37 @@ uint8_t *pgraph_vk_texpack_load(uint64_t id, int *w, int *h)
     return px;
 }
 
+/* Textures the port draws itself (src/pause_tab.c make_texture: its Settings and Exit pages, prompts, plates),
+ * drawn into again at every move of the cursor: never the game's art, so never dumped (#356: hundreds of fragments of
+ * the Settings rows in a dump). Kept for good, as those are; by physical address, the renderer's being virtual.
+ * One writer at a time (the lock), any reader (the count published after its entry). */
+#define OWN_MAX 512
+static uint32_t s_own[OWN_MAX][2];
+static int s_own_n;
+static GMutex s_own_lock;
+
+void pgraph_vk_texpack_own(uint32_t addr, uint32_t len)
+{
+    g_mutex_lock(&s_own_lock);
+    int n = __atomic_load_n(&s_own_n, __ATOMIC_RELAXED);
+    if (n < OWN_MAX) {
+        s_own[n][0] = addr & 0x0FFFFFFF;
+        s_own[n][1] = len;
+        __atomic_store_n(&s_own_n, n + 1, __ATOMIC_RELEASE);
+    }
+    g_mutex_unlock(&s_own_lock);
+}
+
+bool pgraph_vk_texpack_is_own(uint32_t addr)
+{
+    const uint32_t a = addr & 0x0FFFFFFF;
+    const int n = __atomic_load_n(&s_own_n, __ATOMIC_ACQUIRE);
+    for (int i = 0; i < n; i++)
+        if (a - s_own[i][0] < s_own[i][1])
+            return true;
+    return false;
+}
+
 /* A replacement made at run time (pgraph_vk_texpack_register): in memory already */
 bool pgraph_vk_texpack_is_mem(uint64_t id)
 {

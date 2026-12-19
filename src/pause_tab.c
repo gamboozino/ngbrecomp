@@ -37,6 +37,7 @@
 #define STBTT_STATIC
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "pause_tab_internal.h"
+#include "texpack.h"
 
 #define MENU_TABLES 0x42A280      /* the menu engine's pages, by menu */
 #define PAUSE_PAGES 0x428E78      /* the pause menu's */
@@ -443,6 +444,7 @@ int make_texture(GuestTex *t, int w, int h, uint32_t fmt_low)
     MEM32(t->hdr + 8) = 0;
     MEM32(t->hdr + 0xC) = (lh << 24) | (lw << 20) | (1 << 16) | (0x06 << 8) | fmt_low;
     MEM32(t->hdr + 0x10) = 0;
+    pgraph_vk_texpack_own(t->data, (uint32_t)(4 * w * h));   /* never in a texture dump (#356) */
     return 1;
 }
 
@@ -481,7 +483,9 @@ static stbtt_fontinfo s_font_tab, s_font_body;
  * letter as wide as its cell (the game spaces its text by them). */
 #define GLYPH_MAP 0x430C48
 int s_game_font;
-static struct { uint32_t tex; int w, h; float *ink; } s_gf[4];
+/* w, h: the game's texture; iw, ih: the ink's (a texture pack's picture of it can be larger, read at the same
+ * places: cells and the capital's measures stay in the game's texels, so the text keeps its size) */
+static struct { uint32_t tex; int w, h, iw, ih; float *ink; } s_gf[4];
 static int s_ngf;
 float s_cap_top, s_cap_h;   /* the capital H, in texels from its cell's top */
 
@@ -496,24 +500,53 @@ static int glyph_tex(uint32_t tex)
         return -1;
     uint32_t hdr = MEM32(0x8DBB28 + tex * 8), pal = MEM32(0x8DBB2C + tex * 8);
     int w, h;
-    uint32_t *px = hdr ? read_texture(hdr, pal, &w, &h) : NULL;
+    /* a texture pack's picture of the font when it has one: the letters drawn from it, sharper (the cells are
+     * fractions of the texture, so any size of it serves) */
+    extern uint32_t *ngb_texpack_picture(uint32_t hdr, uint32_t pal_hdr, int *w, int *h);
+    uint32_t *px = hdr ? ngb_texpack_picture(hdr, pal, &w, &h) : NULL;
+    int iw = 0, ih = 0;
+    if (px) {
+        iw = w;
+        ih = h;
+        uint32_t fmt = MEM32(hdr + 0xC);
+        w = 1 << (fmt >> 20 & 0xF);
+        h = 1 << (fmt >> 24 & 0xF);
+    } else {
+        px = hdr ? read_texture(hdr, pal, &w, &h) : NULL;
+        iw = w;
+        ih = h;
+    }
     if (!px)
         return -1;
-    float *ink = malloc(sizeof *ink * w * h);
-    for (int i = 0; i < w * h; i++) {
+    float *ink = malloc(sizeof *ink * iw * ih);
+    for (int i = 0; i < iw * ih; i++) {
         uint32_t c = px[i];
         float l = ((c >> 16 & 255) + (c >> 8 & 255) + (c & 255)) / 3.0f;
         float t = (l - 70) / 130;
         ink[i] = (c >> 24) / 255.0f * (t < 0 ? 0 : t > 1 ? 1 : t);
     }
     free(px);
-    s_gf[s_ngf].tex = tex; s_gf[s_ngf].w = w; s_gf[s_ngf].h = h; s_gf[s_ngf].ink = ink;
+    s_gf[s_ngf].tex = tex; s_gf[s_ngf].w = w; s_gf[s_ngf].h = h; s_gf[s_ngf].iw = iw; s_gf[s_ngf].ih = ih;
+    s_gf[s_ngf].ink = ink;
     return s_ngf++;
 }
 
 /* Byte c's glyph: its texture (index into s_gf) and cell in texels. */
 int glyph(int c, float cell[4])
 {
+    /* the pack turned on or off in the game: the letters read again (from its picture, or the game's) */
+    static int pack_was = -1;
+    const int pack_now = pgraph_vk_texpack_enabled();
+    if (pack_now != pack_was) {
+        const int first = pack_was < 0;
+        pack_was = pack_now;
+        if (!first) {
+            for (int i = 0; i < s_ngf; i++)
+                free(s_gf[i].ink);
+            s_ngf = 0;
+            game_font_ready();
+        }
+    }
     uint32_t id = MEM32(GLYPH_MAP + 4 * (c & 255));
     uint32_t def = id ? ngb_sprite_def(id) : 0;
     if (!def)
@@ -535,24 +568,26 @@ int game_font_ready(void)
     int t = glyph('H', c);
     if (t < 0)
         return 0;
-    int x0 = (int)c[0], x1 = (int)c[2], y0 = (int)c[1], y1 = (int)c[3], top = -1, bot = -1;
+    const float sx = (float)s_gf[t].iw / s_gf[t].w, sy = (float)s_gf[t].ih / s_gf[t].h;   /* the ink's texels a game's */
+    int x0 = (int)(c[0] * sx), x1 = (int)(c[2] * sx), y0 = (int)(c[1] * sy), y1 = (int)(c[3] * sy), top = -1, bot = -1;
     for (int y = y0; y < y1; y++)
         for (int x = x0; x < x1; x++)
-            if (s_gf[t].ink[y * s_gf[t].w + x] > 0.5f) {
+            if (s_gf[t].ink[y * s_gf[t].iw + x] > 0.5f) {
                 if (top < 0) top = y;
                 bot = y + 1;
             }
     if (top < 0)
         return 0;
-    s_cap_top = (float)(top - y0);
-    s_cap_h = (float)(bot - top);
+    s_cap_top = (top - y0) / sy;
+    s_cap_h = (bot - top) / sy;
     return 1;
 }
 
 static float sample_ink(int t, float x, float y)
 {
-    int w = s_gf[t].w, h = s_gf[t].h;
-    x -= 0.5f; y -= 0.5f;
+    int w = s_gf[t].iw, h = s_gf[t].ih;
+    x = x * w / s_gf[t].w - 0.5f;   /* (x, y in the game's texels) */
+    y = y * h / s_gf[t].h - 0.5f;
     int X = (int)floorf(x), Y = (int)floorf(y);
     float fx = x - X, fy = y - Y, v = 0;
     for (int j = 0; j < 2; j++)
@@ -610,7 +645,15 @@ float game_text(uint8_t *m, int w, int h, const char *s, float px, float sx,
                     float u = c[0] + (X + 0.5f - x) / (k * sx), v = c[1] + (Y + 0.5f - top) / k;
                     if (u < c[0] || u > c[2] || v < c[1] || v > c[3])
                         continue;
-                    float a = sample_ink(t, u, v);
+                    /* a pack's larger picture of the font, more of its texels than output pixels: several read
+                     * across the pixel, not one (one would miss parts of the strokes) */
+                    float a = 0;
+                    const float r = (float)s_gf[t].iw / s_gf[t].w, rv = (float)s_gf[t].ih / s_gf[t].h;
+                    const int nx = r > k * sx ? (int)fminf(ceilf(r / (k * sx)), 4) : 1, ny = rv > k ? (int)fminf(ceilf(rv / k), 4) : 1;
+                    for (int j = 0; j < ny; j++)
+                        for (int i = 0; i < nx; i++)
+                            a += sample_ink(t, u + ((i + 0.5f) / nx - 0.5f) / (k * sx), v + ((j + 0.5f) / ny - 0.5f) / k);
+                    a /= nx * ny;
                     uint8_t b = (uint8_t)lroundf(fminf(a, 1.0f) * 255);
                     if (b > m[Y * w + X])
                         m[Y * w + X] = b;

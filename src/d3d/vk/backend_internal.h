@@ -227,6 +227,8 @@ struct Tex {
     bool pack = false;         // drawn from a texture pack's picture (its own size, mipmaps made)
     bool pack_wait = false;    // the game's own for now: its pack picture being read (PackLoader)
     uint64_t sig = 0;          // the guest bytes (and palette) it was made from
+    uint64_t pack_id = 0;      // the pack picture drawn or waited on: sig, or a map's door-free id (map_id)
+    uint64_t map_id = 0;       // a map's id without its doors' colours (#356), 0 for any other texture
     uint32_t used = 0;         // frame last used
     TexInfo info;
     std::vector<uint8_t> check;   // NGB_D3D_BUMPCHECK: a bump map's top level as uploaded, to read back against

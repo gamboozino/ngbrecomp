@@ -596,6 +596,8 @@ void pgraph_vk_texpack_register(uint32_t addr, const void *bytes, uint32_t len,
                                 const uint8_t *rgba, int w, int h);
 uint64_t pgraph_vk_texpack_mem_id(uint64_t addr, const void *bytes, uint32_t len);
 void pgraph_vk_texpack_dump_raw(uint64_t id, const void *data, size_t len);
+void pgraph_vk_texpack_own(uint32_t addr, uint32_t len);
+bool pgraph_vk_texpack_is_own(uint32_t addr);
 void pgraph_vk_texpack_free(uint8_t *px);
 int pgraph_vk_texpack_kind(uint64_t id);
 bool pgraph_vk_texpack_is_mem(uint64_t id);

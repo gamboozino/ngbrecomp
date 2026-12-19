@@ -3,6 +3,56 @@
 
 namespace gpu::vk_internal {
 
+// A map's pack picture with its doors painted on (#356): each texel of the game's map whose palette entry is a
+// door's (kMapDoorFirst..kMapDoorLast) fills its part of the picture with that entry's colour now. A copy, top
+// level only (a .dds decoded first): the loader's picture stays door-free for the next state.
+static constexpr uint32_t kMapDoorFirst = 224, kMapDoorLast = 254;
+static std::shared_ptr<const PackPic> PaintMapDoors(const std::shared_ptr<const PackPic>& src, const TextureDesc& d,
+                                                    const uint8_t* guest, const uint32_t* palette) {
+    if (src->w < d.width || src->h < d.height || src->off.empty()) {
+        static int told;
+        if (told < 8 && ++told)
+            std::fprintf(stderr, "[D3D] texture pack: a map's picture of %ux%u is smaller than the map: drawn without its doors\n",
+                         src->w, src->h);
+        return src;
+    }
+    static const uint32_t* ident = [] {   // a palette whose colours are their own index: the texels' entries
+        static uint32_t p[256];
+        for (uint32_t i = 0; i < 256; i++) p[i] = i;
+        return p;
+    }();
+    std::vector<uint8_t> idx;
+    uint32_t pitch = 0;
+    DecodeLevel(d, 0, 0, guest, ident, idx, pitch);
+    if (idx.size() != size_t(d.width) * d.height * 4) return src;
+    auto p = std::make_shared<PackPic>();
+    p->ok = true;
+    p->host = Host::BGRA8;
+    p->w = src->w;
+    p->h = src->h;
+    p->levels = 1;
+    p->off.push_back(0);
+    if (src->host == Host::BGRA8)
+        p->bytes.assign(src->bytes.begin() + src->off[0], src->bytes.begin() + src->off[0] + size_t(p->w) * p->h * 4);
+    else
+        DecodeBC(src->host, src->bytes.data() + src->off[0], p->w, p->h, p->bytes);
+    if (p->bytes.size() != size_t(p->w) * p->h * 4) return src;
+    for (uint32_t y = 0; y < d.height; y++) {
+        const uint32_t y0 = uint32_t(uint64_t(y) * p->h / d.height), y1 = uint32_t(uint64_t(y + 1) * p->h / d.height);
+        for (uint32_t x = 0; x < d.width; x++) {
+            const uint8_t e = idx[(size_t(y) * d.width + x) * 4];
+            if (e < kMapDoorFirst || e > kMapDoorLast) continue;
+            const uint32_t c = palette[e];
+            const uint32_t x0 = uint32_t(uint64_t(x) * p->w / d.width), x1 = uint32_t(uint64_t(x + 1) * p->w / d.width);
+            for (uint32_t yy = y0; yy < y1; yy++)
+                for (uint32_t xx = x0; xx < x1; xx++) std::memcpy(&p->bytes[(size_t(yy) * p->w + xx) * 4], &c, 4);
+        }
+    }
+    p->opaque = true;
+    for (size_t i = 3; i < p->bytes.size() && p->opaque; i += 4) p->opaque = p->bytes[i] == 0xFF;
+    return p;
+}
+
 // Textures not used for a while give their memory back (#81). Each texture the game puts at a new address made
 // an image that stayed for the rest of the session, so a long one -- the game streaming area after area into
 // different memory -- filled the card's memory until an image could no longer be made and that texture was drawn
@@ -163,10 +213,28 @@ VkImageView VulkanBackend::BindTexture(const State& s, int stage, TexInfo& info,
         if (sig_memo_.size() > 65536) sig_memo_.clear();
     }
     const uint32_t* palette = nullptr;
+    // The level maps (#356): 512x512 P8, their art in palette entries 0..223 and each door, wall or switch an entry
+    // of 224..254 the game recolours as it changes (yellow, red, blue), the pixels never. Every door state made a
+    // texture id of its own, hundreds a map for a pack to cover; map_id leaves those entries out, so one picture
+    // serves every state, the doors painted onto it in their colours of the moment (PaintMapDoors).
+    uint64_t map_id = 0;
     if (d.format == 0x0B && s.palettes[size_t(stage)]) {
         uint32_t pal = s.palettes[size_t(stage)];
         palette = static_cast<const uint32_t*>(HostPtr(ResourceDataOf(pal)));
+        if (d.width == 512 && d.height == 512 && d.levels == 1 && !d.cube && !d.linear && d.depth == 1)
+            map_id = Hash(palette, kMapDoorFirst * 4, sig ^ 0x4D41500000000000ull);
         sig = Hash(palette, 1024, sig);
+    }
+    // A map is told from the menus' sheets (512x512 P8 too, entries 224..254 plain art in them) only by those entries
+    // changing: seen once with other colours there, it is dumped under map_id (NV2A_TEX_DUMP), its first state under
+    // its own id as before. Looked up, map_id is only ever a picture a pack put there.
+    static std::unordered_map<uint64_t, uint64_t> map_first;   // map_id: the first full signature seen
+    static std::set<uint64_t> map_changed;                     // map_ids seen with their doors changed
+    static const bool map_dump = [] { const char* e = std::getenv("NV2A_TEX_DUMP"); return e && *e; }();
+    if (map_id && map_dump) {
+        if (map_first.size() > 4096) map_first.clear();
+        auto [it, fresh] = map_first.emplace(map_id, sig);
+        if (!fresh && it->second != sig) map_changed.insert(map_id);
     }
     const bool pack_en = pgraph_vk_texpack_enabled();
     if (pack_en != pack_enabled_last_) {
@@ -175,12 +243,12 @@ VkImageView VulkanBackend::BindTexture(const State& s, int stage, TexInfo& info,
             Tex& t = kv.second;
             if (!t.img.image) continue;
             if (!pack_en) {
-                if (!pgraph_vk_texpack_is_mem(t.sig)) {
+                if (!pgraph_vk_texpack_is_mem(t.pack_id ? t.pack_id : t.sig)) {
                     t.pack_wait = false;
                     if (t.pack)
                         t.sig = 0;
                 }
-            } else if (!t.pack && pgraph_vk_texpack_has(t.sig)) {
+            } else if (!t.pack && (pgraph_vk_texpack_has(t.sig) || (t.map_id && pgraph_vk_texpack_has(t.map_id)))) {
                 t.sig = 0;
             }
         }
@@ -204,7 +272,7 @@ VkImageView VulkanBackend::BindTexture(const State& s, int stage, TexInfo& info,
                          d.format != 0x28 && d.format != 0x17;
     if (tx.img.image && tx.sig == sig && (tx.pack || (tx.img.w == d.width && tx.img.h == d.height)) &&
         (tx.gen == 2 || tx.gen == (mip_candidate ? 1 : 0)) &&
-        !(tx.pack_wait && pack_loader_ && pack_loader_->Ready(sig))) {   // (its pack picture now ready: made again)
+        !(tx.pack_wait && pack_loader_ && pack_loader_->Ready(tx.pack_id))) {   // (its pack picture now ready: made again)
         tx.used = frame_;
         if (bump_src) {
             info.flags |= kTexSigned;
@@ -233,7 +301,16 @@ VkImageView VulkanBackend::BindTexture(const State& s, int stage, TexInfo& info,
     static std::set<uint64_t> pack_failed;   // pictures the GPU could not hold: the game's own, not read again
     std::shared_ptr<const PackPic> pic;      // the pack's picture drawn
     bool pack_wait = false, pack_blit = false;   // (blit: its chain made here, from its top level)
-    if (pack_candidate && !pack_failed.count(sig) && pgraph_vk_texpack_has(sig)) {
+    // the id the pack's picture is under: the texture's own, else a map's without its doors (painted on below)
+    uint64_t pack_id = sig;
+    bool doors = false;
+    if (pack_candidate && map_id && !pgraph_vk_texpack_has(sig) && pgraph_vk_texpack_has(map_id)) {
+        pack_id = map_id;
+        doors = true;
+    }
+    tx.pack_id = pack_id;
+    tx.map_id = map_id;
+    if (pack_candidate && !pack_failed.count(pack_id) && pgraph_vk_texpack_has(pack_id)) {
         if (!pack_loader_) {
             const char* e = std::getenv("NGB_TEXPACK_CACHE_MB");
             const size_t mb = e && std::atoi(e) > 0 ? size_t(std::atoi(e)) : 1024;
@@ -241,7 +318,33 @@ VkImageView VulkanBackend::BindTexture(const State& s, int stage, TexInfo& info,
         }
         // read here and now: NGB_TEXPACK_SYNC=1, and a replacement made at run time (in memory already)
         static const bool sync = [] { const char* e = std::getenv("NGB_TEXPACK_SYNC"); return e && *e == '1'; }();
-        auto got = pack_loader_->Get(sig, sync || pgraph_vk_texpack_is_mem(sig));
+        auto got = pack_loader_->Get(pack_id, sync || pgraph_vk_texpack_is_mem(pack_id));
+        bool src_chain = false;   // a .dds's chain, made again from the painted top level
+        bool painted_on = false;
+        if (got && got->ok && doors) {
+            // the last few door states painted kept (a door blinking between two is painted twice, not each time)
+            struct Painted { uint64_t sig, id; std::shared_ptr<const PackPic> pic; };
+            static std::vector<Painted> painted;
+            src_chain = got->levels > 1;
+            auto hit = std::find_if(painted.begin(), painted.end(), [&](const Painted& p) { return p.sig == sig && p.id == pack_id; });
+            if (hit != painted.end()) {
+                got = hit->pic;
+                painted_on = true;
+            } else {
+                const auto t0 = std::chrono::steady_clock::now();
+                auto src = got;
+                got = PaintMapDoors(src, d, guest, palette);
+                painted_on = got != src;
+                static int told;
+                if (painted_on && told < 16 && ++told)
+                    std::fprintf(stderr, "[D3D] texture pack: map %016llx doors painted in %.1f ms\n", (unsigned long long)pack_id,
+                                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                if (painted_on && got->bytes.size() <= (16u << 20)) {   // up to 2048x2048: 64 MB at most
+                    if (painted.size() >= 4) painted.erase(painted.begin());
+                    painted.push_back({sig, pack_id, got});
+                }
+            }
+        }
         // at most 8192 a side (and the GPU's own limit)
         const uint32_t pack_max = std::min(image_max_, 8192u);
         if (!got) pack_wait = true;
@@ -256,22 +359,23 @@ VkImageView VulkanBackend::BindTexture(const State& s, int stage, TexInfo& info,
             // and those the game gave its own (its cut-outs thin with distance on the console too); averaging the
             // alpha of a cut-out the game drew from one level would thin it away, so that one stays one level
             levels = pic->levels;
-            if (levels == 1 && pic->host == Host::BGRA8 && (pic->opaque || d.levels > 1)) {
+            if (levels == 1 && pic->host == Host::BGRA8 && (pic->opaque || d.levels > 1 || src_chain)) {
                 while ((std::max(tw, th) >> levels) > 0) levels++;
                 pack_blit = levels > 1;
             }
             static int told;
             if (told < 16 && ++told)
-                std::fprintf(stderr, "[D3D] texture pack: %016llx (%ux%u fmt %X) drawn from %ux%u%s\n",
-                             (unsigned long long)sig, d.width, d.height, d.format, tw, th,
-                             pic->host == Host::BGRA8 ? "" : pic->host == Host::BC1 ? " DXT1" : pic->host == Host::BC2 ? " DXT3" : " DXT5");
+                std::fprintf(stderr, "[D3D] texture pack: %016llx (%ux%u fmt %X) drawn from %ux%u%s%s\n",
+                             (unsigned long long)pack_id, d.width, d.height, d.format, tw, th,
+                             pic->host == Host::BGRA8 ? "" : pic->host == Host::BC1 ? " DXT1" : pic->host == Host::BC2 ? " DXT3" : " DXT5",
+                             painted_on ? ", the map's doors painted on" : "");
         } else {
-            pack_failed.insert(sig);
+            pack_failed.insert(pack_id);
             if (got->ok) {
                 static int told;
                 if (told < 16 && ++told)
                     std::fprintf(stderr, "[D3D] texture pack: %016llx is %ux%u, past %u: the game's own is drawn\n",
-                                 (unsigned long long)sig, got->w, got->h, pack_max);
+                                 (unsigned long long)pack_id, got->w, got->h, pack_max);
             }
         }
     }
@@ -314,9 +418,9 @@ VkImageView VulkanBackend::BindTexture(const State& s, int stage, TexInfo& info,
                      gone);
         if (!gone || !make()) {
             if (tx.pack) {   // a pack's picture too big for what is free: the game's own texture from now on
-                pack_failed.insert(sig);
+                pack_failed.insert(pack_id);
                 std::fprintf(stderr, "[D3D] texture pack: %016llx (%ux%u) left out, no memory for it\n",
-                             (unsigned long long)sig, tw, th);
+                             (unsigned long long)pack_id, tw, th);
             }
             tx.pack = false;
             return VK_NULL_HANDLE;
@@ -332,7 +436,7 @@ VkImageView VulkanBackend::BindTexture(const State& s, int stage, TexInfo& info,
         texdumped++;
         DumpTexture(d, fi, guest, palette, texdump, nullptr);
     }
-    if (pack_dump && pack_candidate && !tx.pack && !pack_wait) {   // written once an id, by texpack.c's own thread
+    if (pack_dump && pack_candidate && !tx.pack && !pack_wait && !pgraph_vk_texpack_is_own(d.data)) {   // written once an id, by texpack.c's own thread
         std::vector<uint8_t> px;
         if (tx.gen == 1) px = top;
         else {
@@ -344,6 +448,11 @@ VkImageView VulkanBackend::BindTexture(const State& s, int stage, TexInfo& info,
                 DecodeBC(fi.host, raw.data(), d.width, d.height, px);
             }
         }
+        // a map whose doors were seen to change: under its door-free id too, one picture for all their states (#356)
+        if (map_id && map_changed.count(map_id) && px.size() == size_t(d.width) * d.height * 4)
+            pgraph_vk_texpack_dump(map_id, px.data(), int(d.width), int(d.height), VK_FORMAT_B8G8R8A8_UNORM,
+                                   VkComponentMapping{VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY,
+                                                      VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY});
         if (px.size() == size_t(d.width) * d.height * 4)
             pgraph_vk_texpack_dump(sig, px.data(), int(d.width), int(d.height), VK_FORMAT_B8G8R8A8_UNORM,
                                    VkComponentMapping{VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY,
@@ -1314,3 +1423,72 @@ void VulkanBackend::WarmSamples(uint32_t samples) {
 }
 
 }  // namespace gpu::vk_internal
+
+// A game texture's texture pack picture, for the port's own pages (src/pause_tab.c): they are drawn on the CPU from
+// the game's textures in its memory (the menu letters), which the pack's pictures, put in at the GPU, never reach.
+// The id is the one BindTexture gives the texture (its bytes, format, size and palette); 0xAARRGGBB texels, top
+// level, malloc'd (free()); NULL with no pack, or none for it.
+extern "C" uint32_t* ngb_texpack_picture(uint32_t hdr, uint32_t pal_hdr, int* w, int* h) {
+    using namespace gpu;
+    using namespace gpu::vk_internal;
+    TextureDesc d;
+    static const bool dump = [] { const char* e = std::getenv("NV2A_TEX_DUMP"); return e && *e; }();
+    if (!hdr || !(pgraph_vk_texpack_enabled() || dump) || !Describe(hdr, d) || d.cube || d.linear || d.depth > 1)
+        return nullptr;
+    const uint8_t* guest = static_cast<const uint8_t*>(kernel::HostPtr(d.data));
+    uint64_t sig = Hash(guest, TotalSize(d), uint64_t(d.format) << 32 | d.width << 16 | d.height);
+    if (d.format == 0x0B) {
+        if (!pal_hdr) return nullptr;
+        sig = Hash(kernel::HostPtr(ResourceDataOf(pal_hdr)), 1024, sig);
+    }
+    if (!pgraph_vk_texpack_has(sig)) {
+        // dumping: which ids the pages read, for a pack to give them
+        static int told;
+        if (dump && told < 8 && ++told)
+            std::fprintf(stderr, "[D3D] texture pack: the recomp's menu pages read %016llx (%ux%u), none in the pack\n",
+                         (unsigned long long)sig, d.width, d.height);
+        return nullptr;
+    }
+    std::vector<uint8_t> bgra;
+    uint32_t pw = 0, ph = 0;
+    if (pgraph_vk_texpack_kind(sig) == 2) {   // a .dds: its top level, decoded
+        size_t n = 0;
+        uint8_t* f = pgraph_vk_texpack_read(sig, &n);
+        PackPic p;
+        const bool ok = f && ParseDds(f, n, p) && p.ok && !p.off.empty();
+        if (f) pgraph_vk_texpack_free_read(f);
+        if (!ok) return nullptr;
+        pw = p.w;
+        ph = p.h;
+        if (p.host == Host::BGRA8) bgra.assign(p.bytes.begin() + p.off[0], p.bytes.begin() + p.off[0] + size_t(pw) * ph * 4);
+        else DecodeBC(p.host, p.bytes.data() + p.off[0], pw, ph, bgra);
+    } else {                                 // a picture: RGBA
+        int iw = 0, ih = 0;
+        uint8_t* px = pgraph_vk_texpack_load(sig, &iw, &ih);
+        if (!px || iw <= 0 || ih <= 0) {
+            if (px) pgraph_vk_texpack_free(px);
+            return nullptr;
+        }
+        pw = uint32_t(iw);
+        ph = uint32_t(ih);
+        bgra.resize(size_t(pw) * ph * 4);
+        for (size_t i = 0; i < bgra.size(); i += 4) {
+            bgra[i] = px[i + 2];
+            bgra[i + 1] = px[i + 1];
+            bgra[i + 2] = px[i];
+            bgra[i + 3] = px[i + 3];
+        }
+        pgraph_vk_texpack_free(px);
+    }
+    if (pw == 0 || ph == 0 || pw > 8192 || ph > 8192 || bgra.size() != size_t(pw) * ph * 4) return nullptr;
+    auto* out = static_cast<uint32_t*>(std::malloc(bgra.size()));
+    if (!out) return nullptr;
+    std::memcpy(out, bgra.data(), bgra.size());   // BGRA bytes are 0xAARRGGBB words
+    *w = int(pw);
+    *h = int(ph);
+    static int told;
+    if (told < 8 && ++told)
+        std::fprintf(stderr, "[D3D] texture pack: %016llx (%ux%u) used for the recomp's menu pages at %ux%u\n",
+                     (unsigned long long)sig, d.width, d.height, pw, ph);
+    return out;
+}
