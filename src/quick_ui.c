@@ -752,6 +752,18 @@ static void category_arrow(int cx, int cy, int down, unsigned alpha)
 }
 
 /* The category above or below; wrap 0: held, it stops at the top or the bottom (the same one back) */
+/* Up from the first category to the last, and Down from the last to the first: only with NGB_QUICK_WRAP=1 -- by
+ * default the ends stop there (Down in the items no longer the Ninpo) */
+static int category_wrap(void)
+{
+    static int wrap = -1;
+    if (wrap < 0) {
+        const char *e = getenv("NGB_QUICK_WRAP");
+        wrap = e && *e && strcmp(e, "0") != 0;
+    }
+    return wrap;
+}
+
 static int category_step(int category, int direction, int wrap)
 {
     /* Visual order is independent of the native inventory class numbers. */
@@ -813,10 +825,10 @@ int ngb_quick_layer(uint32_t *pixels)
     }
     if (dir && ((pressed & dir) || (s_repeat == dir && now >= s_repeat_at)))
     {
-        /* A press steps a category and goes round; held, Up goes to the melee weapons and Down to the
+        /* A press steps a category (round past the ends with NGB_QUICK_WRAP=1); held, Up goes to the melee weapons and Down to the
          * items -- where each opens the menu -- and stays */
         int next = (dir == Q_UP || dir == Q_DOWN) && s_menu.ready
-                 ? (pressed & dir) ? category_step(s_menu.category, dir == Q_UP ? -1 : 1, 1)
+                 ? (pressed & dir) ? category_step(s_menu.category, dir == Q_UP ? -1 : 1, category_wrap())
                                    : dir == Q_UP ? NGB_QUICK_MELEE : NGB_QUICK_ITEMS : 0;
         if (next && next != s_menu.category)
         {
@@ -875,8 +887,10 @@ int ngb_quick_layer(uint32_t *pixels)
         }
     }
     NgbQuickView v = *view;
-    int above_category = category_step(s_menu.category, -1, 1);
-    int below_category = category_step(s_menu.category, 1, 1);
+    int above_category = category_step(s_menu.category, -1, category_wrap());
+    int below_category = category_step(s_menu.category, 1, category_wrap());
+    /* (at an end, without the wrap: nothing that way, its folded card and arrow not drawn) */
+    const int any_above = above_category != s_menu.category, any_below = below_category != s_menu.category;
     const NgbQuickView *above = &s_menu.views[above_category - 1];
     const NgbQuickView *below = &s_menu.views[below_category - 1];
     NgbQuickEntry above_entry = {0}, below_entry = {0};
@@ -899,10 +913,14 @@ int ngb_quick_layer(uint32_t *pixels)
     /* NG2's cross: one expanded row, with the adjacent categories folded
      * above and below it. Every texture here comes from Black's spr.afs. */
     const float cx = 184, cy = 145;
-    category_panel(above_category, &above_entry, 72, ready ? 220 : 120);
-    category_panel(below_category, &below_entry, 218, ready ? 220 : 120);
-    category_arrow(184, 40, 0, ready ? 255 : 100);
-    category_arrow(184, 250, 1, ready ? 255 : 100);
+    if (any_above) {
+        category_panel(above_category, &above_entry, 72, ready ? 220 : 120);
+        category_arrow(184, 40, 0, ready ? 255 : 100);
+    }
+    if (any_below) {
+        category_panel(below_category, &below_entry, 218, ready ? 220 : 120);
+        category_arrow(184, 250, 1, ready ? 255 : 100);
+    }
     if (v.count)
     {
         int order[] = {-1, 1, 0};
