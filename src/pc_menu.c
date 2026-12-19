@@ -420,7 +420,7 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { T_INSTANT, "Instant Charge" },
     { D_INSTANT, "Ultimate Techniques charge at once, to the strongest the weapon has. For this session only." },
     { T_MONITOR, "Monitor" },
-    { D_MONITOR, "The display the game goes to. Auto: the desktop chooses. On Wayland, Fullscreen only." },
+    { D_MONITOR, "The display the game goes to. Auto: the desktop chooses. On Wayland, Fullscreen and Borderless only." },
     { T_TEXPACK, "Texture Packs" },
     { D_TEXPACK, "Uses custom textures from the textures folder. Off: the game's original textures." },
     { D_RESPONSIVE, "Start at the title, in a cutscene's opening wait and after equipping in the pause menu works at once." },

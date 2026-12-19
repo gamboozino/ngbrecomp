@@ -1191,7 +1191,15 @@ static bool area_draw(PGRAPHVkState *r, VkCommandBuffer cmd, uint32_t idx, int l
 /* ---- Window (host main thread) ---- */
 
 /* Display modes: 0 a window, 1 fullscreen (the desktop's), 2 borderless
- * (no frame, over the whole display). */
+ * (no frame, over the whole display). On Wayland borderless is the desktop's fullscreen (#197): a window there,
+ * frame or not, stays under the taskbar and goes where the desktop puts it. */
+static int s_bl_fs;   /* the window's fullscreen stands for borderless (Wayland) */
+static bool borderless_is_fs(void)
+{
+    const char *d = SDL_GetCurrentVideoDriver();
+    return d && strcmp(d, "wayland") == 0;
+}
+
 static void borderless_apply(SDL_Window *w)
 {
     SDL_Rect r;
@@ -1324,7 +1332,7 @@ void nv2a_mouse_filter_install(void)
 }
 
 /* The monitor the window goes to (#197): 0 where the desktop puts it, n the n-th display. On Wayland only a full
- * screen window can be sent to one (the desktop places the others). */
+ * screen window can be sent to one (the desktop places the others; borderless is fullscreen there). */
 static int s_monitor, s_mon_req;
 /* The displays' names, read on the window's thread (SDL's own), kept for the menus on others */
 #define NV2A_MAX_DISPLAYS 8
@@ -1459,6 +1467,8 @@ int nv2a_window_create(const char *title, int width, int height,
             width = (int)(width * k), height = (int)(height * k);
         }
     }
+    if (fullscreen == 2 && borderless_is_fs())
+        fullscreen = 1, __atomic_store_n(&s_bl_fs, 1, __ATOMIC_RELEASE);
     const int at = mon < 0 ? (int)SDL_WINDOWPOS_CENTERED : (int)SDL_WINDOWPOS_CENTERED_DISPLAY(mon);
     s_window = SDL_CreateWindow(title, at, at, width, height,
                                 (getenv("NGB_TEST_HIDDEN") ? SDL_WINDOW_HIDDEN : 0) |
@@ -1477,7 +1487,7 @@ int nv2a_window_create(const char *title, int width, int height,
      * the window as "Not responding" when the input method stalled. */
     SDL_StopTextInput();
     nv2a_window_made(s_window);   /* (the host's icon on it) */
-    s_win_base = fullscreen == 2 ? 2 : 0;
+    s_win_base = fullscreen == 2 ? 2 : 0;   /* (Wayland's borderless: F11 out of it to a window) */
     s_keep_w = width, s_keep_h = height;   /* (fitted above) */
     if (fullscreen == 2)
         borderless_apply(s_window);
@@ -1504,7 +1514,7 @@ int nv2a_window_mode(int *width, int *height)
         return -1;
     Uint32 flags = SDL_GetWindowFlags(s_window);
     if (flags & SDL_WINDOW_FULLSCREEN)
-        return 1;
+        return __atomic_load_n(&s_bl_fs, __ATOMIC_ACQUIRE) ? 2 : 1;
     if (flags & SDL_WINDOW_BORDERLESS)
         return 2;
     SDL_GetWindowSize(s_window, width, height);
@@ -1606,6 +1616,10 @@ static void mode_switch_end(void)
  * made normal first: left maximized, a window asked for stayed the display's size (#282). */
 static void window_apply(int mode, int w, int h)
 {
+    const bool bl_fs = mode == 2 && borderless_is_fs();
+    __atomic_store_n(&s_bl_fs, bl_fs, __ATOMIC_RELEASE);
+    if (bl_fs)
+        mode = 1;   /* (and s_win_base left as it is: F11 goes from it to a window, below) */
     Uint32 was = SDL_GetWindowFlags(s_window);
     bool fs = was & SDL_WINDOW_FULLSCREEN;
     mode_switch_begin();
@@ -1627,8 +1641,13 @@ static void window_apply(int mode, int w, int h)
     }
     else if (mode == 2)
         borderless_apply(s_window);
-    else if (!fs)
+    else if (!fs) {
+        /* to the chosen monitor first: a window going full screen takes the display it is on (#197) */
+        const int d = monitor_display();
+        if (d >= 0 && d != SDL_GetWindowDisplayIndex(s_window))
+            SDL_SetWindowPosition(s_window, SDL_WINDOWPOS_CENTERED_DISPLAY(d), SDL_WINDOWPOS_CENTERED_DISPLAY(d));
         SDL_SetWindowFullscreen(s_window, SDL_WINDOW_FULLSCREEN_DESKTOP);
+    }
     if (mode != 1)
         s_win_base = mode;
     mode_switch_end();
@@ -1701,12 +1720,17 @@ bool nv2a_window_pump(void)
         window_apply(s_win_fs, s_win_w, s_win_h);
     if (__atomic_exchange_n(&s_mon_req, 0, __ATOMIC_ACQ_REL))
         monitor_apply();
-    {   /* the display the window is on, in the log when it changes (#197: what the desktop did with it) */
-        static int on = -2;
+    {   /* the display the window is on and whether full screen, in the log when it changes (#197: what the desktop
+         * did with it) */
+        static int on = -2, fs_on = -1;
         int d = s_window ? SDL_GetWindowDisplayIndex(s_window) : -1;
-        if (d != on && d >= 0) {
-            on = d;
-            fprintf(stderr, "nv2a: window on display %d of %d (%s)\n", d + 1, SDL_GetNumVideoDisplays(), SDL_GetDisplayName(d));
+        int fs = s_window && (SDL_GetWindowFlags(s_window) & SDL_WINDOW_FULLSCREEN) ? 1 : 0;
+        if ((d != on || fs != fs_on) && d >= 0) {
+            int w = 0, h = 0;
+            on = d, fs_on = fs;
+            SDL_GetWindowSize(s_window, &w, &h);
+            fprintf(stderr, "nv2a: window on display %d of %d (%s), %s %dx%d\n", d + 1, SDL_GetNumVideoDisplays(),
+                    SDL_GetDisplayName(d), fs ? "full screen" : "a window", w, h);
         }
     }
 
@@ -1731,7 +1755,8 @@ bool nv2a_window_pump(void)
                  (ev.key.keysym.mod & KMOD_ALT))) {
                 /* Out of fullscreen to the menus' mode, at the window's size: what
                  * the menus show follows (#282). */
-                int to = (SDL_GetWindowFlags(s_window) & SDL_WINDOW_FULLSCREEN) ? s_win_base : 1;
+                int to = !(SDL_GetWindowFlags(s_window) & SDL_WINDOW_FULLSCREEN) ? 1
+                         : __atomic_load_n(&s_bl_fs, __ATOMIC_ACQUIRE) ? 0 : s_win_base;
                 window_apply(to, 0, 0);
                 nv2a_window_mode_changed(to);
             }
