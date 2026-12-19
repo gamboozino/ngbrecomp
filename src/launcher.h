@@ -53,6 +53,7 @@ typedef struct NgbSettings {
     int audio_output;       /* 0 auto (5.1 on a 5.1 or 7.1 device), 1 stereo, 2 5.1 (src/audio/dsound_hle.cpp) */
     int smooth_glow;        /* Bloom: 2 On (#248, #270), 3 Off (src/d3d/vk/glow_options.h; 0 Original and 1 Reduced by NGB_BLOOM only) */
     int texture_packs;      /* Graphics > Texture Packs: 1 On, 0 Off (#344) */
+    int monitor;            /* Display > Monitor: 0 Auto (where the desktop puts the window), n the n-th display (#197) */
     int detail_under_load;  /* the game's own detail lowering when the GPU looks busy (src/d3d/d3d.c, #50, #114) */
     int render_thread;      /* Multithreaded Renderer: drawing on a thread of its own (src/d3d/gpu/threaded.cpp) */
     int intercept;          /* Gameplay > Intercept (src/intercept.c, #109): 0 off, 1 Black's, 2 the Hurricane Pack's */

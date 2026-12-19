@@ -277,6 +277,8 @@ void ngb_settings_load(NgbSettings *s)
             s->smooth_glow = atoi(val) == 3 ? 3 : 2;
         } else if (!strcmp(key, "texture_packs")) {
             s->texture_packs = atoi(val) != 0;
+        } else if (!strcmp(key, "monitor")) {
+            s->monitor = atoi(val) < 0 ? 0 : atoi(val) > 8 ? 8 : atoi(val);
         } else if (!strcmp(key, "detail_under_load")) {
             s->detail_under_load = atoi(val) != 0;
         } else if (!strcmp(key, "defaults")) {
@@ -361,6 +363,7 @@ void ngb_settings_save(const NgbSettings *s)
     fprintf(f, "shadow_resolution = %d\n", s->shadow_scale);
     fprintf(f, "bloom = %d\n", s->smooth_glow);   /* 2 On, 3 Off */
     fprintf(f, "texture_packs = %d\n", s->texture_packs);
+    fprintf(f, "monitor = %d\n", s->monitor);
     fprintf(f, "detail_under_load = %d\n", s->detail_under_load);
     fprintf(f, "render_thread = %d\n", s->render_thread);
     fprintf(f, "intercept = %d\n", s->intercept);

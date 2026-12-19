@@ -144,6 +144,7 @@ static int setting_of(const NgbSettings *s, int which)
     case NGB_SET_TEXTURE:        return s->anisotropy;
     case NGB_SET_SHADOW:         return s->shadow_scale;
     case NGB_SET_DISPLAY:        return s->fullscreen;
+    case NGB_SET_MONITOR:        return s->monitor;
     case NGB_SET_VSYNC:          return s->vsync;
     case NGB_SET_WINDOW: {                                  /* the window size: aspect * 8 + its index */
         int i = ngb_settings_size_index(s);
@@ -291,6 +292,10 @@ void ngb_pc_set_setting(int which, int value)
     case NGB_SET_DISPLAY:
         s_running.fullscreen = value;
         nv2a_window_request(s_running.width, s_running.height, value);
+        break;
+    case NGB_SET_MONITOR:
+        s_running.monitor = value < 0 ? 0 : value > 8 ? 8 : value;
+        nv2a_window_set_monitor(s_running.monitor);
         break;
     case NGB_SET_VSYNC: s_running.vsync = value; nv2a_present_set_vsync(value); break;
     case NGB_SET_FPS: s_running.show_fps = value; nv2a_present_set_show_fps(value); break;

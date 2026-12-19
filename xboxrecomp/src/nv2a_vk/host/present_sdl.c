@@ -1323,6 +1323,108 @@ void nv2a_mouse_filter_install(void)
     SDL_SetEventFilter(mouse_filter, NULL);
 }
 
+/* The monitor the window goes to (#197): 0 where the desktop puts it, n the n-th display. On Wayland only a full
+ * screen window can be sent to one (the desktop places the others). */
+static int s_monitor, s_mon_req;
+/* The displays' names, read on the window's thread (SDL's own), kept for the menus on others */
+#define NV2A_MAX_DISPLAYS 8
+static char s_disp_name[NV2A_MAX_DISPLAYS][64];
+static int s_disp_n;
+static pthread_mutex_t s_disp_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static void displays_read(void)
+{
+    int n = SDL_GetNumVideoDisplays();
+    n = n < 0 ? 0 : n > NV2A_MAX_DISPLAYS ? NV2A_MAX_DISPLAYS : n;
+    pthread_mutex_lock(&s_disp_mu);
+    for (int i = 0; i < n; i++) {
+        const char *name = SDL_GetDisplayName(i);
+        snprintf(s_disp_name[i], sizeof s_disp_name[i], "%s", name && *name ? name : "Display");
+    }
+    s_disp_n = n;
+    pthread_mutex_unlock(&s_disp_mu);
+}
+
+int nv2a_display_count(void)
+{
+    return __atomic_load_n(&s_disp_n, __ATOMIC_ACQUIRE);
+}
+
+void nv2a_display_name(int i, char *out, size_t n)
+{
+    pthread_mutex_lock(&s_disp_mu);
+    snprintf(out, n, "%s", i >= 0 && i < s_disp_n ? s_disp_name[i] : "");
+    pthread_mutex_unlock(&s_disp_mu);
+}
+
+/* A display's name short enough for a menu row (#197). The maker is dropped when the model repeats it ("Dell Inc.
+ * DELL G2724D": "DELL G2724D"); else company words are ("Samsung Electric Company Odyssey G9": "Samsung Odyssey G9"),
+ * and if it is still too long the maker too, the model being what tells two apart ("Odyssey G9"). Then at most max
+ * characters, "..." ending one cut short. */
+void nv2a_display_short_name(int i, char *out, size_t n, int max)
+{
+    static const char *const filler[] = { "inc", "inc.", "co", "co.", "corp", "corp.", "corporation", "company", "ltd",
+                                          "ltd.", "electronics", "electric", "technologies", "technology", "display",
+                                          "displays", "international", "group", "limited", "consumer", NULL };
+    char full[64], buf[64];
+    nv2a_display_name(i, full, sizeof full);
+    if (max < 4)
+        max = 4;
+    const char *p = full;
+    size_t w = strcspn(full, " ");                       /* the first word, again later as a word of its own */
+    if (w > 0 && full[w])
+        for (const char *q = strchr(full + w, ' '); q; q = strchr(q + 1, ' '))
+            if (strncasecmp(q + 1, full, w) == 0 && (q[1 + w] == ' ' || q[1 + w] == 0)) {
+                p = q + 1;
+                break;
+            }
+    if (p == full && (int)strlen(full) > max) {
+        /* the words kept: all but the company words */
+        buf[0] = 0;
+        int words = 0;
+        for (const char *t = full; *t;) {                /* (by hand: strtok's state is shared) */
+            while (*t == ' ')
+                t++;
+            size_t len = strcspn(t, " ");
+            if (!len)
+                break;
+            int skip = 0;
+            for (int f = 0; filler[f] && !skip; f++)
+                skip = strlen(filler[f]) == len && strncasecmp(t, filler[f], len) == 0;
+            if (!skip && strlen(buf) + len + 2 < sizeof buf) {
+                if (words++)
+                    strcat(buf, " ");
+                strncat(buf, t, len);
+            }
+            t += len;
+        }
+        p = words ? buf : full;                          /* (a name of company words only: as it is) */
+        if ((int)strlen(buf) > max && words > 1)         /* the maker left out: the model stays */
+            p = strchr(buf, ' ') + 1;
+    }
+    if ((int)strlen(p) <= max) {
+        snprintf(out, n, "%s", p);
+        return;
+    }
+    int k = max - 3;
+    while (k > 0 && p[k - 1] == ' ')
+        k--;
+    snprintf(out, n, "%.*s...", k, p);
+}
+
+/* the display index for s_monitor, or -1: the desktop's choice, or one not there now */
+static int monitor_display(void)
+{
+    int m = __atomic_load_n(&s_monitor, __ATOMIC_ACQUIRE);
+    return m > 0 && m <= SDL_GetNumVideoDisplays() ? m - 1 : -1;
+}
+
+void nv2a_window_set_monitor(int monitor)   /* any thread; before nv2a_window_create, where it opens */
+{
+    __atomic_store_n(&s_monitor, monitor < 0 ? 0 : monitor, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_mon_req, 1, __ATOMIC_RELEASE);
+}
+
 int nv2a_window_create(const char *title, int width, int height,
                        int fullscreen, double aspect, int vsync)
 {
@@ -1345,15 +1447,20 @@ int nv2a_window_create(const char *title, int width, int height,
         return -1;
     }
     nv2a_mouse_filter_install();   /* (before the window: setting it empties the event queue) */
+    displays_read();
+    __atomic_store_n(&s_mon_req, 0, __ATOMIC_RELEASE);   /* (the monitor asked for before: placed at creation) */
+    const int mon = monitor_display();
+    if (mon >= 0)
+        fprintf(stderr, "nv2a: on display %d of %d (%s)\n", mon + 1, SDL_GetNumVideoDisplays(), SDL_GetDisplayName(mon));
     if (fullscreen == 0) {   /* made at a size that fits already: a window window managers find too big gets maximized */
         SDL_Rect r;
-        if (SDL_GetDisplayUsableBounds(0, &r) == 0 && r.w > 0 && r.h > 0 && (width > r.w || height > r.h)) {
+        if (SDL_GetDisplayUsableBounds(mon < 0 ? 0 : mon, &r) == 0 && r.w > 0 && r.h > 0 && (width > r.w || height > r.h)) {
             double k = (double)r.w / width < (double)r.h / height ? (double)r.w / width : (double)r.h / height;
             width = (int)(width * k), height = (int)(height * k);
         }
     }
-    s_window = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED,
-                                SDL_WINDOWPOS_CENTERED, width, height,
+    const int at = mon < 0 ? (int)SDL_WINDOWPOS_CENTERED : (int)SDL_WINDOWPOS_CENTERED_DISPLAY(mon);
+    s_window = SDL_CreateWindow(title, at, at, width, height,
                                 (getenv("NGB_TEST_HIDDEN") ? SDL_WINDOW_HIDDEN : 0) |
                                 SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE |
                                 SDL_WINDOW_ALLOW_HIGHDPI |
@@ -1527,6 +1634,31 @@ static void window_apply(int mode, int w, int h)
     mode_switch_end();
 }
 
+/* The window to the chosen monitor, in the mode it is in (on the window's thread). Fullscreen leaves it, moves, and
+ * goes back: the display a fullscreen window takes is the one it is on. */
+static void monitor_apply(void)
+{
+    const int d = monitor_display();
+    if (d < 0 || d == SDL_GetWindowDisplayIndex(s_window))
+        return;
+    Uint32 was = SDL_GetWindowFlags(s_window);
+    const bool fs = was & SDL_WINDOW_FULLSCREEN;
+    fprintf(stderr, "nv2a: to display %d (%s)\n", d + 1, SDL_GetDisplayName(d));
+    mode_switch_begin();
+    if (fs)
+        SDL_SetWindowFullscreen(s_window, 0);
+    if (SDL_GetWindowFlags(s_window) & SDL_WINDOW_MAXIMIZED)
+        SDL_RestoreWindow(s_window);
+    SDL_SetWindowPosition(s_window, SDL_WINDOWPOS_CENTERED_DISPLAY(d), SDL_WINDOWPOS_CENTERED_DISPLAY(d));
+    if (fs)
+        SDL_SetWindowFullscreen(s_window, SDL_WINDOW_FULLSCREEN_DESKTOP);
+    else if (was & SDL_WINDOW_BORDERLESS)
+        borderless_apply(s_window);
+    else
+        window_fit(s_window, 0, 0, false);   /* (a window bigger than that display has room for, made smaller) */
+    mode_switch_end();
+}
+
 __attribute__((weak)) void nv2a_window_mode_changed(int mode)
 {
     (void)mode;
@@ -1567,11 +1699,24 @@ bool nv2a_window_pump(void)
 
     if (__atomic_exchange_n(&s_win_req, 0, __ATOMIC_ACQ_REL))
         window_apply(s_win_fs, s_win_w, s_win_h);
+    if (__atomic_exchange_n(&s_mon_req, 0, __ATOMIC_ACQ_REL))
+        monitor_apply();
+    {   /* the display the window is on, in the log when it changes (#197: what the desktop did with it) */
+        static int on = -2;
+        int d = SDL_GetWindowDisplayIndex(s_window);
+        if (d != on && d >= 0) {
+            on = d;
+            fprintf(stderr, "nv2a: window on display %d of %d (%s)\n", d + 1, SDL_GetNumVideoDisplays(), SDL_GetDisplayName(d));
+        }
+    }
 
     while (SDL_PollEvent(&ev)) {
         switch (ev.type) {
         case SDL_QUIT:
             return false;
+        case SDL_DISPLAYEVENT:   /* a display plugged in or taken away: the menus' list (#197) */
+            displays_read();
+            break;
         case SDL_WINDOWEVENT:
             if (ev.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
                 s_resized = true;

@@ -3,6 +3,7 @@
 #ifndef NV2A_WINDOW_H
 #define NV2A_WINDOW_H
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -43,6 +44,14 @@ bool nv2a_overlay_frame(uint32_t *px, int w, int h, const uint32_t *backdrop);
 /* Settings the overlay can change; they take effect as it closes. aspect as
  * for nv2a_window_create; width/height 0 keep the size. */
 void nv2a_window_request(int width, int height, int fullscreen);
+/* The monitor (#197): 0 where the desktop puts the window, n the n-th display. Before nv2a_window_create, where
+ * it opens; after, it is moved there. Any thread. */
+void nv2a_window_set_monitor(int monitor);
+/* The displays (up to 8), as last read on the window's thread; their names. Any thread. */
+int nv2a_display_count(void);
+void nv2a_display_name(int i, char *out, size_t n);
+/* its name cut to max characters for a menu row (the maker's name left out when the model repeats it) */
+void nv2a_display_short_name(int i, char *out, size_t n, int max);
 /* The window as it is now: 0 window, 1 fullscreen, 2 borderless (as nv2a_window_create), and its size
  * when windowed (left alone otherwise); -1 with no window. */
 int nv2a_window_mode(int *width, int *height);

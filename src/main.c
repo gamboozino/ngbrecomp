@@ -1438,6 +1438,8 @@ int main(int argc, char **argv)
     }
 #endif
 #if defined(NGB_NV2A_VK)
+    if (s_use_gpu && !s_headless)
+        nv2a_window_set_monitor(cfg.monitor);   /* (#197) */
     if (s_use_gpu && !s_headless &&
         nv2a_window_create("Ninja Gaiden Black", cfg.width, cfg.height,
                            cfg.fullscreen, ngb_settings_aspect_ratio(&cfg),

@@ -72,7 +72,8 @@ typedef enum NgbSettingId {
     NGB_SET_SEVOL           = 61,
     NGB_SET_VOICEVOL        = 62,
     NGB_SET_TEXPACK         = 63,
-    NGB_SET_COUNT           = 64
+    NGB_SET_MONITOR         = 64,
+    NGB_SET_COUNT           = 65
 } NgbSettingId;
 
 /*
@@ -86,6 +87,7 @@ typedef enum NgbSettingId {
     X(NGB_SET_TEXTURE,     "Anisotropic Filtering",   "Keeps textures sharp at an angle. Off: the console's filtering.") \
     X(NGB_SET_SHADOW,      "Shadow Resolution",       "The detail of the characters' shadows; 1x is the console's.") \
     X(NGB_SET_DISPLAY,     "Display",                 "A window, the whole screen, or a window without a frame.") \
+    X(NGB_SET_MONITOR,     "Monitor",                 "The display the game goes to. Auto: the desktop chooses. On Wayland, Fullscreen only.") \
     X(NGB_SET_VSYNC,       "V-Sync",                  "No tearing. Mailbox: least delay. FIFO: steadiest. Adaptive: a late frame goes at once.") \
     X(NGB_SET_FPS,         "FPS Counter",             "Frames per second, in the corner of the screen.") \
     X(NGB_SET_WINDOW,      "Window Size",             "The size of the window when not full screen.") \

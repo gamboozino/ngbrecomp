@@ -38,6 +38,10 @@
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "pause_tab_internal.h"
 #include "texpack.h"
+/* xboxrecomp nv2a_window.h (not on this target's include path): the displays, for the Monitor row (#197) */
+int nv2a_display_count(void);
+void nv2a_display_name(int i, char *out, size_t n);
+void nv2a_display_short_name(int i, char *out, size_t n, int max);
 
 #define MENU_TABLES 0x42A280      /* the menu engine's pages, by menu */
 #define PAUSE_PAGES 0x428E78      /* the pause menu's */
@@ -108,6 +112,7 @@ enum {
     S_SEVOL       = NGB_SET_SEVOL,
     S_VOICEVOL    = NGB_SET_VOICEVOL,
     S_TEXPACK     = NGB_SET_TEXPACK,
+    S_MONITOR     = NGB_SET_MONITOR,
     S_DEFAULTS    = NGB_SET_COUNT,
     S_LOCKCHEATS,            /* not settings: a page's Default Settings, Cheats' Lock Cheats (A only) */
     S_COUNT
@@ -144,8 +149,13 @@ static signed char s_cat_rows[CATS][CAT_ROWS] = {   /* (GPU Driver taken out whe
 #else
     { S_RENDER, S_TEXTURE, S_MSAA, S_SHADOW, S_GLOW, S_LOADDETAIL, S_RTHREAD, S_TEXPACK, S_DEFAULTS, -1 },   /* -1 ends a page shorter than CAT_ROWS */
 #endif
+#ifdef __ANDROID__   /* (no Monitor: the phone's one screen) */
     { S_ASPECT, S_WINDOW, S_DISPLAY, S_VSYNC, S_INTERP, S_KEEP60, S_FOV, S_FPS, S_HUD, S_HUDSTYLE, S_HUDASPECT, S_MENUASPECT, S_SKIP,   /* (Boss Names: not yet) */
       S_DEFAULTS, -1 },
+#else
+    { S_ASPECT, S_WINDOW, S_DISPLAY, S_MONITOR, S_VSYNC, S_INTERP, S_KEEP60, S_FOV, S_FPS, S_HUD, S_HUDSTYLE, S_HUDASPECT,
+      S_MENUASPECT, S_SKIP, S_DEFAULTS, -1 },
+#endif
     { S_MUSICVOL, S_SEVOL, S_VOICEVOL, S_POSAUDIO, S_AUDIOOUT, S_DEFAULTS, -1 },
     /* (no Talisman of Rebirth: equipped from the item page, src/talisman.c) */
     { S_QUICKSCALE, S_QUICKFREEZE, S_INTERCEPT, S_ESSCHARGE, S_CUTSKIP, S_RESPONSIVE, S_CROSSHAIR, S_SHURIKEN,
@@ -241,6 +251,17 @@ static void value_text(int row, char *out, size_t n)
     case S_MSAA:    if (v > 1) snprintf(out, n, "%dx", v); else snprintf(out, n, "Off"); break;
     case S_SHADOW:  snprintf(out, n, v == 1 ? "1x (console)" : "%dx", v); break;
     case S_DISPLAY: snprintf(out, n, "%s", v == 2 ? "Borderless" : v ? "Fullscreen" : "Windowed"); break;
+    case S_MONITOR: {   /* Auto, or the display's number and name (#197) */
+        char name[64];
+        nv2a_display_short_name(v - 1, name, sizeof name, 14);   /* (a long name ran past the row) */
+        if (!v)
+            snprintf(out, n, "Auto");
+        else if (*name)
+            snprintf(out, n, "%d: %s", v, name);
+        else
+            snprintf(out, n, "%d (not connected)", v);
+        break;
+    }
     case S_VSYNC:   snprintf(out, n, "%s", ngb_vsync_name(v)); break;
     case S_WINDOW: {
         int w = 0, h = 0;
@@ -323,6 +344,11 @@ static void change(int row, int step)
     case S_DISPLAY:
         ngb_pc_set_setting(row, (v + (step > 0 ? 1 : 2)) % 3);
         break;
+    case S_MONITOR: {   /* Auto, 1 ... the displays there are */
+        int n = nv2a_display_count() + 1;
+        ngb_pc_set_setting(row, ((v < n ? v : 0) + (step > 0 ? 1 : n - 1)) % n);
+        break;
+    }
     case S_VSYNC:
         ngb_pc_set_setting(row, ngb_vsync_step(v, step));
         break;

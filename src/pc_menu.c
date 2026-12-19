@@ -42,6 +42,10 @@
 #include "ingame_menu.h"
 #include "pause_tab.h"
 #include "pc_menu.h"
+/* xboxrecomp nv2a_window.h (not on this target's include path): the displays, for the Monitor row (#197) */
+int nv2a_display_count(void);
+void nv2a_display_name(int i, char *out, size_t n);
+void nv2a_display_short_name(int i, char *out, size_t n, int max);
 
 #define MENU_STATE 0xDA41D0       /* the Options menu: page, row, ... */
 #define PAGE_GFX   10             /* ours: Graphics, Display, Sound, Gameplay, Cheats, Controls */
@@ -82,6 +86,7 @@ enum { ROW_SCREEN, ROW_MOVIE, ROW_PC, ROW_DEFAULT, ROW_EXIT,
        ROW_INSTANT,                             /* Cheats' Instant Charge (setting 40, #52) */
        ROW_TEXPACK,                             /* Graphics' Texture Packs (setting 63, #344) */
        ROW_SAVE_IMPORT, ROW_SAVE_EXPORT,        /* Android Saves: Import, Export (#352) */
+       ROW_MONITOR,                             /* Display's Monitor (setting 64, #197) */
 };
 #define IS_VOL_ROW(k) ((k) >= ROW_MUSICVOL && (k) <= ROW_VOICEVOL)
 
@@ -102,7 +107,11 @@ static uint8_t s_rows_gfx[] = { ROW_RENDER, ROW_TEXTURE, ROW_MSAA, ROW_SHADOW, R
 static const uint8_t s_rows_gfx[] = { ROW_RENDER, ROW_TEXTURE, ROW_MSAA, ROW_SHADOW, ROW_GLOW, ROW_LOADDETAIL,
                                       ROW_RTHREAD, ROW_TEXPACK, ROW_PCDEF, ROW_EXIT };
 #endif
-static const uint8_t s_rows_disp[] = { ROW_ASPECT, ROW_WINDOW, ROW_DISPLAY, ROW_VSYNC, ROW_INTERP, ROW_KEEP60, ROW_FOV, ROW_FPS, ROW_HUD, ROW_HUDSTYLE, ROW_HUDASPECT, ROW_MENUASPECT, ROW_SKIP,   /* (Boss Names: not yet) */
+static const uint8_t s_rows_disp[] = { ROW_ASPECT, ROW_WINDOW, ROW_DISPLAY,
+#ifndef __ANDROID__   /* (the phone's one screen) */
+                                       ROW_MONITOR,
+#endif
+                                       ROW_VSYNC, ROW_INTERP, ROW_KEEP60, ROW_FOV, ROW_FPS, ROW_HUD, ROW_HUDSTYLE, ROW_HUDASPECT, ROW_MENUASPECT, ROW_SKIP,   /* (Boss Names: not yet) */
                                        ROW_PCDEF, ROW_EXIT };
 static const uint8_t s_rows_sound[] = { ROW_MUSICVOL, ROW_SEVOL, ROW_VOICEVOL, ROW_POSAUDIO, ROW_AUDIOOUT, ROW_PCDEF,
                                         ROW_EXIT };
@@ -188,6 +197,10 @@ static void pc_page_defaults(int page);
 #define D_INSTANT  0x20351
 #define T_TEXPACK  0x2037E            /* Texture Packs (texpack.c, #344): 0x20300 + 2 * its setting */
 #define D_TEXPACK  0x2037F
+#define T_MONITOR  0x20380            /* Monitor (#197): 0x20300 + 2 * its setting */
+#define D_MONITOR  0x20381
+#define T_MON0     0x20266            /* + 0..8: Auto, then the displays (their names written in: mon_text) */
+#define MON_SLOTS  9
 #define T_KEEP60   0x20258            /* Keep 60 FPS (src/keep_60fps.c, #193), its description */
 #define D_KEEP60   0x20259
 #define T_GPUDRV   0x20346            /* GPU Driver (Android, src/android_gpu.c): 0x20300 + 2 * its setting */
@@ -406,6 +419,8 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { D_AUTOGUARD, "Ryu blocks every hit he could block, as if Block were pressed. For this session only." },
     { T_INSTANT, "Instant Charge" },
     { D_INSTANT, "Ultimate Techniques charge at once, to the strongest the weapon has. For this session only." },
+    { T_MONITOR, "Monitor" },
+    { D_MONITOR, "The display the game goes to. Auto: the desktop chooses. On Wayland, Fullscreen only." },
     { T_TEXPACK, "Texture Packs" },
     { D_TEXPACK, "Uses custom textures from the textures folder. Off: the game's original textures." },
     { D_RESPONSIVE, "Start at the title, in a cutscene's opening wait and after equipping in the pause menu works at once." },
@@ -563,7 +578,7 @@ static uint32_t make_labels(const uint8_t *kinds, int n)
                                    T_CROSSHAIR, T_INTERP, T_SHURIKEN, T_MUSICVOL, T_MUSICVOL + 1, T_MUSICVOL + 2,
                                    0x20004 /* (the game's Default Settings) */, T_LOCK, T_FOV, T_BOSS, T_MENUASPECT,
                                    T_SKIPDEATH, T_AUTOCHAPTER, T_AUTOGUARD, T_KEEP60, T_GPUDRV, T_INSTANT, T_TEXPACK,
-                                   T_SAVE_IMPORT, T_SAVE_EXPORT };
+                                   T_SAVE_IMPORT, T_SAVE_EXPORT, T_MONITOR };
     uint32_t va = xbox_HeapAlloc(4 * n, 4);
     for (int i = 0; i < n; i++)
         MEM32(va + 4 * i) = id[kinds[i]];
@@ -571,6 +586,30 @@ static uint32_t make_labels(const uint8_t *kinds, int n)
 }
 
 /* Once, before the Options menu is drawn: the text, the rows, our page. */
+/* The Monitor row's value (#197): its text entry, the display's number and name written in when they change (the
+ * displays are known once the window is made, and can be plugged in later). */
+static uint32_t s_mon_entry;   /* the text table's entry for T_MON0, the others after it */
+static uint32_t mon_text(int v)
+{
+    static char shown[MON_SLOTS][72];
+    v = v < 0 ? 0 : v >= MON_SLOTS ? MON_SLOTS - 1 : v;
+    if (v && s_mon_entry) {
+        char name[64], text[72];
+        nv2a_display_short_name(v - 1, name, sizeof name, 14);   /* (a long name ran past the row) */
+        if (*name)
+            snprintf(text, sizeof text, "%d: %s", v, name);
+        else
+            snprintf(text, sizeof text, "%d (not connected)", v);
+        if (strcmp(text, shown[v])) {
+            snprintf(shown[v], sizeof shown[v], "%s", text);
+            uint32_t str = guest_string(text), e = s_mon_entry + 12 * (uint32_t)v;
+            MEM32(e + 4) = str;
+            MEM32(e + 8) = str;
+        }
+    }
+    return T_MON0 + (uint32_t)v;
+}
+
 /* A window size's text: the setting's value, aspect * 8 + its index */
 static uint32_t wsize_id(int v)
 {
@@ -586,14 +625,19 @@ static void pc_menu_init(void)
     /* Category 2's text table with ours after it. */
     uint32_t old = MEM32(0x436240 + 2 * 4);
     uint32_t count = MEM16(0x43626C + 2 * 2);
-    uint32_t add = sizeof s_text / sizeof s_text[0], extra = ASPECT_COUNT * 8;
+    uint32_t add = sizeof s_text / sizeof s_text[0], extra = ASPECT_COUNT * 8 + MON_SLOTS;
     uint32_t tab = xbox_HeapAlloc(12 * (count + add + extra), 4);
     memcpy((void *)XBOX_PTR(tab), (void *)XBOX_PTR(old), 12 * count);
     for (uint32_t i = 0; i < add + extra; i++) {
         char sz[24];
         const char *text = i < add ? s_text[i].text : "";
-        uint32_t id = i < add ? s_text[i].id : wsize_id((int)(i - add));
-        if (i >= add) {                                /* a window size, by aspect and place */
+        uint32_t id = i < add ? s_text[i].id : i >= add + ASPECT_COUNT * 8 ? T_MON0 + (i - add - ASPECT_COUNT * 8)
+                                                                            : wsize_id((int)(i - add));
+        if (i >= add + ASPECT_COUNT * 8) {             /* a monitor's: written in when shown (mon_text) */
+            text = i == add + ASPECT_COUNT * 8 ? "Auto" : "-";
+            if (i == add + ASPECT_COUNT * 8)
+                s_mon_entry = tab + 12 * (count + i);
+        } else if (i >= add) {                         /* a window size, by aspect and place */
             int w, h, a = (int)(i - add) / 8, k = (int)(i - add) % 8;
             if (k < ngb_settings_size_count(a)) {
                 ngb_settings_size_at(a, k, &w, &h);
@@ -1098,6 +1142,7 @@ static uint32_t pc_value_id(int row, uint32_t movie_id)
     case ROW_AUTOGUARD: return ngb_pc_setting(57) ? T_ON : T_OFF;
     case ROW_INSTANT: return ngb_pc_setting(40) ? T_ON : T_OFF;
     case ROW_TEXPACK: return ngb_pc_setting(63) ? T_ON : T_OFF;
+    case ROW_MONITOR: return mon_text(ngb_pc_setting(NGB_SET_MONITOR));
     case ROW_MISSIONS:
     case ROW_ARCADE:
     case ROW_MOVIES:  return ngb_pc_setting(26 + kind_unlock(row_kind(row))) ? T_YES : T_NO;
@@ -1209,6 +1254,11 @@ static int pc_value_change(int row, int delta)
     case ROW_AUTOGUARD: ngb_pc_set_setting(57, !ngb_pc_setting(57)); break;
     case ROW_INSTANT: ngb_pc_set_setting(40, !ngb_pc_setting(40)); break;
     case ROW_TEXPACK: ngb_pc_set_setting(63, !ngb_pc_setting(63)); break;
+    case ROW_MONITOR: {   /* Auto, 1 ... the displays there are */
+        int n = nv2a_display_count() + 1, v = ngb_pc_setting(NGB_SET_MONITOR);
+        ngb_pc_set_setting(NGB_SET_MONITOR, ((v < n ? v : 0) + (step > 0 ? 1 : n - 1)) % n);
+        break;
+    }
     case ROW_MISSIONS:
     case ROW_ARCADE:
     case ROW_MOVIES: {
@@ -1823,6 +1873,7 @@ static const uint8_t s_kind_setting[] = {
     [ROW_SEVOL]       = NGB_SET_SEVOL + 1,
     [ROW_VOICEVOL]    = NGB_SET_VOICEVOL + 1,
     [ROW_TEXPACK]     = NGB_SET_TEXPACK + 1,
+    [ROW_MONITOR]     = NGB_SET_MONITOR + 1,
 };
 /* Default Settings on one of our pages: its settings as at the first start */
 static void pc_page_defaults(int page)
@@ -2500,7 +2551,7 @@ void sub_00220870(void)
                                            D_LOCK & 0xFFFF, D_FOV & 0xFFFF, D_BOSS & 0xFFFF, D_MENUASPECT & 0xFFFF,
                                            D_SKIPDEATH & 0xFFFF, D_AUTOCHAPTER & 0xFFFF, D_AUTOGUARD & 0xFFFF,
                                            D_KEEP60 & 0xFFFF, D_GPUDRV & 0xFFFF, D_INSTANT & 0xFFFF, D_TEXPACK & 0xFFFF,
-                                           D_SAVE_IMPORT & 0xFFFF, D_SAVE_EXPORT & 0xFFFF };
+                                           D_SAVE_IMPORT & 0xFFFF, D_SAVE_EXPORT & 0xFFFF, D_MONITOR & 0xFFFF };
     RECOMP_ENTRY(0x00220870u);
     uint32_t out = ecx;
     uint32_t level = MEM16(0x8DE430), tab = MEM16(0x8DE4CC), row = MEM16(0x8DE468);
