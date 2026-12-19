@@ -27,7 +27,7 @@ static int s_hold;   /* open but taking no input: the weapon chosen loading (ngb
  * submenus -- 1 (the cursor's) as the menu opens (not by Left / Right: the card's navigation sound then), 3 back, as it is
  * cancelled -- and 5 the confirmation, the weapon already equipped chosen */
 static int s_sound;
-static float s_shown, s_shift = 1;   /* the menu's motion (ngb_quick_motion) */
+static float s_shown, s_blur, s_shift = 1;   /* the menu's and its background's motion (ngb_quick_motion) */
 static int s_navigation;
 static int s_renderer_ready;
 static uint16_t s_command_item;
@@ -832,10 +832,12 @@ int ngb_crosshair_picture(uint32_t *pixels, int size)
 }
 
 /* The menu slides up into place as it fades in, and back down as it fades out (NG2's): how far it is shown,
- * 0 to 1, rising over QUICK_IN_MS once open and falling over QUICK_OUT_MS once closed. Stepped by ngb_quick_layer,
- * once a frame. */
+ * 0 to 1, rising over QUICK_IN_MS once open and falling over QUICK_OUT_MS once closed; and as far the background's
+ * blur and dimming, which follow the game's pause behind it. Stepped by ngb_quick_layer, once a frame. */
 #define QUICK_IN_MS 200.0f
 #define QUICK_OUT_MS 150.0f
+/* The background's time, as measured in a recording of NG2's own: in and out over 10 frames, straight */
+#define QUICK_BLUR_NG2_MS 167.0f
 
 static uint64_t s_shown_at;   /* the last step (SDL ms), 0 while nothing moves */
 
@@ -845,10 +847,17 @@ static float quick_toward(float v, int up, float dt)
     return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
-void ngb_quick_motion(float *shift)
+void ngb_quick_motion(float *shift, float *blur, int *held)
 {
     SDL_AtomicLock(&s_lock);
     *shift = s_shift;
+    /* Held through a weapon's load (ngb_quick_hold), the game shows a picture of the screen taken as the load
+     * began, already blurred and dimmed here (under the HUD, in the game's own picture: backend.cpp Draw, #217):
+     * held, the presenter puts none over a frame with no 3D (that picture), or the load was seen twice as dark --
+     * but the strength stays as it is, the first frame after the load (drawn knowing the frame before's) blurred
+     * under its HUD as any other. */
+    *blur = s_blur;
+    *held = s_hold;
     SDL_AtomicUnlock(&s_lock);
 }
 
@@ -856,7 +865,7 @@ int ngb_quick_layer(uint32_t *pixels)
 {
     if (!ngb_pc_setting(20)) {
         SDL_AtomicLock(&s_lock);   /* (turned Off: nothing left fading, and the next open from the start) */
-        s_shown = 0;
+        s_shown = s_blur = 0;
         s_shift = 1;
         s_shown_at = 0;
         SDL_AtomicUnlock(&s_lock);
@@ -864,7 +873,7 @@ int ngb_quick_layer(uint32_t *pixels)
     }
     SDL_AtomicLock(&s_lock);
     s_renderer_ready = 1;
-    int busy = s_open || s_shown > 0;   /* (closed, the menu drawn on while it fades out) */
+    int busy = s_open || s_shown > 0 || s_blur > 0;   /* (closed, the menu drawn on while it fades out) */
     if (!busy || !pixels)   /* (no pixels: only whether it is drawn) */
     {
         if (!busy)
@@ -976,6 +985,10 @@ int ngb_quick_layer(uint32_t *pixels)
     float dt = s_shown_at && now - s_shown_at < 100 ? (float)(now - s_shown_at) : 16.7f;
     s_shown_at = now;
     s_shown = quick_toward(s_shown, open, dt);
+    int frozen = open && s_menu.ready && view->freeze;   /* (as ngb_quick_frozen) */
+    /* (10 frames each way, in a straight line, as NG2's own) */
+    s_blur += frozen ? dt / QUICK_BLUR_NG2_MS : -dt / QUICK_BLUR_NG2_MS;
+    s_blur = s_blur < 0 ? 0 : s_blur > 1 ? 1 : s_blur;
     /* Eased out both ways, as NG2's: opening, it rises fast and settles; closing, it drops away fast */
     float shown = s_shown, out = 1 - shown;
     s_shift = open ? out * out * out : 1 - shown * shown;

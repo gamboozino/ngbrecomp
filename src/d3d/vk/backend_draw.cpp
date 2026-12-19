@@ -426,8 +426,8 @@ void VulkanBackend::CaptureQuick(QuickPeek& q) {
         if (!crosshair_made) q.crosshair_px.clear();
     }
     q.percent = ngb_pc_setting(20);
-    q.frozen = 0;
-    q.shift = 0;
+    q.blur = q.shift = 0;
+    q.held = false;
     q.layer.clear();
     // (asked first: the layer made and cleared every frame while closed, 480 KB, was 2% of the title's thread on
     // a phone)
@@ -437,8 +437,9 @@ void VulkanBackend::CaptureQuick(QuickPeek& q) {
         q.layer.clear();
         return;
     }
-    q.frozen = ngb_quick_frozen();
-    ngb_quick_motion(&q.shift);
+    int held = 0;
+    ngb_quick_motion(&q.shift, &q.blur, &held);
+    q.held = held != 0;
 }
 
 void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) {
@@ -970,17 +971,31 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
     // the same frame each time) -- so the health, Ninpo, karma and the projectile's count stay sharp (#217). A frame
     // that never gets there is blurred whole at the present, as before. NGB_QUICK_BLUR_ALL=1: always whole.
     static const bool blur_all = std::getenv("NGB_QUICK_BLUR_ALL") != nullptr;
-    // (the menu still open now -- the frame after it closes is not blurred; and into the target presented)
-    if (!blur_all && qk_.frozen && !quick_blurred_ && rt && rt->gw >= 640 &&
-        (s.rt.data == fronts_[0] || s.rt.data == fronts_[1] || s.rt.data == fronts_[2] || s.rt.data == fronts_[3]) &&
-        last3d_prev_ && st_.drawn >= last3d_prev_ && ngb_quick_frozen()) {
+    // (the frame before's strength: the effect fades in and out with the menu, so the frames after it closes too;
+    // and into the target presented)
+    // (held through a weapon's load: only a frame drawing 3D -- the world again, after it -- not the load's picture)
+    const bool to_front =
+        s.rt.data == fronts_[0] || s.rt.data == fronts_[1] || s.rt.data == fronts_[2] || s.rt.data == fronts_[3];
+    auto quick_can = [&] {
+        return !blur_all && qk_.blur > 0 && !quick_blurred_ && rt && rt->gw >= 640 && (!qk_.held || threed_ > 0) &&
+               to_front;
+    };
+    auto quick_blur = [&] {
         EndRendering();
-        QuickMenuBackground(rt->img);
+        QuickMenuBackground(rt->img, qk_.blur);
         if (rt->samples > 1) rt->ms_stale = true;
         quick_blurred_ = true;
         static bool told;
         if (!told) { told = true; std::fprintf(stderr, "[QUICK] background blurred before the HUD (draw %u)\n", st_.drawn); }
-    }
+    };
+    const uint32_t last3d = last3d_prev_ ? last3d_prev_ : last3d_known_;
+    // (at a 2D draw only, and at the first within a few of the count: the count is a frame before's, and the frames vary
+    // by a draw or more. A frame with a 3D draw more had the blur before its last -- and before the game's glow is made
+    // from the picture, into small targets: the blur and NG2's dimming in the glow, a dull frame now and then as the
+    // menu went; the first frame after a weapon's load, with fewer, had it after the glow is put over the screen,
+    // dimmed with the world. The first 2D draw into the picture after the 3D is the glow's over the screen, or the
+    // HUD's.)
+    if (quick_can() && a.pretransformed && last3d && st_.drawn + 8 >= last3d && threed_ > 0) quick_blur();
     st_.drawn++;
 
     // constants
@@ -1103,6 +1118,25 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
             }
             float w = float(rt->gw), h = float(rt->gh);
             bool rt_tex = from_target[0];
+            // The quick menu's blur, sooner than the frame before's count says, at a piece of the frame before's HUD: the
+            // draws vary in number from frame to frame with the game going (the blur fading after the menu, the first
+            // frame after a weapon's load), and a frame with fewer before its last 3D had the blur after some of the HUD
+            // -- the health bar's fill dimmed, the projectile's count blurred, for a frame (here before this draw is made).
+            // Only the HUD's small pieces: a quad over most of the screen after the 3D (the game's colour and glow) may
+            // be drawn amid the next frame's 3D too, which would have the blur there, the rest of the 3D sharp over it.
+            const bool hud_sized = (x1 - x0) * (y1 - y0) < w * h * 0.25f;
+            if (n && to_front && hud_sized) {
+                bool hud = false;
+                if (qk_.blur > 0 && threed_ > 0)
+                    for (const HudBox& b : quick_hud_prev_)
+                        if (std::fabs(b.x0 - x0) <= 2 && std::fabs(b.x1 - x1) <= 2 && std::fabs(b.y0 - y0) <= 2 &&
+                            std::fabs(b.y1 - y1) <= 2) {
+                            hud = true;
+                            break;
+                        }
+                if (hud && quick_can()) quick_blur();
+                if (quick_hud_now_.size() < 512) quick_hud_now_.push_back({x0, x1, y0, y1, st_.drawn});
+            }
             if (n && s.textures[0] && !rt_tex) {   // this frame's 2D picture area, for the next frame's mode
                 float cw = std::clamp(x1, 0.0f, w) - std::clamp(x0, 0.0f, w);
                 float ch = std::clamp(y1, 0.0f, h) - std::clamp(y0, 0.0f, h);
@@ -2200,7 +2234,26 @@ void VulkanBackend::HudPlace(float x0, float x1, float y0, float y1, float w, fl
 // letters of a word, a gauge, its caps and the words under it), together -- each with its side.
 void VulkanBackend::HudGroup(float w, float h) {
     hud_boxes_prev_.assign(hud_boxes_.begin(), hud_boxes_.end());   // (all of them: those before the 3D too, same_quad)
+    // (the HUD's: what was drawn after the 3D, in the frames of the last two seconds that drew some -- not the frame
+    // before's alone: through a weapon's load the frames are not play's, the held picture's or the long wait's, and the
+    // first frame after it matched none of theirs, without its blur's place for that frame)
+    if (last3d_now_) {
+        for (const HudBox& b : quick_hud_now_) {
+            if (b.at <= last3d_now_) continue;
+            HudBox* known = nullptr;
+            for (HudBox& k : quick_hud_prev_)
+                if (std::fabs(k.x0 - b.x0) <= 2 && std::fabs(k.x1 - b.x1) <= 2 && std::fabs(k.y0 - b.y0) <= 2 &&
+                    std::fabs(k.y1 - b.y1) <= 2) { known = &k; break; }
+            if (known) known->at = presents_;
+            else if (quick_hud_prev_.size() < 256) quick_hud_prev_.push_back({b.x0, b.x1, b.y0, b.y1, presents_});
+        }
+        quick_hud_prev_.erase(std::remove_if(quick_hud_prev_.begin(), quick_hud_prev_.end(),
+                                             [&](const HudBox& k) { return presents_ - k.at > 120; }),
+                              quick_hud_prev_.end());
+    }
+    quick_hud_now_.clear();
     last3d_prev_ = last3d_now_;
+    if (last3d_now_) last3d_known_ = last3d_now_;
     // only what was drawn after the 3D: the HUD (the 3D's screen-space pieces are not the HUD's)
     if (last3d_now_)
         hud_boxes_.erase(std::remove_if(hud_boxes_.begin(), hud_boxes_.end(),

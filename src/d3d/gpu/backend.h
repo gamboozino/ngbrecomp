@@ -30,8 +30,9 @@ struct Peek {
 // The quick menu as the frame is presented (src/quick_ui.c draws it on the CPU)
 struct QuickPeek {
     int percent = 0;           // its size, 0 off
-    int frozen = 0;            // the game paused behind it: its background effect
+    float blur = 0;            // how much of its background effect (the game paused behind it) is shown, 0 to 1
     float shift = 0;           // how far below its place it is drawn as it slides in or out, 1 to 0
+    bool held = false;         // held through a weapon's load: the game's picture of it already has the background
     std::vector<uint32_t> layer;   // NGB_QUICK_WIDTH x NGB_QUICK_HEIGHT, empty when it is closed
     bool fps = false;              // the frame counter shown (src/fps_text.c)
     std::vector<uint32_t> fps_px;  // its picture when it changed this frame (kFpsWidth x kFpsHeight), else empty

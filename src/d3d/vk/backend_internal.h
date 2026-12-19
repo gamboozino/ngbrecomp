@@ -380,8 +380,10 @@ private:
     Image crosshair_layer_;   // Bow Crosshair (Crosshair, quick_menu.inc)
     std::vector<uint32_t> crosshair_pending_;
     bool crosshair_made_ = false;
-    Image quick_background_, quick_blur_, quick_full_;   // the quick menu's paused background: small, its blur's
-                                                          // other half, and the frame blitted for it
+    Image quick_background_, quick_blur_, quick_soft_, quick_full_;   // the quick menu's paused background: small,
+                                                          // its blur's other half, the blur blurred again,
+                                                          // and the frame blitted for it
+    Image quick_mip_[3];                                  // the frame at a half, a quarter and an eighth
     VkSampler quick_sampler_ = VK_NULL_HANDLE;
     void QuickMenu(Image& dst);
     void FpsCounter(Image& dst);
@@ -391,7 +393,8 @@ private:
                    float x, float y, float vw, float vh);
     bool TextLayerDraw(Image& dst, Image& layer, std::vector<uint32_t>& pending, bool draw, float x, float y);
     void TextScale(const Image& dst, float* sx, float* up);
-    void QuickMenuBackground(Image& dst);
+    // amount: how much of it, 0 to 1 (fading in and out)
+    void QuickMenuBackground(Image& dst, float amount);
     // the title's gamma ramp (D3DDevice_SetGammaRamp: its Screen Adjustment -- gamma, brightness,
     // contrast), applied as the front buffer is copied for the presenter; identity: a plain copy
     uint8_t gamma_[768] = {};
@@ -445,6 +448,9 @@ private:
                                                                             // prompt, hud_bottom_y_ for it)
     struct HudElem { float x0, x1, y0, y1, ax, ay; uint32_t seen; bool gauge; };
     std::vector<HudBox> hud_boxes_;
+    std::vector<HudBox> quick_hud_now_, quick_hud_prev_;   // the quick menu's blur: each frame's 2D drawn into the back
+                                                           // buffer, and the HUD's pieces (after the 3D) seen in the
+                                                           // last two seconds (at: the frame last seen)
     std::vector<HudBox> hud_boxes_prev_;   // the frame before's (a piece drawn before the frame's 3D: the same quad, #219)
     std::vector<HudBox> hud_gauge_boxes_;   // the frame before's pieces of tall side gauges (hud_gauge_piece)
     std::vector<HudBox> hud_picture_boxes_;   // the frame before's pictures about the middle (hud_picture)
@@ -454,6 +460,8 @@ private:
     // is made: how many 3D draws a frame has changes from frame to frame)
     uint32_t last3d_now_ = 0;
     uint32_t last3d_prev_ = 0;   // the frame before's (the quick menu's blur under the HUD, #217)
+    uint32_t last3d_known_ = 0;  // the last frame's that drew 3D: after one that drew none (a load's held picture,
+                                 // all 2D) the quick menu's blur still under its HUD
     bool quick_blurred_ = false; // this frame's picture blurred for the quick menu before its HUD
     uint32_t fronts_[4] = {};    // the targets last presented (guest addresses: the game turns two or three in turn)
     float hud_box_cover_ = 0;

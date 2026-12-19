@@ -429,6 +429,8 @@ VulkanBackend::~VulkanBackend() {
         DestroyImage(version_layer_);
         DestroyImage(crosshair_layer_);
         DestroyImage(quick_blur_);
+        DestroyImage(quick_soft_);
+        for (auto& image : quick_mip_) DestroyImage(image);
         DestroyImage(quick_full_);
         if (glow_soft_sampler_) d_.vkDestroySampler(dev_,glow_soft_sampler_,nullptr);
         for (auto& pools : set_pools_)

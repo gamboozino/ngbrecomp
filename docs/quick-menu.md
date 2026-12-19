@@ -67,16 +67,52 @@ back down as it fades out once closed (150 ms): up to 80 of the layer's pixels
 below its place, scaled with it. Closed, it is drawn on from its last state
 until it has faded; input and the pause end at once. The fade is applied to the
 premultiplied layer on the CPU (`quick_ui.c`, `ngb_quick_motion`); the slide is
-the presenter's viewport.
+the presenter's viewport. The background effect follows the pause behind the
+menu, as NG2's, measured in a recording of its own: a light blur (sigma 4 at
+720 lines: the Gaussian at half its steps) down to 0.58 of the brightness, in
+and out over 10 frames each (167 ms), in a straight line.
+
+It takes the frame out of focus in steps -- the frame, then it at a half, a
+quarter and an eighth its size (filtered blits), then a Gaussian blur at 640 x 360
+-- the strength a place along those five: the step there drawn over the frame
+whole and the next over that by the rest, each as dim as the strength has it
+(the shares and the dimming are the blend's constant colour). The small steps are
+drawn back large through a cubic B-spline (four linear taps), not linearly: at
+1440 lines that is four times each way, and linear left the small picture's grid
+as a staircase along bright edges such as a blade. The
+blur grows with the darkness, with no sharp picture showing through it.
+
+The blur goes under the HUD, in the game's own picture. After a frame with no 3D
+(a load's held picture, all 2D), it goes at the draw count of the last frame
+that had 3D. Through a weapon's load the strength is kept (and the load marked
+held): no background is put over a frame with no 3D -- the held picture has it
+already -- while the first frame after the load, drawn knowing only the frame
+before's state, is blurred under its HUD like any other.
+The blur's place is near the frame before's last 3D draw by count, or sooner, at
+the first small 2D draw (under a quarter of the screen: not the game's
+full-screen colour and glow, which can come amid the 3D) this frame with the
+same box as one of the HUD pieces (after the 3D) seen in the last two
+seconds -- not the frame before's alone: a weapon's load's own frames, its held
+picture or the long wait's, are not play's, and the first frame after it
+matched none of theirs. With the game going, the counts vary, and a frame
+with fewer draws before its last 3D had the blur after some
+of its HUD (the health bar's fill dimmed, the projectile's count blurred, for
+a frame).
+By the count it goes only at a 2D draw into the picture, the first within 8
+of the count: after the 3D the game makes its glow from the picture into
+small targets, then draws it over the screen, then the HUD. A frame with a 3D
+draw more than the frame before had the blur before the glow was made (the
+glow made from the dimmed picture: a dull frame now and then as the menu
+went), and the first frame after a load, with fewer, had it after the glow
+was drawn (dimmed with the world).
 
 Only when Quick Menu Pause has unlocked does a GPU pass lightly blur and
 dim the background. Waiting for an action and Pause Off bypass that pass.
 The menu is drawn afterward and stays sharp. The pass blits the current
 display copy to at most 1920 wide, averages it into a 640 x 360 image (each
 small pixel the whole area it covers, so nothing shimmers), blurs that with a
-Gaussian across and down (sigma 4 small pixels) and draws it back at 0.80
-brightness. It never reads the frame back to the CPU, holds a screenshot,
-or waits for the whole GPU to idle.
+Gaussian across and down, and draws it back as above. It never reads the frame back to the CPU or waits for the whole
+GPU to idle.
 
 ## Integration points
 
@@ -150,7 +186,11 @@ game's four streams (0x0031EE10) are let go again; the music streams' duck to 0.
 (0x0031F0A0) is held at full; and the picture of the screen shown under the HUD
 while the world is away (0xBB4CA0, its opacity over black: faded to half over the
 load, then to nothing over twenty frames after it, so the load and the world's
-return were seen dimmed) is held whole, then dropped for the world at once. The exit's screen colour (0x003238C0: black at half,
+return were seen dimmed) is held whole, then dropped for the world at once. With
+Quick Menu Pause the picture already holds the menu's blur and dimming (they are
+made in the game's own picture, under the HUD), so the background effect is not
+drawn over it while the menu is held for the load, and is taken up again, fading
+out, as the menu closes. The exit's screen colour (0x003238C0: black at half,
 fading out over 20 frames, 0xBB5660 on), a dark world coming back after the load,
 is finished at once. 0x001E38E0 and 0x00168E50 (the last call before that wait, where
 the rest is undone) are hand-written in `quick_select.c` for it. Confirming the
