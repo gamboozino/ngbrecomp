@@ -38,7 +38,14 @@ first-person view (Ryu's action kind 0x73, and 0x74 a shot from it), where the
 game allows no menu for as long as it lasts (#76), opens none (the first-person
 look, which leaves his action alone, allows one), and a menu waiting closes as
 it comes up (an attack
-cancelled into aiming). The world held for a moment (0xDB9AD5: a killing blow's
+cancelled into aiming). A cutscene's closing cross-fade (0xC0611C bit 0) opens none.
+An in-game cutscene starting (the event runner's state, 0x8D3A50) closes it too,
+and so does Ryu taken by a script: out of the player's hands (0xD6A10A 0) by
+the script command 82.10C (`sub_002DE280`, kept in `src/quick_select.c`: a
+trigger box's name card, even mid-roll, a door, a lift), or walked by it
+(action 0) or opening a chest or a door (kind 0x4E, 0x67), the camera turned
+to it. Not every cutscene clears that flag: the event check stays. Some attacks clear that flag too, in their own actions and
+the recovery's idles: a menu waits through them. The world held for a moment (0xDB9AD5: a killing blow's
 freeze) does not close a menu waiting; it opens and pauses only with it clear.
 Host confirmation stays pending until the guest rechecks the gate; a stale
 live-mode request leaves the menu open. Audio keeps its existing service.
