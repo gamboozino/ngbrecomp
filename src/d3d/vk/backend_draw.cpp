@@ -1246,8 +1246,10 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
                         return true;
                 return false;
             };
+            // (after a frame that drew no 3D -- a weapon's load, its held picture, as it is taken from the quick menu --
+            // after this frame's 3D so far: the ammo counter, new with the weapon, was drawn stretched for that frame)
             auto hud_piece = [&] {
-                return (hud_known_ || (last3d_prev_ && st_.drawn >= last3d_prev_)) &&
+                return (hud_known_ || (last3d_prev_ ? st_.drawn >= last3d_prev_ : last3d_now_ && st_.drawn > last3d_now_)) &&
                        (threed_ >= 30 || (hud_known_ && threed_prev_ >= 30 && same_quad()));
             };
             // The prompt (Interact) in play, with Compact and Corrected as the rest of the HUD -- also on a frame without
