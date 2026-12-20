@@ -56,8 +56,8 @@ release** (NTSC-U, title ID `5443000D`) and checks for it.
 - Sound mixed on the PC: positional 3D sound, the console's room reverb, and 5.1 surround on a 5.1 or
   7.1 output
 - Smooth frame pacing and low input latency; shaders prepared in the background
-- Frame Rate (experimental): 120 FPS, or Variable for the display's own rate (144, 165 Hz...), while the game logic
-  stays at 60 Hz; or Frame Interpolation
+- Frame Rate (experimental): 120 FPS, or Variable for the display's own rate (144, 165 Hz... up to 240), while the
+  game itself goes on at its 60 a second
 - Keep 60 FPS (Display, off by default): the scenes the game itself drops to 30 FPS shown at 60, at the same speed
 
 ## Getting started
@@ -216,10 +216,9 @@ of the pause menu. Changes apply at once and are saved.
   Interpolation (experimental: pictures made between the game's 60 frames a second, for displays of 120 Hz
   and up; Full Rate, Half Rate or 2x); on Android, GPU Driver (Phone or Turnip) on an Adreno where both work
 - **Display**: aspect ratio (4:3, 16:9, 16:10, 21:9 which also fits phones from 18:9, 32:9), window size,
-  windowed / fullscreen / borderless, V-Sync (Off, Mailbox, FIFO, Adaptive), Frame Rate (experimental: 60 FPS,
-  120 FPS (Fixed) from 120 Hz, or Variable (VFR) from 70 Hz, up to its VFR FPS Limit; it turns Frame Interpolation
-  off, and Frame Interpolation turns it off), frame-rate counter, the HUD on
-  or off, HUD Style (Normal, or Compact: smaller and closer to the corners), HUD Aspect (Stretched like the
+  windowed / fullscreen / borderless, V-Sync (Off, Mailbox, FIFO, Adaptive), Frame Rate and VFR FPS Limit
+  ([below](#frame-rate-experimental)), frame-rate counter (with extra pictures on, the game's own rate after it:
+  "165 FPS (60)"), the HUD on or off, HUD Style (Normal, or Compact: smaller and closer to the corners), HUD Aspect (Stretched like the
   game's widescreen mode, or Corrected: the HUD in the shape it was drawn, where Stretched puts it), skip the
   warnings and intro movies
 - **Sound**: Positional Audio (3D sounds placed left and right: Console, the default, through the sound
@@ -260,6 +259,25 @@ of the pause menu. Changes apply at once and are saved.
 
 The game's own Options (sound, movie aspect, controller vibration and so on) are where they always
 were.
+
+### Frame Rate (experimental)
+
+The game runs at 60 frames a second. **Display > Frame Rate** shows more pictures than that by making new ones from
+the game's frames; the game's speed, timing and controls stay as they are.
+
+- **60 FPS**: the game's own frames only (the default).
+- **120 FPS (Fixed)**: one more picture after each frame, for displays of 120 Hz and up.
+- **Variable (VFR)**: as many as the display shows, up to 240 a second, also at rates that are not a multiple of 60
+  (144, 165 Hz); for displays of 70 Hz and up. **VFR FPS Limit** keeps it to the display's rate (Match Refresh) or
+  to 120 FPS.
+
+Variable has less delay than Frame Interpolation (Graphics), because it carries the movement on past the newest frame
+instead of waiting for the next. In return, something that stops dead can be drawn slightly past its place for one
+frame. Only one of the two can be on: choosing one turns the other off.
+
+The extra pictures take graphics power. When the PC cannot keep up, Variable shows fewer of them, or only the
+game's own 60, and tries again a little later. Switching between 60 FPS and Variable can make a variable refresh
+rate display (G-Sync, FreeSync) flicker for a moment.
 
 ## Controls
 

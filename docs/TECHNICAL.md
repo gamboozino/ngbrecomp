@@ -442,8 +442,10 @@ same process (Steam and the like see one game running throughout), skips the int
 presses Start at the title; the window closes and opens again on the way.
 
 F11 or Alt+Enter toggles fullscreen and
-F10 the FPS counter (frames per second, average and worst frame time over the last half
-second). Compiled shaders are kept in `~/.cache/NinjaGaidenBlack/shaders` (the new renderer's in its
+F10 the FPS counter (frames per second and average frame time over the last half second, the worst
+too in the log; with Frame Rate or Frame Interpolation making pictures between, the pictures shown and
+the game's own frames after them, "165 FPS (60)").
+Compiled shaders are kept in `~/.cache/NinjaGaidenBlack/shaders` (the new renderer's in its
 `d3d` folder: how each shader is made, its SPIR-V and the pipelines), and all of them are made
 again in the background at the next start, before the game needs them; a seed shipped with every
 package (`packaging/d3d-seed.bin`, recorded over chapters 1 to 13, the Missions and the attract demo; the
