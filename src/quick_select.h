@@ -37,12 +37,19 @@ int ngb_quick_controls_active(void);
 int ngb_quick_available(void);
 void ngb_quick_refresh(const NgbQuickMenu *menu);
 void ngb_quick_close(void);
+void ngb_quick_hold(void);
+/* the confirmation sound asked for alone (the weapon already equipped chosen), once */
+int ngb_quick_take_sound(void);   /* the menu's own sound to play, the game's id (0 none) */
 int ngb_quick_wanted(void);
 int ngb_quick_frozen(void);
 #define NGB_QUICK_WIDTH 384
 #define NGB_QUICK_HEIGHT 312
-/* A small transparent, premultiplied BGRA layer; no game-frame readback. NULL: only whether the menu is open. */
+/* A small transparent, premultiplied BGRA layer; no game-frame readback. NULL: only whether it is drawn
+ * (open, or fading out once closed). */
 int ngb_quick_layer(uint32_t *pixels);
+/* Its motion at the last layer: shift, 1 to 0, how far below its place it is drawn (sliding in and out); blur, 0 to
+ * 1, how much of the background's blur and dimming is shown */
+void ngb_quick_motion(float *shift, float *blur, int *held);
 int ngb_crosshair_picture(uint32_t *pixels, int size);   /* Bow Crosshair's picture (src/quick_ui.c) */
 int ngb_quick_take_command(uint16_t *item, int *category);
 int ngb_quick_take_navigation(void);

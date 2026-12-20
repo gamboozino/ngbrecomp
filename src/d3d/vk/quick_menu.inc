@@ -1,9 +1,8 @@
 // Only the carousel crosses from CPU to GPU. The game frame stays on the GPU,
 // with the usual frame fences and presentation cadence in both pause modes.
-// The background while the quick menu pauses the game: the frame made small (each small pixel the average
-// of the area it covers, so nothing shimmers), a Gaussian blur across and down at that size, and the
-// result over the frame, a little darker. Only this frame's display copy: no readback, no held picture.
-void VulkanBackend::QuickMenuBackground(Image& dst) {
+// The background while the quick menu pauses the game: the frame out of focus and darker by amount (0 to 1: it
+// comes and goes with the menu), as NG2's (below). On the GPU only, no readback.
+void VulkanBackend::QuickMenuBackground(Image& dst, float amount) {
     // The display copy cannot be sampled: blitted first (linear) to at most 1920 wide, which the
     // averaging below reads.
     uint32_t fw = dst.w, fh = dst.h;
@@ -11,13 +10,29 @@ void VulkanBackend::QuickMenuBackground(Image& dst) {
     if (quick_full_.image && (quick_full_.w != fw || quick_full_.h != fh)) Retire(quick_full_);
     if (!quick_full_.image &&
         !CreateImage(quick_full_, kColorFormat, fw, fh, 1, 1, false, false,
-                     VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)) return;
-    for (Image* im : {&quick_background_, &quick_blur_})
+                     VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) return;
+    // The frame's focus going in steps -- the frame, then it at a half, a quarter and an eighth its
+    // size (filtered blits), then a Gaussian blur -- and the amount (0 to 1) a place along them: the step there
+    // drawn over the frame whole and the next over that by the rest, each step near enough the one before for that
+    // not to be seen as a cross-fade, and each made as dim as the amount has it as it goes on (one pipeline: the
+    // shares and the dimming the blend's constant). The blur grows with the darkness, no sharp picture through it.
+    // As NG2's (measured in its own: 10 frames each way, straight): light -- sigma 4 at 720 lines, the Gaussian at
+    // half its steps -- and down to 0.58 of its brightness.
+    for (int i = 0; i < 3; i++) {
+        uint32_t mw = std::max(1u, fw >> (i + 1)), mh = std::max(1u, fh >> (i + 1));
+        if (quick_mip_[i].image && (quick_mip_[i].w != mw || quick_mip_[i].h != mh)) Retire(quick_mip_[i]);
+        if (!quick_mip_[i].image &&
+            !CreateImage(quick_mip_[i], kColorFormat, mw, mh, 1, 1, false, false,
+                         VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
+            return;
+    }
+    for (Image* im : {&quick_background_, &quick_blur_, &quick_soft_})
         if (!im->image &&
             !CreateImage(*im, kColorFormat, 640, 360, 1, 1, false, false,
                          VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) return;
     const uint64_t vs = 0xF113000000000001ull, down = 0xF113000000000004ull,
-                   across = 0xF113000000000005ull, along = 0xF113000000000006ull, over = 0xF113000000000003ull;
+                   across_half = 0xF113000000000008ull, along_half = 0xF113000000000009ull,
+                   over = 0xF113000000000007ull, over_smooth = 0xF11300000000000Aull;
     static const char* head = "Texture2D tex0 : register(t0);\nSamplerState smp0 : register(s0);\n"
                               "struct VO { float4 pos : SV_Position; float2 uv : TEXCOORD0; };\n";
     Module(down, [] {   // 4 x 4 linear taps over the source area of one small pixel
@@ -28,7 +43,7 @@ void VulkanBackend::QuickMenuBackground(Image& dst) {
             "c += tex0.SampleLevel(smp0, c0 + cell * float2(x, y) * 0.25, 0).rgb;\n"
             "return float4(c / 16, 1); }\n";
     }, false);
-    auto blur = [&](uint64_t key, const char* dir) {
+    auto blur = [&](uint64_t key, const char* dir) {   // sigma 4 of d's steps
         Module(key, [&] {
             return std::string(head) + "float4 main(VO i) : SV_Target { float2 d = " + dir + ";\n"
                 "float3 c = tex0.Sample(smp0, i.uv).rgb * 0.099908;\n"
@@ -41,21 +56,39 @@ void VulkanBackend::QuickMenuBackground(Image& dst) {
                 "return float4(c, 1); }\n";
         }, false);
     };
-    blur(across, "float2(1.0 / 640.0, 0)");
-    blur(along, "float2(0, 1.0 / 360.0)");
+    blur(across_half, "float2(0.5 / 640.0, 0)");
+    blur(along_half, "float2(0, 0.5 / 360.0)");
     Module(over, [] {
-        return std::string(head) + "float4 main(VO i) : SV_Target { return float4(tex0.Sample(smp0, i.uv).rgb * 0.80, 1); }\n";
+        return std::string(head) + "float4 main(VO i) : SV_Target { return float4(tex0.Sample(smp0, i.uv).rgb, 1); }\n";
     }, false);
-    auto pass = [&](uint64_t ps, Image& in, Image& out) {
+    // A small picture drawn back large (up to 4 times each way at 1440 lines) through a cubic B-spline, from four
+    // linear taps, not linearly: linear leaves its grid as a staircase along a bright edge -- a blade -- through
+    // the blur (Sigg and Hadwiger's fast third-order filtering)
+    Module(over_smooth, [] {
+        return std::string(head) +
+            "float4 main(VO i) : SV_Target { float w, h; tex0.GetDimensions(w, h); float2 sz = float2(w, h);\n"
+            "float2 t = i.uv * sz - 0.5, f = frac(t), c = t - f + 0.5, f2 = f * f, f3 = f2 * f;\n"
+            "float2 w0 = (1 - 3 * f + 3 * f2 - f3) / 6, w1 = (4 - 6 * f2 + 3 * f3) / 6;\n"
+            "float2 w2 = (1 + 3 * f + 3 * f2 - 3 * f3) / 6, w3 = f3 / 6;\n"
+            "float2 g0 = w0 + w1, g1 = w2 + w3;\n"
+            "float2 p0 = (c - 1 + w1 / g0) / sz, p1 = (c + 1 + w3 / g1) / sz;\n"
+            "float3 r = g0.y * (g0.x * tex0.Sample(smp0, p0).rgb + g1.x * tex0.Sample(smp0, float2(p1.x, p0.y)).rgb)\n"
+            "         + g1.y * (g0.x * tex0.Sample(smp0, float2(p0.x, p1.y)).rgb + g1.x * tex0.Sample(smp0, p1).rgb);\n"
+            "return float4(r, 1); }\n";
+    }, false);
+    // mix: that much of it over what is there, itself made dim (1 as it is) as it goes on
+    auto pass = [&](uint64_t ps, Image& in, Image& out, float mix = -1, float dim = 1) {
         PipeKey k{};
         k.vs = vs; k.ps = ps; k.topo = 2; k.wmask = 0xF; k.has_rt = 1; k.samples = 1;
+        if (mix >= 0) { k.blend = 1; k.src = 0x8001; k.dst = 0x8004; k.op = 0x8006; }   // constant colour, alpha
         VkPipeline pipe = Pipeline(k);
         if (!pipe) return false;
         Barrier(in, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         Barrier(out, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         VkRenderingAttachmentInfo ca{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
         ca.imageView = out.view; ca.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        ca.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; ca.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        ca.loadOp = mix >= 0 ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        ca.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
         ri.renderArea = {{0, 0}, {out.w, out.h}}; ri.layerCount = 1;
         ri.colorAttachmentCount = 1; ri.pColorAttachments = &ca;
@@ -63,6 +96,11 @@ void VulkanBackend::QuickMenuBackground(Image& dst) {
         VkViewport vp{0, 0, float(out.w), float(out.h), 0, 1};
         VkRect2D sc{{0, 0}, {out.w, out.h}};
         d_.vkCmdSetViewport(cmd_, 0, 1, &vp); d_.vkCmdSetScissor(cmd_, 0, 1, &sc);
+        if (mix >= 0) {
+            float m = std::min(1.0f, mix);
+            const float bc[4] = {m * dim, m * dim, m * dim, m};
+            d_.vkCmdSetBlendConstants(cmd_, bc);
+        }
         d_.vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
         VkDescriptorImageInfo im{VK_NULL_HANDLE, in.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         VkDescriptorImageInfo sm{quick_sampler_, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
@@ -83,9 +121,27 @@ void VulkanBackend::QuickMenuBackground(Image& dst) {
     b.dstOffsets[1] = {int32_t(fw), int32_t(fh), 1};
     d_.vkCmdBlitImage(cmd_, dst.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                       quick_full_.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR);
-    if (pass(down, quick_full_, quick_background_) && pass(across, quick_background_, quick_blur_) &&
-        pass(along, quick_blur_, quick_background_))
-        pass(over, quick_background_, dst);
+    Image* from = &quick_full_;
+    for (Image& m : quick_mip_) {
+        Barrier(*from, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        Barrier(m, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        VkImageBlit h{};
+        h.srcSubresource = h.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        h.srcOffsets[1] = {int32_t(from->w), int32_t(from->h), 1};
+        h.dstOffsets[1] = {int32_t(m.w), int32_t(m.h), 1};
+        d_.vkCmdBlitImage(cmd_, from->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, m.image,
+                          VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &h, VK_FILTER_LINEAR);
+        from = &m;
+    }
+    bool made = pass(down, quick_full_, quick_background_) && pass(across_half, quick_background_, quick_blur_) &&
+                pass(along_half, quick_blur_, quick_soft_);
+    if (!made) return;
+    Image* steps[] = {&quick_full_, &quick_mip_[0], &quick_mip_[1], &quick_mip_[2], &quick_soft_};
+    float a = std::min(1.0f, std::max(0.0f, amount)), at = a * 4;
+    float dim = 1.0f - 0.42f * a;
+    int n = std::min(4, int(at));
+    if (pass(n ? over_smooth : over, *steps[n], dst, 1, dim) && n < 4 && at > float(n))
+        pass(over_smooth, *steps[n + 1], dst, at - float(n), dim);
     Barrier(dst, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 }
 
@@ -127,7 +183,9 @@ void VulkanBackend::QuickMenu(Image& dst) {
     if (!pipe || !quick_sampler_) return;
     // Apply the background effect before the crisp menu. Waiting for an
     // action and Quick Menu Pause Off both bypass this pass entirely.
-    if (qk_.frozen && !quick_blurred_) QuickMenuBackground(dst);   // (blurred under the HUD already: Draw, #217)
+    // (not a frame without 3D while held for a weapon's load: the game's held picture, which has it already; any
+    // other frame without 3D -- a picture over the screen -- has it here, or the menu was over a sharp picture)
+    if (qk_.blur > 0 && !quick_blurred_ && (!qk_.held || threed_ > 0)) QuickMenuBackground(dst, qk_.blur);   // (blurred under the HUD already: Draw, #217)
     Barrier(quick_layer_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     Barrier(dst, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     VkRenderingAttachmentInfo ca{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
@@ -145,7 +203,8 @@ void VulkanBackend::QuickMenu(Image& dst) {
     float sx = float(dst.w) / (720 * aspect), sy = float(dst.h) / 720;
     float scale = percent / 100.0f;
     sx *= scale; sy *= scale;
-    VkViewport vp{0, float(dst.h) - NGB_QUICK_HEIGHT * sy,
+    // Sliding in and out: up to 80 of the menu's pixels below its place (a quarter of the layer; NG2's travel)
+    VkViewport vp{0, float(dst.h) - NGB_QUICK_HEIGHT * sy + qk_.shift * 80 * sy,
                   NGB_QUICK_WIDTH * sx, NGB_QUICK_HEIGHT * sy, 0, 1};
     VkRect2D sc{{0, 0}, {dst.w, dst.h}};
     d_.vkCmdSetViewport(cmd_, 0, 1, &vp); d_.vkCmdSetScissor(cmd_, 0, 1, &sc);

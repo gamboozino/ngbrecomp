@@ -22,6 +22,13 @@ int ngb_ut_charging(void);   /* src/ut_charge.c */
 static SDL_SpinLock s_lock;
 static NgbQuickMenu s_menu;
 static int s_open, s_command, s_block;
+static int quick_controls(void);
+static int s_hold;   /* open but taking no input: the weapon chosen loading (ngb_quick_hold) */
+/* A game's menu sound to play (the game's thread: ngb_quick_take_sound), 0 none: the pause pages' own, as the game's
+ * submenus -- 1 (the cursor's) as the menu opens (not by Left / Right: the card's navigation sound then), 3 back, as it is
+ * cancelled -- and 5 the confirmation, the weapon already equipped chosen */
+static int s_sound;
+static float s_shown, s_blur, s_shift = 1;   /* the menu's and its background's motion (ngb_quick_motion) */
 static int s_navigation;
 static int s_renderer_ready;
 static uint16_t s_command_item;
@@ -35,12 +42,6 @@ static int s_confirm_ready;
 static Uint64 s_request_at;
 static int s_request_step;      /* opened by Left / Right: a card that way at once (-1, 1) */
 static uint64_t s_repeat_at;
-/* The card last on in each category, where the menu opens next (0xFFFF none yet) */
-static uint16_t s_remember[NGB_QUICK_CATEGORIES] = { 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF };
-/* what was equipped (NgbQuickView.equipped) when each card was remembered: a remembered card counts only while that
- * is still so -- equipped otherwise (a save loaded, a death, the pause menu's Weapons), the menu opens on what is
- * equipped (#199) */
-static uint16_t s_remember_eq[NGB_QUICK_CATEGORIES] = { 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF };
 static uint32_t s_repeat;
 static char s_game_dir[4096];
 static char s_message[64];
@@ -159,7 +160,7 @@ void ngb_quick_poll(void)
     }
     int utcam = ngb_bind_dpad_camera() && ngb_ut_charging();   /* (asked outside s_lock) */
     SDL_AtomicLock(&s_lock);
-    if (utcam && !(ngb_pc_setting(20) && (s_open || s_block))) {   /* (ngb_quick_controls_active, s_lock held) */
+    if (utcam && !(ngb_pc_setting(20) && quick_controls())) {   /* (ngb_quick_controls_active, s_lock held) */
         /* the D-pad is the camera while an Ultimate Technique charges (src/bindings.c, #150): no quick-menu
          * open queued from it, and a button still held as the charge ends is not a press then */
         s_request = 0;
@@ -209,11 +210,19 @@ int ngb_quick_take_open(void)
     return category;
 }
 
+/* Whether the menu has the controls (s_lock held): open and reading them -- not while it waits for the game to allow
+ * it (the action finishing: as NG2's, every button the game's until then, the combo going on) -- or, closed, a
+ * button it had still held */
+static int quick_controls(void)
+{
+    return s_open ? s_menu.ready : s_block;
+}
+
 int ngb_quick_controls_active(void)
 {
     if (!ngb_pc_setting(20)) return 0;
     SDL_AtomicLock(&s_lock);
-    int active = s_open || s_block;
+    int active = quick_controls();
     SDL_AtomicUnlock(&s_lock);
     return active;
 }
@@ -244,10 +253,11 @@ int ngb_quick_event(const void *event)
         s_mouse = 0;
     }
     SDL_AtomicLock(&s_lock);
-    int used = s_open && ngb_pc_setting(20);
+    int used = s_open && s_menu.ready && ngb_pc_setting(20);   /* (waiting for the game: the keys the game's) */
     if (used && ev->type == SDL_KEYDOWN && ev->key.keysym.sym == SDLK_F1)
     {
         s_open = 0;
+        s_sound = 3;
         used = 0;
     }
     SDL_AtomicUnlock(&s_lock);
@@ -267,26 +277,16 @@ void ngb_quick_open(const NgbQuickMenu *menu)
     s_message[0] = 0;
     s_revision++;
     s_open = 1;
-    s_block = 1;
-    for (int c = 0; c < NGB_QUICK_CATEGORIES; c++) {   /* each category on the card it was left on */
-        NgbQuickView *v = &s_menu.views[c];
-        if (s_remember[c] != 0xFFFF && s_remember_eq[c] != v->equipped) {
-            fprintf(stderr, "[QUICK] category %d: %04X equipped since, not %04X; %04X forgotten\n", c + 1, v->equipped,
-                    s_remember_eq[c], s_remember[c]);
-            s_remember[c] = 0xFFFF;
-        }
-        for (int i = 0; i < v->count; i++)
-            if (v->entries[i].id == s_remember[c])
-                v->index = i;
-    }
+    s_hold = 0;
+    s_sound = 1;
+    s_block = s_menu.ready;   /* (waiting for the game: none of the buttons its until it reads them) */
     int step = s_request_step;
     s_request_step = 0;
     NgbQuickView *opened = &s_menu.views[s_menu.category - 1];
     if (step && opened->count > 1) {                  /* opened by Left / Right: that card at once, */
         opened->index = (opened->index + step + opened->count) % opened->count;
-        s_remember[s_menu.category - 1] = opened->entries[opened->index].id;
-        s_remember_eq[s_menu.category - 1] = opened->equipped;
-        s_navigation++;                                /* its sound, */
+        s_navigation++;                                /* its sound (and not the menu's own), */
+        s_sound = 0;
         s_repeat = step < 0 ? Q_LEFT : Q_RIGHT;        /* and held, on as inside the menu */
         s_repeat_at = SDL_GetTicks64() + 380;
     }
@@ -297,10 +297,29 @@ void ngb_quick_open(const NgbQuickMenu *menu)
             view->count, view->freeze, menu->ready, step ? step < 0 ? " (Left: the card before)" : " (Right: the next card)" : "");
 }
 
+int ngb_quick_take_sound(void)
+{
+    SDL_AtomicLock(&s_lock);
+    int sound = s_sound;
+    s_sound = 0;
+    SDL_AtomicUnlock(&s_lock);
+    return sound;
+}
+
+/* A weapon or Ninpo chosen: the menu stays up, taking no input, while the game loads it (NG2's), then closes */
+void ngb_quick_hold(void)
+{
+    SDL_AtomicLock(&s_lock);
+    s_hold = s_open;
+    s_repeat = 0;
+    SDL_AtomicUnlock(&s_lock);
+}
+
 void ngb_quick_close(void)
 {
     SDL_AtomicLock(&s_lock);
     s_open = 0;
+    s_hold = 0;
     s_command = 0;
     s_navigation = 0;
     SDL_AtomicUnlock(&s_lock);
@@ -322,7 +341,9 @@ void ngb_quick_refresh(const NgbQuickMenu *menu)
         s_menu.ready = menu->ready;
         /* A press during the unfinished action cannot become a category
          * change or confirmation as soon as that action ends. */
-        s_edges &= ~(Q_UP | Q_DOWN | Q_CONFIRM);
+        s_edges &= ~(Q_UP | Q_DOWN | Q_LEFT | Q_RIGHT | Q_CONFIRM | Q_CANCEL);
+        if (menu->ready)
+            s_block = 1;   /* (its buttons its own from here, until let go after it closes) */
         s_repeat = 0;
         s_command = 0;
         s_confirm_ready = !(s_held & (Q_CONFIRM | Q_CANCEL));
@@ -771,6 +792,18 @@ static void category_arrow(int cx, int cy, int down, unsigned alpha)
 }
 
 /* The category above or below; wrap 0: held, it stops at the top or the bottom (the same one back) */
+/* Up from the first category to the last, and Down from the last to the first: only with NGB_QUICK_WRAP=1 -- by
+ * default the ends stop there (Down in the items no longer the Ninpo) */
+static int category_wrap(void)
+{
+    static int wrap = -1;
+    if (wrap < 0) {
+        const char *e = getenv("NGB_QUICK_WRAP");
+        wrap = e && *e && strcmp(e, "0") != 0;
+    }
+    return wrap;
+}
+
 static int category_step(int category, int direction, int wrap)
 {
     /* Visual order is independent of the native inventory class numbers. */
@@ -809,19 +842,62 @@ int ngb_crosshair_picture(uint32_t *pixels, int size)
     return 1;
 }
 
+/* The menu slides up into place as it fades in, and back down as it fades out (NG2's): how far it is shown,
+ * 0 to 1, rising over QUICK_IN_MS once open and falling over QUICK_OUT_MS once closed; and as far the background's
+ * blur and dimming, which follow the game's pause behind it. Stepped by ngb_quick_layer, once a frame. */
+#define QUICK_IN_MS 200.0f
+#define QUICK_OUT_MS 150.0f
+/* The background's time, as measured in a recording of NG2's own: in and out over 10 frames, straight */
+#define QUICK_BLUR_NG2_MS 167.0f
+
+static uint64_t s_shown_at;   /* the last step (SDL ms), 0 while nothing moves */
+
+static float quick_toward(float v, int up, float dt)
+{
+    v += up ? dt / QUICK_IN_MS : -dt / QUICK_OUT_MS;
+    return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+void ngb_quick_motion(float *shift, float *blur, int *held)
+{
+    SDL_AtomicLock(&s_lock);
+    *shift = s_shift;
+    /* Held through a weapon's load (ngb_quick_hold), the game shows a picture of the screen taken as the load
+     * began, already blurred and dimmed here (under the HUD, in the game's own picture: backend.cpp Draw, #217):
+     * held, the presenter puts none over a frame with no 3D (that picture), or the load was seen twice as dark --
+     * but the strength stays as it is, the first frame after the load (drawn knowing the frame before's) blurred
+     * under its HUD as any other. */
+    *blur = s_blur;
+    *held = s_hold;
+    SDL_AtomicUnlock(&s_lock);
+}
+
 int ngb_quick_layer(uint32_t *pixels)
 {
-    if (!ngb_pc_setting(20)) return 0;
+    if (!ngb_pc_setting(20)) {
+        SDL_AtomicLock(&s_lock);   /* (turned Off: nothing left fading, and the next open from the start) */
+        s_shown = s_blur = 0;
+        s_shift = 1;
+        s_shown_at = 0;
+        SDL_AtomicUnlock(&s_lock);
+        return 0;
+    }
     SDL_AtomicLock(&s_lock);
     s_renderer_ready = 1;
-    if (!s_open || !pixels)   /* (no pixels: only whether it is open) */
+    int busy = s_open || s_shown > 0 || s_blur > 0;   /* (closed, the menu drawn on while it fades out) */
+    if (!busy || !pixels)   /* (no pixels: only whether it is drawn) */
     {
-        int open = s_open;
+        if (!busy)
+            s_shown_at = 0;
         SDL_AtomicUnlock(&s_lock);
-        return !pixels && open;
+        return !pixels && busy;
     }
-    unsigned bits = s_held, pressed = s_edges;
-    s_edges = 0;
+    /* (held, fading out, or waiting for the game to allow it -- as NG2's, which reads nothing until then: drawn, its
+     * input left alone) */
+    int live = s_open && !s_hold && s_menu.ready;
+    unsigned bits = live ? s_held : 0, pressed = live ? s_edges : 0;
+    if (s_open)
+        s_edges = 0;
     uint64_t now = SDL_GetTicks64();
     NgbQuickView *view = &s_menu.views[s_menu.category - 1];
     uint32_t dir = bits & Q_DIRECTIONS;
@@ -832,10 +908,10 @@ int ngb_quick_layer(uint32_t *pixels)
     }
     if (dir && ((pressed & dir) || (s_repeat == dir && now >= s_repeat_at)))
     {
-        /* A press steps a category and goes round; held, Up goes to the melee weapons and Down to the
+        /* A press steps a category (round past the ends with NGB_QUICK_WRAP=1); held, Up goes to the melee weapons and Down to the
          * items -- where each opens the menu -- and stays */
         int next = (dir == Q_UP || dir == Q_DOWN) && s_menu.ready
-                 ? (pressed & dir) ? category_step(s_menu.category, dir == Q_UP ? -1 : 1, 1)
+                 ? (pressed & dir) ? category_step(s_menu.category, dir == Q_UP ? -1 : 1, category_wrap())
                                    : dir == Q_UP ? NGB_QUICK_MELEE : NGB_QUICK_ITEMS : 0;
         if (next && next != s_menu.category)
         {
@@ -856,8 +932,6 @@ int ngb_quick_layer(uint32_t *pixels)
             if (i >= 0 && i < view->count && i != view->index)
             {
                 view->index = i;
-                s_remember[view->category - 1] = view->entries[view->index].id;
-                s_remember_eq[view->category - 1] = view->equipped;
                 s_navigation++;
                 s_revision++;
                 s_message[0] = 0;
@@ -874,17 +948,24 @@ int ngb_quick_layer(uint32_t *pixels)
     if (s_confirm_ready && (pressed & Q_CANCEL))
     {
         s_open = 0;
+        s_sound = 3;
         fprintf(stderr, "[QUICK] cancelled category=%d\n", view->category);
     }
     if (s_open && s_menu.ready && s_confirm_ready && (pressed & Q_CONFIRM) && view->count)
     {
         NgbQuickEntry *e = &view->entries[view->index];
-        if (e->usable)
+        /* The weapon or Ninpo already equipped: closed as a cancel is. The game loads nothing for it
+         * (src/quick_select.c apply), but closing through the command's path -- held, the confirmation sound,
+         * closed by the game's thread -- set Ryu's run back to its first step, which a cancel does not */
+        if (view->category != NGB_QUICK_ITEMS && e->id == view->equipped && !e->other_slot)
+        {
+            s_open = 0;
+            s_sound = 5;   /* (only the sound: nothing else of the command's path) */
+        }
+        else if (e->usable)
         {
             s_command_item = e->id;
             s_command_category = view->category;
-            s_remember[view->category - 1] = e->id;       /* equipped or used now: what it opens on next */
-            s_remember_eq[view->category - 1] = e->id;
             s_command = 1;
             /* The guest acknowledges this only after rechecking the action
              * gate. A live-mode race must leave the menu open and waiting. */
@@ -898,8 +979,10 @@ int ngb_quick_layer(uint32_t *pixels)
         }
     }
     NgbQuickView v = *view;
-    int above_category = category_step(s_menu.category, -1, 1);
-    int below_category = category_step(s_menu.category, 1, 1);
+    int above_category = category_step(s_menu.category, -1, category_wrap());
+    int below_category = category_step(s_menu.category, 1, category_wrap());
+    /* (at an end, without the wrap: nothing that way, its folded card and arrow not drawn) */
+    const int any_above = above_category != s_menu.category, any_below = below_category != s_menu.category;
     const NgbQuickView *above = &s_menu.views[above_category - 1];
     const NgbQuickView *below = &s_menu.views[below_category - 1];
     NgbQuickEntry above_entry = {0}, below_entry = {0};
@@ -911,21 +994,36 @@ int ngb_quick_layer(uint32_t *pixels)
     uint64_t message_until = s_message_until;
     int open = s_open;
     unsigned revision = s_revision;
+    /* (a frame's time, at most: the first step after a wait is one frame's) */
+    float dt = s_shown_at && now - s_shown_at < 100 ? (float)(now - s_shown_at) : 16.7f;
+    s_shown_at = now;
+    s_shown = quick_toward(s_shown, open, dt);
+    int frozen = open && s_menu.ready && view->freeze;   /* (as ngb_quick_frozen) */
+    /* (10 frames each way, in a straight line, as NG2's own) */
+    s_blur += frozen ? dt / QUICK_BLUR_NG2_MS : -dt / QUICK_BLUR_NG2_MS;
+    s_blur = s_blur < 0 ? 0 : s_blur > 1 ? 1 : s_blur;
+    /* Eased out both ways, as NG2's: opening, it rises fast and settles; closing, it drops away fast */
+    float shown = s_shown, out = 1 - shown;
+    s_shift = open ? out * out * out : 1 - shown * shown;
+    float fade = open ? 1 - out * out : shown;
     SDL_AtomicUnlock(&s_lock);
-    if (!open)
-        return 0;
     const int w = NGB_QUICK_WIDTH, h = NGB_QUICK_HEIGHT;
     memset(pixels, 0, (size_t)w * h * 4);
     s_px = pixels;
     s_w = w;
     s_h = h;
     /* NG2's cross: one expanded row, with the adjacent categories folded
-     * above and below it. Every texture here comes from Black's spr.afs. */
+     * above and below it. Every texture here comes from Black's spr.afs. Drawn the same waiting for the game to
+     * allow it as ready (NG2's: only the background, with the pause, comes then). */
     const float cx = 184, cy = 145;
-    category_panel(above_category, &above_entry, 72, ready ? 220 : 120);
-    category_panel(below_category, &below_entry, 218, ready ? 220 : 120);
-    category_arrow(184, 40, 0, ready ? 255 : 100);
-    category_arrow(184, 250, 1, ready ? 255 : 100);
+    if (any_above) {
+        category_panel(above_category, &above_entry, 72, 220);
+        category_arrow(184, 40, 0, 255);
+    }
+    if (any_below) {
+        category_panel(below_category, &below_entry, 218, 220);
+        category_arrow(184, 250, 1, 255);
+    }
     if (v.count)
     {
         int order[] = {-1, 1, 0};
@@ -982,5 +1080,14 @@ int ngb_quick_layer(uint32_t *pixels)
             fclose(f);
         }
     }
-    return open;
+    if (fade < 1)   /* (premultiplied: every channel by the fade) */
+    {
+        unsigned k = (unsigned)(fade * 256);
+        for (int i = 0; i < w * h; i++)
+        {
+            uint32_t p = pixels[i];
+            pixels[i] = ((p & 0x00FF00FFu) * k >> 8 & 0x00FF00FFu) | ((p >> 8 & 0x00FF00FFu) * k & 0xFF00FF00u);
+        }
+    }
+    return 1;
 }

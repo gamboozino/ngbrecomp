@@ -25,6 +25,15 @@ int ngb_responsive_cutscene(void);
  * CC: cdecl, 0 params, returns int_or_void
  * Frame: standard_frame
  */
+/* An event playing (an in-game cutscene among them): this loop steps one while its state (0x8D3A50) is not 0, holding
+ * still only for the game's own pause (0xDB9AD5). The quick menu (src/quick_select.c) is not play then: its pause
+ * suspends the gameplay and not this, so a cutscene went on under it with Ryu frozen (moved, as in a T-pose, once the
+ * menu closed). */
+int ngb_event_playing(void)
+{
+    return MEM16(0x8D3A50) != 0;
+}
+
 void sub_001DBEE0(void)
 {
     RECOMP_ENTRY(0x001DBEE0u);
