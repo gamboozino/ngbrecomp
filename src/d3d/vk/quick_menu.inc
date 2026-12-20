@@ -32,7 +32,7 @@ void VulkanBackend::QuickMenuBackground(Image& dst, float amount) {
                          VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) return;
     const uint64_t vs = 0xF113000000000001ull, down = 0xF113000000000004ull,
                    across_half = 0xF113000000000008ull, along_half = 0xF113000000000009ull,
-                   over = 0xF113000000000007ull, over_smooth = 0xF11300000000000Aull;
+                   over_smooth = 0xF11300000000000Aull;
     static const char* head = "Texture2D tex0 : register(t0);\nSamplerState smp0 : register(s0);\n"
                               "struct VO { float4 pos : SV_Position; float2 uv : TEXCOORD0; };\n";
     Module(down, [] {   // 4 x 4 linear taps over the source area of one small pixel
@@ -58,9 +58,6 @@ void VulkanBackend::QuickMenuBackground(Image& dst, float amount) {
     };
     blur(across_half, "float2(0.5 / 640.0, 0)");
     blur(along_half, "float2(0, 0.5 / 360.0)");
-    Module(over, [] {
-        return std::string(head) + "float4 main(VO i) : SV_Target { return float4(tex0.Sample(smp0, i.uv).rgb, 1); }\n";
-    }, false);
     // A small picture drawn back large (up to 4 times each way at 1440 lines) through a cubic B-spline, from four
     // linear taps, not linearly: linear leaves its grid as a staircase along a bright edge -- a blade -- through
     // the blur (Sigg and Hadwiger's fast third-order filtering)
@@ -76,11 +73,12 @@ void VulkanBackend::QuickMenuBackground(Image& dst, float amount) {
             "         + g1.y * (g0.x * tex0.Sample(smp0, float2(p0.x, p1.y)).rgb + g1.x * tex0.Sample(smp0, p1).rgb);\n"
             "return float4(r, 1); }\n";
     }, false);
-    // mix: that much of it over what is there, itself made dim (1 as it is) as it goes on
-    auto pass = [&](uint64_t ps, Image& in, Image& out, float mix = -1, float dim = 1) {
+    // mix: that much of it over what is there, itself made dim (1 as it is) as it goes on; keep: how much of what is
+    // there stays (the rest of mix's, unless given)
+    auto pass = [&](uint64_t ps, Image& in, Image& out, float mix = -1, float dim = 1, float keep = -1) {
         PipeKey k{};
         k.vs = vs; k.ps = ps; k.topo = 2; k.wmask = 0xF; k.has_rt = 1; k.samples = 1;
-        if (mix >= 0) { k.blend = 1; k.src = 0x8001; k.dst = 0x8004; k.op = 0x8006; }   // constant colour, alpha
+        if (mix >= 0) { k.blend = 1; k.src = 0x8001; k.dst = 0x8003; k.op = 0x8006; }   // constant colour, alpha
         VkPipeline pipe = Pipeline(k);
         if (!pipe) return false;
         Barrier(in, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -98,7 +96,7 @@ void VulkanBackend::QuickMenuBackground(Image& dst, float amount) {
         d_.vkCmdSetViewport(cmd_, 0, 1, &vp); d_.vkCmdSetScissor(cmd_, 0, 1, &sc);
         if (mix >= 0) {
             float m = std::min(1.0f, mix);
-            const float bc[4] = {m * dim, m * dim, m * dim, m};
+            const float bc[4] = {m * dim, m * dim, m * dim, keep >= 0 ? keep : 1 - m};
             d_.vkCmdSetBlendConstants(cmd_, bc);
         }
         d_.vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
@@ -136,11 +134,14 @@ void VulkanBackend::QuickMenuBackground(Image& dst, float amount) {
     bool made = pass(down, quick_full_, quick_background_) && pass(across_half, quick_background_, quick_blur_) &&
                 pass(along_half, quick_blur_, quick_soft_);
     if (!made) return;
-    Image* steps[] = {&quick_full_, &quick_mip_[0], &quick_mip_[1], &quick_mip_[2], &quick_soft_};
+    Image* steps[] = {&dst, &quick_mip_[0], &quick_mip_[1], &quick_mip_[2], &quick_soft_};
     float a = std::min(1.0f, std::max(0.0f, amount)), at = a * 4;
     float dim = 1.0f - 0.42f * a;
     int n = std::min(4, int(at));
-    if (pass(n ? over_smooth : over, *steps[n], dst, 1, dim) && n < 4 && at > float(n))
+    // (the first step is the frame itself, left where it is and dimmed with the next drawn over it: its copy is
+    // 1920 wide at most, and drawn over a larger frame it softened it whole at once as the menu began to come up)
+    if (n == 0) pass(over_smooth, *steps[1], dst, at, dim, (1 - at) * dim);
+    else if (pass(over_smooth, *steps[n], dst, 1, dim) && n < 4 && at > float(n))
         pass(over_smooth, *steps[n + 1], dst, at - float(n), dim);
     Barrier(dst, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 }
