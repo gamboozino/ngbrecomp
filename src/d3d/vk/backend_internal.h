@@ -487,7 +487,7 @@ private:
     bool hud_panel_ = false;
     int hud_panel_count_ = 0;
     HudBox hud_panel_box_{}, hud_panel_seen_{};   // the panel's box (the union of the frames it was seen in)
-    void HudPlace(float x0, float x1, float y0, float y1, float w, float h, float& ax, float& ay);
+    void HudPlace(float x0, float x1, float y0, float y1, float w, float h, float& ax, float& ay, bool glow);
     bool hud_bottom_ = false;  // HudPlace's last piece: of an element kept to the bottom, not a gauge (a prompt)
     float hud_edge_ = -1;      // HudPlace's last piece: its element's outer edge on the side it keeps to (-1 none)
     float hud_bottom_y_ = -1;  // and its element's bottom (the prompt's: Compact shrinks it toward it)

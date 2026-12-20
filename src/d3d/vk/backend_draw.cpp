@@ -1338,7 +1338,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
                 if (n && ky < 0.999f && !paused && !spans) {
                     float ax = w / 2, ay = h / 2;
                     if (live && !centred) {
-                        HudPlace(x0, x1, y0, y1, w, h, ax, ay);
+                        HudPlace(x0, x1, y0, y1, w, h, ax, ay, add_glow);
                         placed = true;
                         if (keep_box && x1 - x0 < w * 0.89f && y1 - y0 < h * 0.9f && hud_boxes_.size() < 2048)
                             hud_boxes_.push_back({x0, x1, y0, y1, st_.drawn, hud_edge_, hud_bottom_ ? hud_bottom_y_ : -1, add_glow});
@@ -1364,7 +1364,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
                     // the middle.
                     if (!centred && live) {
                         float ax = w / 2, ay = h / 2;
-                        HudPlace(x0, x1, y0, y1, w, h, ax, ay);
+                        HudPlace(x0, x1, y0, y1, w, h, ax, ay, add_glow);
                         placed = true;
                         c.ext[1] = ax;
                         if ((small < 1 || shaped) && ax != w / 2 && !hud_bottom_ && hud_piece()) {
@@ -1385,7 +1385,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
                 } else if (n && (small < 1 || shaped || p_small < 1 || p_shaped) && !paused && !spans && !centred && live) {
                     // 16:9: nothing to narrow, the HUD's elements only smaller toward their sides (and Corrected, narrower)
                     float ax = w / 2, ay = h / 2;
-                    HudPlace(x0, x1, y0, y1, w, h, ax, ay);
+                    HudPlace(x0, x1, y0, y1, w, h, ax, ay, add_glow);
                     placed = true;
                     if (keep_box && x1 - x0 < w * 0.89f && y1 - y0 < h * 0.9f && hud_boxes_.size() < 2048)
                         hud_boxes_.push_back({x0, x1, y0, y1, st_.drawn, hud_edge_, hud_bottom_ ? hud_bottom_y_ : -1, add_glow});
@@ -1498,7 +1498,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
                 // HudPlace groups them, the karma window whole) kept to a side or a corner smaller toward it; those
                 // about the middle (words, subtitles) as drawn
                 float ax = w / 2, ay = h / 2;
-                HudPlace(x0, x1, y0, y1, w, h, ax, ay);
+                HudPlace(x0, x1, y0, y1, w, h, ax, ay, add_glow);
                 if (keep_box && y1 - y0 < h * 0.9f && hud_boxes_.size() < 2048)
                     hud_boxes_.push_back({x0, x1, y0, y1, st_.drawn, hud_edge_, hud_bottom_ ? hud_bottom_y_ : -1, add_glow});
                 if (ax != w / 2 && !hud_bottom_ && hud_piece()) {
@@ -2080,7 +2080,7 @@ static bool hud_gauge_piece(float x0, float x1, float y0, float y1, float w, flo
 // A HUD piece in play: the side of the element it was part of the frame before (the smallest whose box holds
 // its middle); a piece new this frame, along the top by its own box (the health bar as it appears), else
 // about the middle until the next frame groups it.
-void VulkanBackend::HudPlace(float x0, float x1, float y0, float y1, float w, float h, float& ax, float& ay) {
+void VulkanBackend::HudPlace(float x0, float x1, float y0, float y1, float w, float h, float& ax, float& ay, bool glow) {
     hud_known_ = false;
     hud_bottom_ = false;
     hud_edge_ = -1;
@@ -2210,11 +2210,12 @@ void VulkanBackend::HudPlace(float x0, float x1, float y0, float y1, float w, fl
     // (an element new this frame, not grouped yet: its outer edge so far -- this frame's pieces before this one that
     // touch it -- so its pieces keep together on its first frame too, as from the next)
     // (each box keeps the edge it was given, so a chain of pieces drawn one after another shares the first one's;
-    // only the HUD's, drawn after the 3D)
+    // only the HUD's, drawn after the 3D. Not a light added over it: the count beside the explosive arrow, drawn after
+    // the glow, stood by the glow's edge for its first frame. Lights alone, a glowing word's letters, keep together)
     float e0 = x0, e1 = x1;
     if (ax == 0.0f || ax == w)
         for (const HudBox& b : hud_boxes_)
-            if (b.at >= last3d_now_ && b.x1 >= x0 - 4 && b.x0 <= x1 + 4 && b.y1 >= y0 - 4 && b.y0 <= y1 + 4) {
+            if ((!b.glow || glow) && b.at >= last3d_now_ && b.x1 >= x0 - 4 && b.x0 <= x1 + 4 && b.y1 >= y0 - 4 && b.y0 <= y1 + 4) {
                 e0 = std::min(e0, b.edge >= 0 && ax == 0.0f ? std::min(b.x0, b.edge) : b.x0);
                 e1 = std::max(e1, b.edge >= 0 && ax == w ? std::max(b.x1, b.edge) : b.x1);
             }
