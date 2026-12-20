@@ -57,7 +57,7 @@ release** (NTSC-U, title ID `5443000D`) and checks for it.
   7.1 output
 - Smooth frame pacing and low input latency; shaders prepared in the background
 - Frame Rate (experimental): 120 FPS, or Variable for the display's own rate (144, 165 Hz... up to 240), while the
-  game itself goes on at its 60 a second
+  game logic itself goes on at its 60 a second
 - Keep 60 FPS (Display, off by default): the scenes the game itself drops to 30 FPS shown at 60, at the same speed
 
 ## Getting started
@@ -262,7 +262,7 @@ were.
 
 ### Frame Rate (experimental)
 
-The game runs at 60 frames a second. **Display > Frame Rate** shows more pictures than that by making new ones from
+The game logic itself runs at 60 frames a second. **Display > Frame Rate** shows more pictures than that by making new ones from
 the game's frames; the game's speed, timing and controls stay as they are.
 
 - **60 FPS**: the game's own frames only (the default).
