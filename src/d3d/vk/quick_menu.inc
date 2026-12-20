@@ -77,7 +77,8 @@ void VulkanBackend::QuickMenuBackground(Image& dst, float amount) {
     // there stays (the rest of mix's, unless given)
     auto pass = [&](uint64_t ps, Image& in, Image& out, float mix = -1, float dim = 1, float keep = -1) {
         PipeKey k{};
-        k.vs = vs; k.ps = ps; k.topo = 2; k.wmask = 0xF; k.has_rt = 1; k.samples = 1;
+        // (blended over the frame: its colour only, the frame's alpha left as it was, as the constant alpha keeps none)
+        k.vs = vs; k.ps = ps; k.topo = 2; k.wmask = mix >= 0 ? 0x7 : 0xF; k.has_rt = 1; k.samples = 1;
         if (mix >= 0) { k.blend = 1; k.src = 0x8001; k.dst = 0x8003; k.op = 0x8006; }   // constant colour, alpha
         VkPipeline pipe = Pipeline(k);
         if (!pipe) return false;

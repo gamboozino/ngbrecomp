@@ -128,13 +128,14 @@ static uint32_t refill_effect(uint16_t item, int *kind)
     return found ? base + o : 0;
 }
 int ngb_event_playing(void);   /* src/cutscene_skip.c: an in-game cutscene (any event) running */
-/* In play: no movie nor event (an in-game cutscene: not all take Ryu out of the player's hands, control_taken), the
+/* In play: no movie nor event (an in-game cutscene: not all take Ryu out of the player's hands, control_taken; the event
+ * with Quick Menu Pause on only, which froze Ryu while it went on: off, the world goes on with the menu, as before), the
  * pause menu not up (0x7F1B12), Ryu alive. A menu open
  * stays through what else holds the world for a moment (0xDB9AD5: an enemy's killing blow among them, which a menu
  * waiting for a hold-Y attack to end met), */
 static int in_play(void)
 {
-    return !ngb_movie_active() && !ngb_event_playing() && MEM8(0x7F1B12) == 1 && !MEM8(0x7F1B11) &&
+    return !ngb_movie_active() && (!ngb_pc_setting(19) || !ngb_event_playing()) && MEM8(0x7F1B12) == 1 && !MEM8(0x7F1B11) &&
            (MEM8(0xDB9894) == 2 || MEM8(0xDB9894) == 3) && MEM8(0x4B7640) < 0x20 &&
            MEM16(0x58A566 + MEM8(0x4B7640) * 0x210u) != 0;
 }

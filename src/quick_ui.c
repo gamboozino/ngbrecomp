@@ -213,9 +213,16 @@ int ngb_quick_take_open(void)
 /* Whether the menu has the controls (s_lock held): open and reading them -- not while it waits for the game to allow
  * it (the action finishing: as NG2's, every button the game's until then, the combo going on) -- or, closed, a
  * button it had still held */
+/* An open menu's controls its own: with Quick Menu Pause on only once the game allows it (as NG2's, the buttons the
+ * game's while it waits: the combo goes on); off, from the start, as before #360 (it waits for nothing, a menu the
+ * game allows none closing after a second, src/quick_select.c) */
+static int menu_live(void)
+{
+    return s_menu.ready || !ngb_pc_setting(19);
+}
 static int quick_controls(void)
 {
-    return s_open ? s_menu.ready : s_block;
+    return s_open ? menu_live() : s_block;
 }
 
 int ngb_quick_controls_active(void)
@@ -253,7 +260,7 @@ int ngb_quick_event(const void *event)
         s_mouse = 0;
     }
     SDL_AtomicLock(&s_lock);
-    int used = s_open && s_menu.ready && ngb_pc_setting(20);   /* (waiting for the game: the keys the game's) */
+    int used = s_open && menu_live() && ngb_pc_setting(20);   /* (waiting for the game: the keys the game's) */
     if (used && ev->type == SDL_KEYDOWN && ev->key.keysym.sym == SDLK_F1)
     {
         s_open = 0;
@@ -279,7 +286,7 @@ void ngb_quick_open(const NgbQuickMenu *menu)
     s_open = 1;
     s_hold = 0;
     s_sound = 1;
-    s_block = s_menu.ready;   /* (waiting for the game: none of the buttons its until it reads them) */
+    s_block = menu_live();   /* (waiting for the game: none of the buttons its until it reads them) */
     int step = s_request_step;
     s_request_step = 0;
     NgbQuickView *opened = &s_menu.views[s_menu.category - 1];
@@ -894,7 +901,7 @@ int ngb_quick_layer(uint32_t *pixels)
     }
     /* (held, fading out, or waiting for the game to allow it -- as NG2's, which reads nothing until then: drawn, its
      * input left alone) */
-    int live = s_open && !s_hold && s_menu.ready;
+    int live = s_open && !s_hold && menu_live();
     unsigned bits = live ? s_held : 0, pressed = live ? s_edges : 0;
     if (s_open)
         s_edges = 0;
