@@ -1232,6 +1232,9 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
             // (what is kept as the HUD's for the frames after: play's pieces only -- not a screen with no 3D, as a shop's,
             // from its second frame on, whose own pieces would then be known the frame after)
             const bool keep_box = play3d;
+            // (a light added over the HUD -- the explosive arrow's glow around its picture at the top right, much wider
+            // than the picture -- is not where its element ends: HudGroup leaves it out of the element's outer edge)
+            const bool add_glow = pipe_k.blend && pipe_k.dst == 1 && pipe_k.op == 0x8006;
             const bool live = !ScreenFrame(threed_);
             const bool compact = ngb_pc_setting(41) && play3d;
             // (before the frame's 3D, only the same quad as a piece of the HUD of the frame before -- the karma window's
@@ -1336,7 +1339,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
                         HudPlace(x0, x1, y0, y1, w, h, ax, ay);
                         placed = true;
                         if (keep_box && x1 - x0 < w * 0.89f && y1 - y0 < h * 0.9f && hud_boxes_.size() < 2048)
-                            hud_boxes_.push_back({x0, x1, y0, y1, st_.drawn, hud_edge_, hud_bottom_ ? hud_bottom_y_ : -1});
+                            hud_boxes_.push_back({x0, x1, y0, y1, st_.drawn, hud_edge_, hud_bottom_ ? hud_bottom_y_ : -1, add_glow});
                     }
                     bool cornered = live && !centred && ax != w / 2 && hud_piece();
                     // (what keeps to the bottom -- the "Interact" prompt -- as Stretched draws it: the game draws over it
@@ -1371,7 +1374,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
                             prompt_ext(ax, km, ay, 1.0f);   // the prompt (Stretched: km across)
                         }
                         if (keep_box && x1 - x0 < w * 0.89f && y1 - y0 < h * 0.9f && hud_boxes_.size() < 2048)
-                            hud_boxes_.push_back({x0, x1, y0, y1, st_.drawn, hud_edge_, hud_bottom_ ? hud_bottom_y_ : -1});
+                            hud_boxes_.push_back({x0, x1, y0, y1, st_.drawn, hud_edge_, hud_bottom_ ? hud_bottom_y_ : -1, add_glow});
                     }
                     if (c.ext[1] == w / 2) {   // (a corner's piece is on the screen as narrowed: not clipped)
                         hud_clip0 = w / 2 * (1 - km);
@@ -1383,7 +1386,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
                     HudPlace(x0, x1, y0, y1, w, h, ax, ay);
                     placed = true;
                     if (keep_box && x1 - x0 < w * 0.89f && y1 - y0 < h * 0.9f && hud_boxes_.size() < 2048)
-                        hud_boxes_.push_back({x0, x1, y0, y1, st_.drawn, hud_edge_, hud_bottom_ ? hud_bottom_y_ : -1});
+                        hud_boxes_.push_back({x0, x1, y0, y1, st_.drawn, hud_edge_, hud_bottom_ ? hud_bottom_y_ : -1, add_glow});
                     if (ax != w / 2 && !hud_bottom_ && hud_piece()) {
                         c.ext[0] = (shaped ? ks : 1.0f) * small;
                         c.ext[1] = shaped ? edge_anchor(ax, small, ks * small) : ax;
@@ -1495,7 +1498,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
                 float ax = w / 2, ay = h / 2;
                 HudPlace(x0, x1, y0, y1, w, h, ax, ay);
                 if (keep_box && y1 - y0 < h * 0.9f && hud_boxes_.size() < 2048)
-                    hud_boxes_.push_back({x0, x1, y0, y1, st_.drawn, hud_edge_, hud_bottom_ ? hud_bottom_y_ : -1});
+                    hud_boxes_.push_back({x0, x1, y0, y1, st_.drawn, hud_edge_, hud_bottom_ ? hud_bottom_y_ : -1, add_glow});
                 if (ax != w / 2 && !hud_bottom_ && hud_piece()) {
                     c.ext[0] = 0.8f;
                     c.ext[1] = ax;
@@ -2170,8 +2173,8 @@ void VulkanBackend::HudPlace(float x0, float x1, float y0, float y1, float w, fl
         ax = hit->ax;
         ay = hit->ay;
         hud_known_ = true;
-        hud_edge_ = ax == 0.0f ? (tl_held_ok_ && TlHeldElem(*hit) ? std::max(tl_held_, 0.0f) : hit->x0)
-                  : ax == w ? hit->x1 : -1;
+        hud_edge_ = ax == 0.0f ? (tl_held_ok_ && TlHeldElem(*hit) ? std::max(tl_held_, 0.0f) : hit->edge)
+                  : ax == w ? hit->edge : -1;
         hud_bottom_y_ = hit->y1;
         return;
     }
@@ -2220,8 +2223,8 @@ void VulkanBackend::HudPlace(float x0, float x1, float y0, float y1, float w, fl
         for (const HudElem& e : hud_elems_)
             if (!e.gauge && e.ax == ax && !hud_picture(e.x0, e.x1, e.y0, e.y1, w, h) && e.x1 >= x0 - 10 &&
                 e.x0 <= x1 + 10 && e.y1 >= y0 - 14 && e.y0 <= y1 + 14) {
-                e0 = std::min(e0, ax == 0.0f && tl_held_ok_ && TlHeldElem(e) ? std::max(tl_held_, 0.0f) : e.x0);
-                e1 = std::max(e1, e.x1);
+                e0 = std::min(e0, ax == 0.0f && tl_held_ok_ && TlHeldElem(e) ? std::max(tl_held_, 0.0f) : e.edge);
+                e1 = std::max(e1, e.edge);
             }
     hud_edge_ = ax == 0.0f ? e0 : ax == w ? e1 : -1;
     // (a piece coming in under the bar -- the karma window, sliding in from off the screen, joins the bar's element
@@ -2327,6 +2330,17 @@ void VulkanBackend::HudGroup(float w, float h) {
             e.x0 = std::min(e.x0, b.x0); e.x1 = std::max(e.x1, b.x1);
             e.y0 = std::min(e.y0, b.y0); e.y1 = std::max(e.y1, b.y1);
         }
+        if (!b.glow) {
+            HudElem& e = elems[size_t(slot[size_t(r)])];
+            e.s0 = std::min(e.s0, b.x0); e.s1 = std::max(e.s1, b.x1);
+            const float a = (b.x1 - b.x0) * (b.y1 - b.y0);
+            if (a > e.pic) {
+                e.next = e.pic;
+                e.pic = a; e.pic0 = b.x0; e.pic1 = b.x1;
+            } else {
+                e.next = std::max(e.next, a);
+            }
+        }
     }
     bool panel = false;
     HudBox pbox{1e30f, -1e30f, 1e30f, -1e30f, 0};
@@ -2382,6 +2396,30 @@ void VulkanBackend::HudGroup(float w, float h) {
             }
         for (size_t i = 0; i < elems.size(); i++)
             if (pull[i]) elems[i].ay = 0.0f;
+    }
+    // Each side element's outer edge. A small element of one picture and smaller pieces beside it -- an item's picture
+    // at the top right and its count, left-aligned after it -- by the picture's: by its own the count's digits moved it
+    // (narrowed toward that end with HUD Aspect Corrected), going from 10 to 9 or shown first with one digit or two.
+    // Any other by its reach, as drawn as pictures: a light added over it (the explosive arrow's glow, 584 to 693 of
+    // 720 around the picture from 604 to 658) is no part of it to place by. (An element of lights alone: theirs.)
+    // That edge held while it only comes in, its inner edge, top and bottom where they were the frame before (a
+    // line's last word going); a slide, or another element there, moves its inner edge too and takes its own.
+    for (HudElem& e : elems) {
+        if (e.s0 > e.s1) { e.s0 = e.x0; e.s1 = e.x1; }
+        e.edge = e.ax == 0.0f ? e.s0 : e.s1;
+        if (e.gauge || (e.ax != 0.0f && e.ax != w)) continue;
+        if (e.s1 - e.s0 < w * 0.15f && e.next > 0 && e.pic >= e.next * 2) {
+            e.edge = e.ax == 0.0f ? e.pic0 : e.pic1;
+            continue;
+        }
+        for (const HudElem& p : hud_elems_) {
+            if (p.gauge || p.ax != e.ax || p.edge < 0 || std::fabs(p.y0 - e.y0) > 2 || std::fabs(p.y1 - e.y1) > 2)
+                continue;
+            if (e.ax == 0.0f ? std::fabs(p.s1 - e.s1) <= 1 && p.edge < e.edge : std::fabs(p.s0 - e.s0) <= 1 && p.edge > e.edge) {
+                e.edge = p.edge;
+                break;
+            }
+        }
     }
     if (panel) {   // the panel's reach while it is seen (it slides and grows in)
         if (!hud_panel_ && hud_panel_count_ == 0) hud_panel_seen_ = pbox;
