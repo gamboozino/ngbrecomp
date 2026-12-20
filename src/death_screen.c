@@ -30,8 +30,8 @@
  *
  * Both cards show their Proceed while the stage still loads behind them, and the game drops a press made then (the
  * chapter card's load measured at 2.3 s after it was shown, 0xD52F2D still set): the button looked dead. A, X or
- * Start pressed on a card before it takes them (in its fade-in too) is kept, and pressed for the player once the
- * load is done.
+ * Start pressed on a card before it takes them (in its fade-in too, after its first half second) is kept, and
+ * pressed for the player once the load is done.
  */
 #define RECOMP_GENERATED_CODE
 #include "recomp_funcs.h"
@@ -91,24 +91,31 @@ static void cards_input(void)
         MEM32(pad) |= 0x100;
         return;
     }
-    static int kept;   /* A, X or Start pressed on a card before it took them (still loading) */
+    /* A, X or Start pressed on a card before it took them (fading in, still loading), for each card; not in the first
+     * half second it is up (presses mashed through what came before it: its words are for reading) */
+    static int kept[2], up[2];
+    const uint32_t pad = MEM8(0xDB932E) * 0x78u + 0xD219A8;
     if (MEM8(0xDB9894) != 1) {                        /* only while a stage starts, where the cards are */
-        kept = 0;
+        kept[0] = kept[1] = up[0] = up[1] = 0;
         return;
     }
-    const uint32_t pad = MEM8(0xDB932E) * 0x78u + 0xD219A8;
     const uint32_t ls = MEM32(0x8DB160), cs = MEM32(0x8DB028);   /* (2 fading in, 3 shown) */
-    const int lore = ls == 2 || ls == 3, chapter = (cs == 2 || cs == 3) && MEM32(0x8DAF24);
-    const int lore_ready = ls == 3 && MEM32(0x8DB248), chapter_ready = cs == 3 && MEM32(0x8DAF24) && !MEM8(0xD52F2D);
-    if (!lore && !chapter)
-        kept = 0;
-    else if ((lore && !lore_ready) || (chapter && !chapter_ready)) {
-        if (MEM32(pad) & 0x510)
-            kept = 1;
-    }
-    if ((lore_ready && (kept || lore_goes_on())) || (chapter_ready && (kept || chapter_goes_on()))) {
-        MEM32(pad) |= 0x100;
-        kept = 0;
+    const int on[2] = { ls == 2 || ls == 3, (cs == 2 || cs == 3) && MEM32(0x8DAF24) != 0 };
+    const int ready[2] = { ls == 3 && MEM32(0x8DB248) != 0, cs == 3 && MEM32(0x8DAF24) && !MEM8(0xD52F2D) };
+    const int goes_on[2] = { lore_goes_on(), chapter_goes_on() };   /* (the lore card, the chapter's) */
+    for (int c = 0; c < 2; c++) {
+        if (!on[c]) {
+            kept[c] = up[c] = 0;
+            continue;
+        }
+        if (up[c] < 30)
+            up[c]++;
+        else if (!ready[c] && (MEM32(pad) & 0x510))
+            kept[c] = 1;
+        if (ready[c] && (kept[c] || goes_on[c])) {
+            MEM32(pad) |= 0x100;
+            kept[c] = 0;
+        }
     }
 }
 
