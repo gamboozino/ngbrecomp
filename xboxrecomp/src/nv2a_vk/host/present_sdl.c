@@ -32,7 +32,7 @@
 #endif
 
 #define FRAMES_IN_FLIGHT 2
-#define MAX_SWAP_IMAGES 8
+#define MAX_SWAP_IMAGES 16
 
 static SDL_Window *s_window;
 void nv2a_window_made(void *sdl_window);
@@ -826,6 +826,30 @@ static bool layer_image(PGRAPHVkState *r, uint32_t w, uint32_t h)
 static void barrier(VkCommandBuffer cmd, VkImage img, VkImageLayout from,
                     VkImageLayout to, VkAccessFlags src, VkAccessFlags dst,
                     VkPipelineStageFlags src_stage, VkPipelineStageFlags dst_stage);
+
+/* An image index the driver handed back that the swapchain has (#362: a driver's crash in the first barrier on an
+ * image, NULL by every sign): not, the swapchain is made again and the frame dropped. */
+static bool swap_index_ok(PGRAPHVkState *r, unsigned f, uint32_t idx)
+{
+    if (idx < s_image_count && s_images[idx] != VK_NULL_HANDLE)
+        return true;
+    static int told;
+    if (told++ < 4)
+        fprintf(stderr, "nv2a: the driver gave image %u of a swapchain of %u: made again\n", idx, s_image_count);
+    /* the acquire's semaphore waited on and the fence signalled by an empty batch, as a frame's would be: the
+     * semaphore is used again two frames on, and the fence waited on */
+    VkPipelineStageFlags stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    VkSubmitInfo si = {
+        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        .waitSemaphoreCount = 1, .pWaitSemaphores = &s_acquired[f], .pWaitDstStageMask = &stage,
+    };
+    vkResetFences(r->device, 1, &s_fence[f]);
+    nv2a_vk_queue_lock();
+    vkQueueSubmit(r->queue, 1, &si, s_fence[f]);
+    nv2a_vk_queue_unlock();
+    s_resized = true;
+    return false;
+}
 
 /* The swapchain image idx's view, to draw into (made again for a new swapchain) */
 static VkImageView swap_view(PGRAPHVkState *r, uint32_t idx)
@@ -2012,8 +2036,13 @@ static VkPresentModeKHR choose_present_mode(PGRAPHVkState *r)
     return VK_PRESENT_MODE_FIFO_KHR;
 }
 
+static int s_swap_wait;   /* frames before a swapchain is tried again, after one that could not be used */
 static bool create_swapchain(PGRAPHVkState *r)
 {
+    if (s_swap_wait > 0) {
+        s_swap_wait--;
+        return false;
+    }
     VkSurfaceCapabilitiesKHR caps;
     VkSurfaceFormatKHR formats[32];
     uint32_t nf = 32;
@@ -2123,8 +2152,30 @@ static bool create_swapchain(PGRAPHVkState *r)
     }
 
     s_swapchain_color = color_usage != 0;
+    /* The images the driver made: it may make more than asked (#362, Mali-G615: a driver minimum of 6). Every one
+     * is checked, as the presents use whichever the driver hands back: a swapchain with one missing is not used. */
+    uint32_t made = 0;
+    VkResult got = vkGetSwapchainImagesKHR(r->device, s_swapchain, &made, NULL);
+    memset(s_images, 0, sizeof s_images);
     s_image_count = MAX_SWAP_IMAGES;
-    vkGetSwapchainImagesKHR(r->device, s_swapchain, &s_image_count, s_images);
+    if (got == VK_SUCCESS && made <= MAX_SWAP_IMAGES)
+        got = vkGetSwapchainImagesKHR(r->device, s_swapchain, &s_image_count, s_images);
+    bool images_ok = got == VK_SUCCESS && made > 0 && s_image_count == made;
+    for (uint32_t i = 0; images_ok && i < s_image_count; i++)
+        images_ok = s_images[i] != VK_NULL_HANDLE;
+    static int refused;
+    if (images_ok || refused < 4)
+        fprintf(stderr, "nv2a: swapchain images: %u made (%s)\n", made, images_ok ? "all there" : "NOT USABLE");
+    if (!images_ok) {
+        refused++;
+        s_image_count = 0;
+        destroy_swapchain(r);
+        s_swap_wait = 120;   /* (tried again in about two seconds, not every frame) */
+#ifdef __ANDROID__
+        s_surface_lost = true;   /* (and on a new surface) */
+#endif
+        return false;
+    }
     for (uint32_t i = 0; i < s_image_count; i++) {
         VkSemaphoreCreateInfo si = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
         vkCreateSemaphore(r->device, &si, NULL, &s_render_done[i]);
@@ -2479,6 +2530,8 @@ static void present_pixels_now(PGRAPHVkState *r, VkBuffer buf, int w, int h)
         s_surface_lost = true;
     if (res != VK_SUCCESS && res != VK_SUBOPTIMAL_KHR)
         return;
+    if (!swap_index_ok(r, f, idx))
+        return;
     vkResetFences(r->device, 1, &s_fence[f]);
     VkCommandBuffer cmd = s_cmd[f];
     vkResetCommandBuffer(cmd, 0);
@@ -2820,6 +2873,8 @@ static void present_frame(PGRAPHState *pg, bool on_pfifo)
     if (res == VK_ERROR_SURFACE_LOST_KHR)
         s_surface_lost = true;
     if (res != VK_SUCCESS && res != VK_SUBOPTIMAL_KHR)
+        return;
+    if (!swap_index_ok(r, f, idx))
         return;
     vkResetFences(r->device, 1, &s_fence[f]);
 
