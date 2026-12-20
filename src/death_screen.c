@@ -27,6 +27,11 @@
  * game has just made them from the pad (sub_0030DA60, then sub_0030DE40, the pads' rumble, kept here: listed in
  * src/manual_functions.json, its body the lifted one), for the card's wait to read; the next input replaces them.
  * While the cards wait the stage is not running, so nothing else takes the press.
+ *
+ * Both cards show their Proceed while the stage still loads behind them, and the game drops a press made then (the
+ * chapter card's load measured at 2.3 s after it was shown, 0xD52F2D still set): the button looked dead. A, X or
+ * Start pressed on a card before it takes them (in its fade-in too) is kept, and pressed for the player once the
+ * load is done.
  */
 #define RECOMP_GENERATED_CODE
 #include "recomp_funcs.h"
@@ -86,11 +91,25 @@ static void cards_input(void)
         MEM32(pad) |= 0x100;
         return;
     }
-    if (MEM8(0xDB9894) != 1)                          /* only while a stage starts, where the cards are */
+    static int kept;   /* A, X or Start pressed on a card before it took them (still loading) */
+    if (MEM8(0xDB9894) != 1) {                        /* only while a stage starts, where the cards are */
+        kept = 0;
         return;
-    if ((MEM32(0x8DB160) == 3 && MEM32(0x8DB248) && lore_goes_on()) ||           /* the lore card, loaded */
-        (MEM32(0x8DB028) == 3 && MEM32(0x8DAF24) && chapter_goes_on()))              /* the chapter card, shown */
-        MEM32(MEM8(0xDB932E) * 0x78u + 0xD219A8) |= 0x100;
+    }
+    const uint32_t pad = MEM8(0xDB932E) * 0x78u + 0xD219A8;
+    const uint32_t ls = MEM32(0x8DB160), cs = MEM32(0x8DB028);   /* (2 fading in, 3 shown) */
+    const int lore = ls == 2 || ls == 3, chapter = (cs == 2 || cs == 3) && MEM32(0x8DAF24);
+    const int lore_ready = ls == 3 && MEM32(0x8DB248), chapter_ready = cs == 3 && MEM32(0x8DAF24) && !MEM8(0xD52F2D);
+    if (!lore && !chapter)
+        kept = 0;
+    else if ((lore && !lore_ready) || (chapter && !chapter_ready)) {
+        if (MEM32(pad) & 0x510)
+            kept = 1;
+    }
+    if ((lore_ready && (kept || lore_goes_on())) || (chapter_ready && (kept || chapter_goes_on()))) {
+        MEM32(pad) |= 0x100;
+        kept = 0;
+    }
 }
 
 /**
