@@ -58,6 +58,7 @@ release** (NTSC-U, title ID `5443000D`) and checks for it.
 - Smooth frame pacing and low input latency; shaders prepared in the background
 - Frame Rate (experimental): 120 FPS, or Variable for the display's own rate (144, 165 Hz... up to 240), while the
   game logic itself goes on at its 60 a second
+- Frame Interpolation (experimental): higher frame rates while the game logic stays at 60 Hz
 - Keep 60 FPS (Display, off by default): the scenes the game itself drops to 30 FPS shown at 60, at the same speed
 
 ## Getting started
@@ -272,12 +273,10 @@ the game's frames; the game's speed, timing and controls stay as they are.
   to 120 FPS.
 
 Variable has less delay than Frame Interpolation (Graphics), because it carries the movement on past the newest frame
-instead of waiting for the next. In return, something that stops dead can be drawn slightly past its place for one
-frame. Only one of the two can be on: choosing one turns the other off.
+instead of waiting for the next. Only one of the two can be on: choosing one turns the other off.
 
 The extra pictures take graphics power. When the PC cannot keep up, Variable shows fewer of them, or only the
-game's own 60, and tries again a little later. Switching between 60 FPS and Variable can make a variable refresh
-rate display (G-Sync, FreeSync) flicker for a moment.
+game's own 60, and tries again a little later.
 
 ## Controls
 
