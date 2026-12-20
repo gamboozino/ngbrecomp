@@ -1085,6 +1085,8 @@ void sub_00166960(void)
 }
 void ngb_quick_tick(void)
 {
+    if (MEM8(0xD6A10A))
+        s_script_took = 0;   /* (Ryu the player's again, also where control_taken is not asked: an event, the menu off) */
     /* The pause-check hook is absent in cutscenes and other game states. */
     if (!s_in_quick && (!(ngb_pc_setting(19) ? in_play() : regular_play()) || !ngb_pc_setting(20)))
     {

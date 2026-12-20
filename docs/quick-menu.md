@@ -11,7 +11,7 @@ actions' keyboard bindings (Up/1 and Down/2 by default). Left/Right (including
 rebound Previous/Next actions) open Melee Weapons on the card before or the next
 one at once (held, they keep stepping, as inside the menu); in play the game
 does nothing with the d-pad. Once open, Up/Down changes
-category and Left/Right the card, a press going round; held, Up goes to Melee
+category (stopping at the first and last) and Left/Right the card, a press going round; held, Up goes to Melee
 Weapons and Down to Consumables, and Left/Right step on to the first or last card
 and stop there; A confirms and B cancels. A weapon or Ninpo confirmed closes the menu
 once the game has loaded it (it stays up, taking no input, through the load); a
