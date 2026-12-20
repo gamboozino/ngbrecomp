@@ -285,7 +285,19 @@ public:
         }
     }
     void ReplaySkipped() override { replay_stale_ = ~0u; }
-    void ReplayIndex(int i) override { replay_index_ = std::clamp(i, 1, 3); }
+    void ReplayIndex(int i) override { replay_index_ = std::clamp(i, 1, kReplaysMost); }
+    void ReplaysMade(int n, int most) override {
+        // (made the game's now, at this frame's end: the next frame's replay builds on this one, as the game does.
+        // Made as it is next used, it would build on that frame already drawn, its motion blur a step ahead)
+        for (int i = n + 1; i <= std::min(most, kReplaysMost); i++) {
+            replay_index_ = i;
+            replay_ = true;
+            SyncReplayTargets();
+            replay_ = false;
+            replay_stale_ &= ~(1u << i);
+        }
+        replay_stale_ |= ~0u << (std::max(n, most) + 1);
+    }
     void Pictures(int k) override {
         if (std::max(k, 1) != pictures_) replay_stale_ = ~0u;   // (a replay index unused meanwhile fell behind)
         pictures_ = std::max(k, 1);
@@ -295,7 +307,7 @@ public:
         hold_ = on;
     }
     void FreeReplayTargets();
-    int replay_index_ = 1;   // which of a frame's replays (1-3): each its own targets
+    int replay_index_ = 1;   // which of a frame's replays (1-4): each its own targets
     int pictures_ = 1;       // pictures a frame (the game's and its replays')
     void ReplayShowAt(int64_t at_us) override { replay_at_ = at_us; }
     int64_t replay_at_ = 0;   // when the replay's picture is shown (0 at once)
@@ -314,13 +326,19 @@ public:
             nv2a_present_set_external_at(held_->image, held_->w, held_->h, t0 + step_us * i);
         held_ = nullptr;
     }
+    void ShowHeldAt(const int64_t* at_us, int n) override {
+        for (int i = 0; held_ && i < n; i++)
+            nv2a_present_set_external_at(held_->image, held_->w, held_->h, at_us[i]);
+        held_ = nullptr;
+    }
     bool replay_ = false;   // a frame drawn again (frame interpolation)
-    // the replay's render targets its own (targets_' key, bits 61-62): the game's keep what its frame drew (a
+    // the replay's render targets its own (targets_' key, bits 60-62): the game's keep what its frame drew (a
     // motion blur building on the last picture builds on the last of its own kind)
-    // (each replay of a frame its own set, bits 61-62 its index: an effect building on its last picture steps once
+    // (each replay of a frame its own set, bits 60-62 its index: an effect building on its last picture steps once
     // a frame in each, as in the game's)
-    static constexpr uint64_t kReplayBits = 3ull << 61;
-    uint64_t ReplayKey() const { return replay_ ? uint64_t(replay_index_) << 61 : 0; }
+    static constexpr int kReplaysMost = 4, kReplayShift = 60;
+    static constexpr uint64_t kReplayBits = 7ull << kReplayShift;
+    uint64_t ReplayKey() const { return replay_ ? uint64_t(replay_index_) << kReplayShift : 0; }
     bool hold_ = false;     // the frame's picture kept for ShowHeld
     Image* held_ = nullptr;
     void VisibilityEnd(uint32_t report_va) override;
@@ -369,7 +387,9 @@ private:
     std::set<uint32_t> glow_targets_;
     void ClassifyGlowTarget(const State& s,const Assembled& a,uint32_t count);
 
-    Image display_[8];   // copies of the front buffer for the presenter, in turn (up to four a frame interpolating)
+    Image display_[12];   // copies of the front buffer for the presenter, in turn (DisplayRing of them)
+    // (two frames' worth while interpolating: one still waiting to be shown is not drawn over)
+    int DisplayRing() const { return !hold_ ? 3 : pictures_ > 4 ? 12 : 8; }
     Image quick_layer_;
     Image fps_layer_;   // the frame counter (FpsCounter, quick_menu.inc)
     std::vector<uint32_t> fps_pending_;   // its picture still to upload (a frame without one to show keeps it)

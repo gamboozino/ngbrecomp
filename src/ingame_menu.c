@@ -108,7 +108,7 @@ void ngb_menu_set_running(const NgbSettings *s)
  * audio (0 off, 1 the HRTF filters, 2 clear, their levels only; #30, #86), 24 the HUD (src/hud.c, #80), 25 the audio
  * output (0 auto, 1 stereo, 2 5.1; src/audio), 26-28 the main menu's MISSIONS, ARCADE NINJA GAIDEN and
  * MOVIE THEATER unlocked (src/cheats.c, saved), 29 Lower Detail Under Load (src/d3d/d3d.c), 30 the render thread
- * (src/d3d/hle.cpp, the Multithreaded Renderer), 31 Intercept (src/intercept.c), 32 all weapons (a cheat), 33 Essence-Only Charging (src/ut_charge.c), 34 Skip Any Cutscene (src/cutscene_skip.c), 35 the GPU Driver (Android, 0 the phone's, 1 Turnip; offered only where both work, src/android_gpu.c, #151), 36 Responsive Menus (src/responsive.c), 37 all armlets, 38 all technique scrolls, 39 one hit kill and 40 instant charge (cheats), 41 HUD Style (#121), 42 HUD Aspect, 43 Talisman of Rebirth, 44 Bow Crosshair, 45 Frame Interpolation (src/d3d/gpu/threaded.cpp), 47 Shuriken Icon (src/hud.c), 48 the touch layout, 49 Touch Opacity and 50 the touch controls hidden when idle (src/touch_pad.c), 54 Skip Death Screen and 55 Auto Chapter Screen (src/death_screen.c), 56 Mouse Aims the Bow (src/camera.c), 57 Auto Guard (a cheat, src/auto_guard.c), 58 Keep 60 FPS (src/keep_60fps.c), 59 Right Stick Aims the Bow (src/camera.c). A change applies at once (8, 9, 25 and 35 at the next start, 30 after a restart) and is saved, the
+ * (src/d3d/hle.cpp, the Multithreaded Renderer), 31 Intercept (src/intercept.c), 32 all weapons (a cheat), 33 Essence-Only Charging (src/ut_charge.c), 34 Skip Any Cutscene (src/cutscene_skip.c), 35 the GPU Driver (Android, 0 the phone's, 1 Turnip; offered only where both work, src/android_gpu.c, #151), 36 Responsive Menus (src/responsive.c), 37 all armlets, 38 all technique scrolls, 39 one hit kill and 40 instant charge (cheats), 41 HUD Style (#121), 42 HUD Aspect, 43 Talisman of Rebirth, 44 Bow Crosshair, 45 Frame Interpolation (src/d3d/gpu/threaded.cpp), 47 Shuriken Icon (src/hud.c), 48 the touch layout, 49 Touch Opacity and 50 the touch controls hidden when idle (src/touch_pad.c), 54 Skip Death Screen and 55 Auto Chapter Screen (src/death_screen.c), 56 Mouse Aims the Bow (src/camera.c), 57 Auto Guard (a cheat, src/auto_guard.c), 58 Keep 60 FPS (src/keep_60fps.c), 59 Right Stick Aims the Bow (src/camera.c), 65 Frame Rate (0 60 FPS, 1 120 FPS, 2 Variable; src/d3d/gpu/threaded.cpp) and 66 VFR FPS Limit (0 Match Refresh, 1 120 FPS). A change applies at once (8, 9, 25 and 35 at the next start, 30 after a restart) and is saved, the
  * cheats' not. */
 int ngb_cheat(int which);
 void ngb_cheat_set(int which, int on);
@@ -164,6 +164,8 @@ static int setting_of(const NgbSettings *s, int which)
     case NGB_SET_TALISMAN:       return s->talisman;
     case NGB_SET_CROSSHAIR:      return s->bow_crosshair;
     case NGB_SET_INTERP:         return s->frame_interp;
+    case NGB_SET_FRAMERATE:      return s->frame_rate;
+    case NGB_SET_VFRLIMIT:       return s->vfr_fps_limit;
     case NGB_SET_CHEATS_UNLOCKED: return s->cheats_unlocked;
     case NGB_SET_SHURIKEN:       return s->shuriken_icon;
     case NGB_SET_FOV:            return s->fov;
@@ -312,7 +314,17 @@ void ngb_pc_set_setting(int which, int value)
     case NGB_SET_HUDASPECT: s_running.hud_aspect = !!value; break;
     case NGB_SET_TALISMAN: s_running.talisman = !!value; break;
     case NGB_SET_CROSSHAIR: s_running.bow_crosshair = !!value; break;
-    case NGB_SET_INTERP: s_running.frame_interp = value < 0 ? 0 : value > 3 ? 3 : value; break;   /* at the next frame (src/d3d/hle.cpp) */
+    case NGB_SET_INTERP:   /* at the next frame (src/d3d/hle.cpp); it and Frame Rate exclude each other */
+        s_running.frame_interp = value < 0 ? 0 : value > 3 ? 3 : value;
+        if (s_running.frame_interp)
+            s_running.frame_rate = 0;
+        break;
+    case NGB_SET_FRAMERATE:
+        s_running.frame_rate = value < 0 ? 0 : value > 2 ? 2 : value;
+        if (s_running.frame_rate)
+            s_running.frame_interp = 0;
+        break;
+    case NGB_SET_VFRLIMIT: s_running.vfr_fps_limit = !!value; break;
     case NGB_SET_CHEATS_UNLOCKED: s_running.cheats_unlocked = !!value; break;
     case NGB_SET_SHURIKEN: s_running.shuriken_icon = !!value; break;
     case NGB_SET_FOV: s_running.fov = value == 0 || (value >= 55 && value <= 100) ? value : 0; break;

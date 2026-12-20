@@ -643,6 +643,27 @@ shown in turn by a pacer thread (present_sdl.c), which costs up to a frame less 
 latency. `NGB_INTERP_LOG=1` logs the pairing, `NGB_INTERP_T=1.0` draws each replay as the frame was (a test:
 the two pictures must be the same).
 
+Display > Frame Rate (experimental; setting 65, `frame_rate` in settings.ini: 0 60 FPS, 1 120 FPS (Fixed), 2 Variable
+(VFR)) makes its pictures as Frame Interpolation does, by the same replay; only one of the two is on, each turning the
+other off. 120 FPS (Fixed) is one picture between frames, as 2x. Variable shows as many as the display does, up to 240,
+whole number a frame or not (144, 165 Hz: two for one frame, three for the next), or 120 a second with VFR FPS Limit
+(setting 66, `vfr_fps_limit`: 0 Match Refresh, 1 120 FPS; `NGB_VFR_CAP=<fps>` over it); from 70 Hz up.
+src/d3d/gpu/vfr_pace.h puts the pictures on a grid of the display's period and gives each its part of the way by its
+place in the frame's window, the window following the game's frames smoothed. The grid never follows the time measured
+between presents. Pictures that would not fit in two thirds of a frame's time, or in what the frame's own drawing
+leaves of it, are made for each second (third...) slot only, or none, the frame's own shown once and the rest tried
+again after 5 s, then 10, up to a minute.
+
+Shown so alone, a frame would be there whole a frame and more after it was drawn (17.8 ms at 165 Hz; Full Rate's, 120
+there, about 9). So Variable's pictures are three quarters of a frame ahead (`NGB_VFR_AHEAD=0..1`): what moved from the
+last frame to this one carried on past it, 5.5 ms after. The game's camera eases, so what it does next is nearly what it
+did (turning with the stick, off by 0.17 degrees in one frame of twenty), and its turn's growth over three frames goes
+into it. A world or a vertex shader's constants that turned over 15 degrees in the frame (a sword's swing) are carried
+on only as far as 15 would be, or they would grow or overshoot; a cut has no pictures between, so nothing ahead. What
+stops dead is past its place for a frame. The display's rate is the mode's whole number and the grid is not
+tied to its vertical blank. `NGB_INTERP=4` is Variable whatever the settings; `NGB_INTERP_LOG=1` logs `[VFR]` every 300
+frames; `tests/vfr_pace_test.cpp` runs the pacing alone.
+
 Display > Keep 60 FPS (setting 58, `keep_60fps` in settings.ini, off by default; `src/keep_60fps.c`, #193). The
 game's logic runs in ticks of 1/60 s, sub_0030C9D0 running MEM32(0xD21E70) of them a frame. A few scenes ask for
 two a frame with a presentation interval of two (0x97767C = 5), the game's own 30 FPS at full speed: an object's

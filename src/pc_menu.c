@@ -38,6 +38,7 @@
 
 #include "xbox_memory_layout.h"   /* xbox_HeapAlloc: guest memory */
 #include "port.h"
+#include "menu_mouse.h"
 #include "launcher.h"                 /* ngb_vsync_name, ngb_vsync_step */
 #include "ingame_menu.h"
 #include "pause_tab.h"
@@ -45,7 +46,7 @@
 /* xboxrecomp nv2a_window.h (not on this target's include path): the displays, for the Monitor row (#197) */
 int nv2a_display_count(void);
 void nv2a_display_name(int i, char *out, size_t n);
-void nv2a_display_short_name(int i, char *out, size_t n, int max);
+void nv2a_display_short_name(int i, char *out, size_t n);
 
 #define MENU_STATE 0xDA41D0       /* the Options menu: page, row, ... */
 #define PAGE_GFX   10             /* ours: Graphics, Display, Sound, Gameplay, Cheats, Controls */
@@ -87,6 +88,7 @@ enum { ROW_SCREEN, ROW_MOVIE, ROW_PC, ROW_DEFAULT, ROW_EXIT,
        ROW_TEXPACK,                             /* Graphics' Texture Packs (setting 63, #344) */
        ROW_SAVE_IMPORT, ROW_SAVE_EXPORT,        /* Android Saves: Import, Export (#352) */
        ROW_MONITOR,                             /* Display's Monitor (setting 64, #197) */
+       ROW_FRAMERATE, ROW_VFRLIMIT,             /* Display's Frame Rate, VFR FPS Limit (settings 65, 66) */
 };
 #define IS_VOL_ROW(k) ((k) >= ROW_MUSICVOL && (k) <= ROW_VOICEVOL)
 
@@ -111,7 +113,7 @@ static const uint8_t s_rows_disp[] = { ROW_ASPECT, ROW_WINDOW, ROW_DISPLAY,
 #ifndef __ANDROID__   /* (the phone's one screen) */
                                        ROW_MONITOR,
 #endif
-                                       ROW_VSYNC, ROW_INTERP, ROW_KEEP60, ROW_FOV, ROW_FPS, ROW_HUD, ROW_HUDSTYLE, ROW_HUDASPECT, ROW_MENUASPECT, ROW_SKIP,   /* (Boss Names: not yet) */
+                                       ROW_VSYNC, ROW_FRAMERATE, ROW_VFRLIMIT, ROW_INTERP, ROW_KEEP60, ROW_FOV, ROW_FPS, ROW_HUD, ROW_HUDSTYLE, ROW_HUDASPECT, ROW_MENUASPECT, ROW_SKIP,   /* (Boss Names: not yet) */
                                        ROW_PCDEF, ROW_EXIT };
 static const uint8_t s_rows_sound[] = { ROW_MUSICVOL, ROW_SEVOL, ROW_VOICEVOL, ROW_POSAUDIO, ROW_AUDIOOUT, ROW_PCDEF,
                                         ROW_EXIT };
@@ -199,6 +201,12 @@ static void pc_page_defaults(int page);
 #define D_TEXPACK  0x2037F
 #define T_MONITOR  0x20380            /* Monitor (#197): 0x20300 + 2 * its setting */
 #define D_MONITOR  0x20381
+#define T_FRAMERATE 0x20382           /* Frame Rate (setting 65), VFR FPS Limit (66): 0x20300 + 2 * the setting */
+#define D_FRAMERATE 0x20383
+#define T_VFRLIMIT 0x20384
+#define D_VFRLIMIT 0x20385
+#define T_FRAMERATE0 0x2026F          /* + 0..2: 60 FPS, 120 FPS, Variable */
+#define T_VFRLIMIT0 0x20272           /* + 0..1: Match Refresh, 120 FPS */
 #define T_MON0     0x20266            /* + 0..8: Auto, then the displays (their names written in: mon_text) */
 #define MON_SLOTS  9
 #define T_KEEP60   0x20258            /* Keep 60 FPS (src/keep_60fps.c, #193), its description */
@@ -419,6 +427,12 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { D_AUTOGUARD, "Ryu blocks every hit he could block, as if Block were pressed. For this session only." },
     { T_INSTANT, "Instant Charge" },
     { D_INSTANT, "Ultimate Techniques charge at once, to the strongest the weapon has. For this session only." },
+    { T_FRAMERATE, "Frame Rate" },
+    { D_FRAMERATE, "Experimental. Above the game's 60. 120 FPS: on 120 Hz and up. Variable: the display's rate, from 70 Hz." },
+    { T_FRAMERATE0 + 0, "60 FPS" }, { T_FRAMERATE0 + 1, "120 FPS" }, { T_FRAMERATE0 + 2, "Variable" },   /* (the pause tab's "(Fixed)" and "(VFR)" ran into the row's edge here) */
+    { T_VFRLIMIT, "VFR FPS Limit" },
+    { D_VFRLIMIT, "The most pictures a second with Frame Rate on Variable." },
+    { T_VFRLIMIT0 + 0, "Match Refresh" }, { T_VFRLIMIT0 + 1, "120 FPS" },
     { T_MONITOR, "Monitor" },
     { D_MONITOR, "The display the game goes to. Auto: the desktop chooses. On Wayland, Fullscreen and Borderless only." },
     { T_TEXPACK, "Texture Packs" },
@@ -578,7 +592,7 @@ static uint32_t make_labels(const uint8_t *kinds, int n)
                                    T_CROSSHAIR, T_INTERP, T_SHURIKEN, T_MUSICVOL, T_MUSICVOL + 1, T_MUSICVOL + 2,
                                    0x20004 /* (the game's Default Settings) */, T_LOCK, T_FOV, T_BOSS, T_MENUASPECT,
                                    T_SKIPDEATH, T_AUTOCHAPTER, T_AUTOGUARD, T_KEEP60, T_GPUDRV, T_INSTANT, T_TEXPACK,
-                                   T_SAVE_IMPORT, T_SAVE_EXPORT, T_MONITOR };
+                                   T_SAVE_IMPORT, T_SAVE_EXPORT, T_MONITOR, T_FRAMERATE, T_VFRLIMIT };
     uint32_t va = xbox_HeapAlloc(4 * n, 4);
     for (int i = 0; i < n; i++)
         MEM32(va + 4 * i) = id[kinds[i]];
@@ -595,11 +609,11 @@ static uint32_t mon_text(int v)
     v = v < 0 ? 0 : v >= MON_SLOTS ? MON_SLOTS - 1 : v;
     if (v && s_mon_entry) {
         char name[64], text[72];
-        nv2a_display_short_name(v - 1, name, sizeof name, 14);   /* (a long name ran past the row) */
+        nv2a_display_short_name(v - 1, name, sizeof name);
         if (*name)
             snprintf(text, sizeof text, "%d: %s", v, name);
         else
-            snprintf(text, sizeof text, "%d (not connected)", v);
+            snprintf(text, sizeof text, "%d (unplugged)", v);
         if (strcmp(text, shown[v])) {
             snprintf(shown[v], sizeof shown[v], "%s", text);
             uint32_t str = guest_string(text), e = s_mon_entry + 12 * (uint32_t)v;
@@ -1142,6 +1156,8 @@ static uint32_t pc_value_id(int row, uint32_t movie_id)
     case ROW_AUTOGUARD: return ngb_pc_setting(57) ? T_ON : T_OFF;
     case ROW_INSTANT: return ngb_pc_setting(40) ? T_ON : T_OFF;
     case ROW_TEXPACK: return ngb_pc_setting(63) ? T_ON : T_OFF;
+    case ROW_FRAMERATE: return T_FRAMERATE0 + (uint32_t)ngb_pc_setting(NGB_SET_FRAMERATE);
+    case ROW_VFRLIMIT: return T_VFRLIMIT0 + (uint32_t)!!ngb_pc_setting(NGB_SET_VFRLIMIT);
     case ROW_MONITOR: return mon_text(ngb_pc_setting(NGB_SET_MONITOR));
     case ROW_MISSIONS:
     case ROW_ARCADE:
@@ -1201,6 +1217,8 @@ static int pc_value_change(int row, int delta)
         break;
     }
     case ROW_INTERP: ngb_pc_set_setting(45, (ngb_pc_setting(45) + (step > 0 ? 1 : 3)) % 4); break;
+    case ROW_FRAMERATE: ngb_pc_set_setting(NGB_SET_FRAMERATE, (ngb_pc_setting(NGB_SET_FRAMERATE) + (step > 0 ? 1 : 2)) % 3); break;
+    case ROW_VFRLIMIT: ngb_pc_set_setting(NGB_SET_VFRLIMIT, !ngb_pc_setting(NGB_SET_VFRLIMIT)); break;
     case ROW_AUDIOOUT: ngb_pc_set_setting(25, (ngb_pc_setting(25) + (step > 0 ? 1 : 2)) % 3); break;
     case ROW_QUICKSCALE: ngb_pc_set_setting(20, ngb_quick_scale_step(ngb_pc_setting(20), step)); break;
     case ROW_RENDER: {
@@ -1874,6 +1892,8 @@ static const uint8_t s_kind_setting[] = {
     [ROW_VOICEVOL]    = NGB_SET_VOICEVOL + 1,
     [ROW_TEXPACK]     = NGB_SET_TEXPACK + 1,
     [ROW_MONITOR]     = NGB_SET_MONITOR + 1,
+    [ROW_FRAMERATE]   = NGB_SET_FRAMERATE + 1,
+    [ROW_VFRLIMIT]    = NGB_SET_VFRLIMIT + 1,
 };
 /* Default Settings on one of our pages: its settings as at the first start */
 static void pc_page_defaults(int page)
@@ -2459,6 +2479,7 @@ loc_0021F598: ;
     MEMF(esp + 0xD0) = xmm0.f[0]; /* movss */
     g_ebp = ebp; /* frame stays current across calls */
     g_seh_ebp = ebp;
+    ngb_menu_text_cut(edx, 162);             /* PC: a long value (a monitor's name) ran past the row's end */
     PUSH32(esp, 0x0021F5BCu); RECOMP_ABI_CALL(0x001E6D30u, sub_001E6D30); /* call 0x001E6D30 */
 
 loc_0021F5BC: ;
@@ -2551,7 +2572,8 @@ void sub_00220870(void)
                                            D_LOCK & 0xFFFF, D_FOV & 0xFFFF, D_BOSS & 0xFFFF, D_MENUASPECT & 0xFFFF,
                                            D_SKIPDEATH & 0xFFFF, D_AUTOCHAPTER & 0xFFFF, D_AUTOGUARD & 0xFFFF,
                                            D_KEEP60 & 0xFFFF, D_GPUDRV & 0xFFFF, D_INSTANT & 0xFFFF, D_TEXPACK & 0xFFFF,
-                                           D_SAVE_IMPORT & 0xFFFF, D_SAVE_EXPORT & 0xFFFF, D_MONITOR & 0xFFFF };
+                                           D_SAVE_IMPORT & 0xFFFF, D_SAVE_EXPORT & 0xFFFF, D_MONITOR & 0xFFFF,
+                                           D_FRAMERATE & 0xFFFF, D_VFRLIMIT & 0xFFFF };
     RECOMP_ENTRY(0x00220870u);
     uint32_t out = ecx;
     uint32_t level = MEM16(0x8DE430), tab = MEM16(0x8DE4CC), row = MEM16(0x8DE468);

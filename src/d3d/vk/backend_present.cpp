@@ -392,7 +392,7 @@ void VulkanBackend::Present(const Surface& front) {
                 GammaCopy(t->img, d, bars, bars_y);
                 Barrier(d, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
                 show = &d;
-                display_next_ = (display_next_ + 1) % (hold_ ? 8 : 3);
+                display_next_ = (display_next_ + 1) % DisplayRing();
             } else if (d.image) {
                 EndRendering();
                 Barrier(t->img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
@@ -405,7 +405,7 @@ void VulkanBackend::Present(const Surface& front) {
                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
                 Barrier(d, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
                 show = &d;
-                display_next_ = (display_next_ + 1) % (hold_ ? 8 : 3);
+                display_next_ = (display_next_ + 1) % DisplayRing();
             }
         }
     }

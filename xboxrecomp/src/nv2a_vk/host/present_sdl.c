@@ -453,7 +453,9 @@ static void fps_track(void)
          * pictures are presented as the title hands them over, often before their flip lands at the next tick,
          * and counting flips at presents then took two as one (#288: 55 while the title made 60 and the screen
          * got 60). */
-        if (__atomic_exchange_n(&s_interp_seen, 0, __ATOMIC_RELAXED) || pics) {
+        const double game_fps = frames / secs;
+        const int interp = __atomic_exchange_n(&s_interp_seen, 0, __ATOMIC_RELAXED);
+        if (interp || pics) {
             count = pics;
             if (pics && from_us && shown_us > from_us)
                 secs = (shown_us - from_us) / 1e6;   /* that many pictures, from the last one counted to the newest */
@@ -465,8 +467,11 @@ static void fps_track(void)
         }
         double fps = count / secs;
         pthread_mutex_lock(&s_fps_text_mu);
-        snprintf(s_fps_text, sizeof s_fps_text, "%.0f FPS  %.1f ms  max %.1f",
-                 fps, count ? secs * 1000.0 / count : 0.0, worst);
+        char own[16] = "";   /* interpolating: the game's own frames after the pictures shown, "165 FPS (60)" */
+        if (interp)
+            snprintf(own, sizeof own, " (%.0f)", game_fps);
+        snprintf(s_fps_text, sizeof s_fps_text, "%.0f FPS%s  %.1f ms  max %.1f",
+                 fps, own, count ? secs * 1000.0 / count : 0.0, worst);
         pthread_mutex_unlock(&s_fps_text_mu);
         /* NV2A_FPS_LOG=1: to stderr; NV2A_FPS_LOG=<path>: appended to that
          * file (where stderr is hard to reach, e.g. a Steam launch). */
@@ -1389,19 +1394,15 @@ void nv2a_display_name(int i, char *out, size_t n)
     pthread_mutex_unlock(&s_disp_mu);
 }
 
-/* A display's name short enough for a menu row (#197). The maker is dropped when the model repeats it ("Dell Inc.
- * DELL G2724D": "DELL G2724D"); else company words are ("Samsung Electric Company Odyssey G9": "Samsung Odyssey G9"),
- * and if it is still too long the maker too, the model being what tells two apart ("Odyssey G9"). Then at most max
- * characters, "..." ending one cut short. */
-void nv2a_display_short_name(int i, char *out, size_t n, int max)
+/* A display's name for a menu row (#197), the maker said once ("Dell Inc. DELL G2724D": "DELL G2724D") and without
+ * company words ("Samsung Electric Company Odyssey G9": "Samsung Odyssey G9"). The menus cut what is too wide. */
+void nv2a_display_short_name(int i, char *out, size_t n)
 {
     static const char *const filler[] = { "inc", "inc.", "co", "co.", "corp", "corp.", "corporation", "company", "ltd",
                                           "ltd.", "electronics", "electric", "technologies", "technology", "display",
                                           "displays", "international", "group", "limited", "consumer", NULL };
     char full[64], buf[64];
     nv2a_display_name(i, full, sizeof full);
-    if (max < 4)
-        max = 4;
     const char *p = full;
     size_t w = strcspn(full, " ");                       /* the first word, again later as a word of its own */
     if (w > 0 && full[w])
@@ -1410,7 +1411,7 @@ void nv2a_display_short_name(int i, char *out, size_t n, int max)
                 p = q + 1;
                 break;
             }
-    if (p == full && (int)strlen(full) > max) {
+    if (p == full) {
         /* the words kept: all but the company words */
         buf[0] = 0;
         int words = 0;
@@ -1431,17 +1432,8 @@ void nv2a_display_short_name(int i, char *out, size_t n, int max)
             t += len;
         }
         p = words ? buf : full;                          /* (a name of company words only: as it is) */
-        if ((int)strlen(buf) > max && words > 1)         /* the maker left out: the model stays */
-            p = strchr(buf, ' ') + 1;
     }
-    if ((int)strlen(p) <= max) {
-        snprintf(out, n, "%s", p);
-        return;
-    }
-    int k = max - 3;
-    while (k > 0 && p[k - 1] == ' ')
-        k--;
-    snprintf(out, n, "%.*s...", k, p);
+    snprintf(out, n, "%s", p);
 }
 
 /* the display index for s_monitor, or -1: the desktop's choice, or one not there now */

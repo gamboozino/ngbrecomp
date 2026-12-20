@@ -138,6 +138,63 @@ static int text_log(void)
     return on;
 }
 
+/* A text struct's box as the game measures it (x, y, width, height), with `str` for its text. On a copy: the
+ * measurer writes to its struct. */
+static int measure(uint32_t st, uint32_t str, float r[4])
+{
+    if (!s_scratch && !(s_scratch = xbox_HeapAlloc(0x80, 16)))
+        return 0;
+    memcpy((void *)XBOX_PTR(s_scratch), (void *)XBOX_PTR(st), 0x60);
+    MEM32(s_scratch + 0x10) = str;
+    uint32_t sv_eax = eax, sv_ecx = ecx, sv_edx = edx, sv_ebx = ebx, sv_esi = esi,
+             sv_edi = edi, sv_esp = esp, sv_ebp = g_ebp, sv_seh = g_seh_ebp;
+    PUSH32(esp, s_scratch);
+    PUSH32(esp, s_scratch + 0x60);
+    PUSH32(esp, 0);
+    menu_text();
+    for (int i = 0; i < 4; i++)
+        r[i] = MEMF(s_scratch + 0x60 + 4 * i);
+    eax = sv_eax; ecx = sv_ecx; edx = sv_edx; ebx = sv_ebx; esi = sv_esi; edi = sv_edi;
+    esp = sv_esp; g_ebp = sv_ebp; g_seh_ebp = sv_seh;
+    return 1;
+}
+
+/* See menu_mouse.h. The cut texts are kept: a menu draws the same one every frame. Game thread. */
+void ngb_menu_text_cut(uint32_t st, float max)
+{
+    enum { KEPT = 8, LEN = 80 };
+    static struct { char from[LEN]; float max; uint32_t va; } kept[KEPT];
+    static unsigned next;
+    uint32_t str = MEM32(st + 0x10);
+    float r[4];
+    char from[LEN];
+    size_t n = 0;
+    if (!str || MEM32(st + 0x38) >= 3 || !measure(st, str, r) || !(r[2] > max))
+        return;
+    while (n < LEN - 1 && (from[n] = (char)MEM8(str + (uint32_t)n)))
+        n++;
+    from[n] = 0;
+    for (int i = 0; i < KEPT; i++)
+        if (kept[i].va && kept[i].max == max && !strcmp(kept[i].from, from)) {
+            MEM32(st + 0x10) = kept[i].va;
+            return;
+        }
+    unsigned k = next++ % KEPT;
+    if (!kept[k].va && !(kept[k].va = xbox_HeapAlloc(LEN + 4, 4)))
+        return;
+    memcpy(kept[k].from, from, sizeof from);
+    kept[k].max = max;
+    char *to = (char *)XBOX_PTR(kept[k].va);
+    do {
+        if (n) n--;
+        while (n && (from[n - 1] == ' ' || from[n - 1] == '.'))   /* (no space before the dots, nor more than three) */
+            n--;
+        memcpy(to, from, n);
+        memcpy(to + n, "...", 4);
+    } while (n && measure(st, kept[k].va, r) && r[2] > max);
+    MEM32(st + 0x10) = kept[k].va;
+}
+
 static void record_text(uint32_t st, uint32_t caller)
 {
     uint32_t str = MEM32(st + 0x10);
@@ -146,20 +203,10 @@ static void record_text(uint32_t st, uint32_t caller)
             fprintf(stderr, "[TEXTLOG] %08X skipped: str %08X f%u\n", caller, str, MEM32(st + 0x38));
         return;
     }
-    if (!s_scratch && !(s_scratch = xbox_HeapAlloc(0x80, 16)))
+    float r[4];
+    if (!measure(st, str, r))
         return;
-    /* Measure on a copy: the measurer writes to its struct. */
-    memcpy((void *)XBOX_PTR(s_scratch), (void *)XBOX_PTR(st), 0x60);
-    uint32_t sv_eax = eax, sv_ecx = ecx, sv_edx = edx, sv_ebx = ebx, sv_esi = esi,
-             sv_edi = edi, sv_esp = esp, sv_ebp = g_ebp, sv_seh = g_seh_ebp;
-    PUSH32(esp, s_scratch);
-    PUSH32(esp, s_scratch + 0x60);
-    PUSH32(esp, 0);
-    menu_text();
-    float rx = MEMF(s_scratch + 0x60), ry = MEMF(s_scratch + 0x64);
-    float rw = MEMF(s_scratch + 0x68), rh = MEMF(s_scratch + 0x6C);
-    eax = sv_eax; ecx = sv_ecx; edx = sv_edx; ebx = sv_ebx; esi = sv_esi; edi = sv_edi;
-    esp = sv_esp; g_ebp = sv_ebp; g_seh_ebp = sv_seh;
+    float rx = r[0], ry = r[1], rw = r[2], rh = r[3];
     if (!(rw > 0 && rh > 0) || rw > 720 || rh > 200) {
         if (text_log())
         {

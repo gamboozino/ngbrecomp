@@ -50,8 +50,8 @@ void nv2a_window_set_monitor(int monitor);
 /* The displays (up to 8), as last read on the window's thread; their names. Any thread. */
 int nv2a_display_count(void);
 void nv2a_display_name(int i, char *out, size_t n);
-/* its name cut to max characters for a menu row (the maker's name left out when the model repeats it) */
-void nv2a_display_short_name(int i, char *out, size_t n, int max);
+/* its name for a menu row: the maker said once, no company words */
+void nv2a_display_short_name(int i, char *out, size_t n);
 /* The window as it is now: 0 window, 1 fullscreen, 2 borderless (as nv2a_window_create), and its size
  * when windowed (left alone otherwise); -1 with no window. */
 int nv2a_window_mode(int *width, int *height);

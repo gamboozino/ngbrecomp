@@ -2004,7 +2004,7 @@ void VulkanBackend::Dump(Target& t, const char* name) {
         std::snprintf(path, sizeof(path), "%s/%s.ppm", dump_dir_.c_str(), name);
     else
         std::snprintf(path, sizeof(path), "%s/frame_%05u%s.ppm", dump_dir_.c_str(), presents_,
-                      !replay_ ? "" : replay_index_ == 1 ? "i" : replay_index_ == 2 ? "i2" : "i3");
+                      !replay_ ? "" : replay_index_ == 1 ? "i" : replay_index_ == 2 ? "i2" : replay_index_ == 3 ? "i3" : "i4");
     if (FILE* f = std::fopen(path, "wb")) {
         std::fprintf(f, "P6\n%u %u\n255\n", t.img.w, t.img.h);
         const uint8_t* p = static_cast<const uint8_t*>(info.pMappedData);

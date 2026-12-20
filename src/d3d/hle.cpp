@@ -532,6 +532,15 @@ bool Before(int fn, Call c) {
 // after the recompiled body: what it made
 bool g_interp_env = false;   // NGB_INTERP given: over the setting, for the whole run
 
+// The pictures made between the game's frames (gpu::g_interp): Display > Frame Rate's (setting 65: 1 120 FPS (Fixed), one
+// between frames; 2 Variable, up to its VFR FPS Limit, setting 66), else Frame Interpolation's (45). The menus let only
+// one of the two be on.
+int WantedInterp() {
+    gpu::g_vfr_cap.store(ngb_pc_setting(66) == 1 ? 120 : 0, std::memory_order_relaxed);
+    const int rate = ngb_pc_setting(65);
+    return rate == 2 ? 4 : rate == 1 ? 3 : ngb_pc_setting(45);
+}
+
 // Graphics > Frame Interpolation, followed at each Swap (no restart): the recording (threaded.cpp) switches it at
 // its frame's end. Without the Multithreaded Renderer there is no recording to replay: one is made here, at the
 // frame's end, and kept for the run (turned off, the pictures between frames stop at once).
@@ -539,9 +548,12 @@ void InterpFollow() {
     if (g_interp_env) return;
     static const char* flip = std::getenv("NGB_DEBUG_INTERP_FLIP");   // test: the setting flipped when <file> appears
     if (flip && std::remove(flip) == 0) {
-        ngb_pc_set_setting(45, (ngb_pc_setting(45) + 1) % 4);   // (Off, Full Rate, Half Rate, 2x in turn)
+        static int at;   // (Off, Full Rate, Half Rate, 2x, then Frame Rate's 120 FPS and Variable, in turn)
+        at = (at + 1) % 6;
+        ngb_pc_set_setting(65, at > 3 ? at - 3 : 0);
+        ngb_pc_set_setting(45, at > 3 ? 0 : at);
     }
-    int want = ngb_pc_setting(45);
+    int want = WantedInterp();
     if (want == gpu::g_interp.load(std::memory_order_relaxed)) return;
     if (want != 0 && g_backend && !__atomic_load_n(&ngb_render_threaded, __ATOMIC_RELAXED)) {
         const char* thread = std::getenv("NGB_D3D_THREAD");
@@ -627,7 +639,7 @@ void Start() {
     // Graphics > Frame Interpolation (or NGB_INTERP=1 or 0 over it) needs the recording: it turns it on as well
     const char* thread = std::getenv("NGB_D3D_THREAD");
     const char* interp = std::getenv("NGB_INTERP");
-    gpu::g_interp = interp ? std::clamp(std::atoi(interp), 0, 3) : ngb_pc_setting(45);   // (NGB_INTERP=n: that mode)
+    gpu::g_interp = interp ? std::clamp(std::atoi(interp), 0, 4) : WantedInterp();   // (NGB_INTERP=n: that mode, 4 Variable)
     g_interp_env = interp != nullptr;
     if (g_backend && (thread ? std::strcmp(thread, "0") != 0 : ngb_pc_setting(30) != 0 || gpu::g_interp != 0)) {
         g_backend = gpu::CreateThreadedBackend(std::move(g_backend));

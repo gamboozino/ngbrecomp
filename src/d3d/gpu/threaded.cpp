@@ -24,8 +24,10 @@
 #include <thread>
 #include <tuple>
 
+#include "vfr_pace.h"
 #include "platform/vcpu.h"   // the title's wait for a frame gives the virtual CPU away meanwhile
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "gpu/backend.h"
@@ -592,7 +594,9 @@ private:
                 queue_.pop_front();
             }
             uint64_t t0 = g_pace_on ? PaceNowUs() : 0;
+            const int64_t drawn_from = interp_ ? nv2a_present_now_us() : 0;
             ExecuteBatch(*b);
+            if (drawn_from) draw_us_ += nv2a_present_now_us() - drawn_from;
             if (g_pace_on) {
                 uint64_t t1 = PaceNowUs(), lat = b->handed_us ? t1 - b->handed_us : 0;
                 g_pace.batches++;
@@ -664,6 +668,7 @@ private:
         // shown in turn: the replay's picture (between the last frame and this one) now, this frame's half the
         // time between the game's frames later
         int64_t now = nv2a_present_now_us();
+        const int64_t draw_us = std::exchange(draw_us_, 0);
         if (last_frame_us_) {
             double dt = double(now - last_frame_us_);
             if (dt > 4000 && dt < 100000) frame_us_ += (dt - frame_us_) * 0.1;
@@ -672,7 +677,13 @@ private:
         // pictures a frame, by the setting and the display (as NG2's): Full Rate one each refresh, Half Rate each
         // second one (each one below 120 Hz), 2x two; four at most. NGB_INTERP_ANY_HZ=1: 2x's two on any display.
         int hz = nv2a_present_refresh_hz();
-        int k = Pictures(g_interp.load(std::memory_order_relaxed), hz);
+        const int mode = g_interp.load(std::memory_order_relaxed);
+        int k = Pictures(mode, hz);
+        // Variable: as many as the display shows (or NGB_VFR_CAP=<fps>), whatever that is over 60
+        const double rate = mode == 4 ? VfrRate(hz) : 0;
+        const bool vfr = rate > 0;
+        if (vfr) k = VfrPace::kMost + 1;
+        if (!vfr) pace_.Reset();
         if (k != pictures_) {
             pictures_ = k;
             inner_->Pictures(k);
@@ -680,7 +691,10 @@ private:
         }
         bool whole = !tape_broken_;
         tape_broken_ = false;
-        if (Match() && k > 1 && whole) {
+        const bool paired = Match();
+        if (vfr) {
+            Variable(now, rate, paired && whole, draw_us);
+        } else if (paired && k > 1 && whole) {
             // the first between now, the others and the frame's own each 1/k of the frame later
             int64_t base = 0, step = int64_t(frame_us_ / k);
             for (int i = 1; i < k; i++) {
@@ -718,6 +732,71 @@ private:
             std::fprintf(stderr, "[INTERP] off\n");
         }
     }
+    // Ahead, the camera's turn getting faster or slower goes on doing so: taken as even, each frame's first picture had
+    // to make up for what the last one's were off by, and a turn's steps were uneven by half as much again. How much the
+    // turn grew in this frame, the less of it and the frame before's growth (one alone can be a hitch, or the stick
+    // let go), as a part; then t along the curve through the last three frames rather than the line through two.
+    std::array<float, 3> cam_turn_{}, cam_turn_was_{};   // the camera's turn in this frame and the last, its axis by its sine
+    float grew_was_ = 0, grows_ = 0;
+    void NoteTurn(bool ok) {
+        float was2 = 0, dot = 0, grew = 0;
+        for (size_t k = 0; k < 3; k++) was2 += cam_turn_was_[k] * cam_turn_was_[k], dot += cam_turn_was_[k] * cam_turn_[k];
+        if (ok && was2 > 1e-6f) grew = std::clamp(dot / was2 - 1, -0.35f, 0.35f);   // (over 0.06 degrees)
+        grows_ = grew * grew_was_ <= 0 ? 0 : std::fabs(grew) < std::fabs(grew_was_) ? grew : grew_was_;
+        grew_was_ = grew;
+        cam_turn_was_ = ok ? cam_turn_ : std::array<float, 3>{};
+        cam_turn_ = {};
+    }
+    // Variable (vfr_pace.h): this frame's pictures at the times it gives. One without a pair to go between (a cut, a
+    // menu, a frame held) shown as it is at each of them, so the display's rate stays.
+    void Variable(int64_t now, double rate, bool paired, int64_t draw_us) {
+        VfrPace::Shot shots[VfrPace::kMost];
+        pace_.Before(double(nv2a_present_now_us() - now));
+        pace_.Draw(double(draw_us));
+        // (NGB_VFR_AHEAD=0..1: how far ahead, in the game's frames; 0.75 is a delay under Full Rate's, at what the
+        // camera, measured turning with the stick, is off by a sixth of a degree in one frame of twenty)
+        static const double ahead = [] { const char* e = std::getenv("NGB_VFR_AHEAD"); return e ? std::atof(e) : 0.75; }();
+        pace_.Ahead(ahead);
+        const int n = pace_.Frame(now, rate, shots);
+        int64_t own[VfrPace::kMost];
+        int owns = 0, made = 0;
+        for (int i = 0; i < n; i++) {
+            if (!paired || shots[i].t == 1.0f) {
+                own[owns++] = shots[i].at;
+                continue;
+            }
+            interp_t_ = fixed_t_ >= 0 ? fixed_t_ : shots[i].t + (ahead > 0 ? grows_ * (shots[i].t - 1) * shots[i].t / 2 : 0);
+            inner_->ReplayShowAt(shots[i].at);
+            inner_->ReplayIndex(++made);
+            const int64_t from = nv2a_present_now_us();
+            Replay();
+            const int64_t done = nv2a_present_now_us();
+            pace_.Cost(double(done - from));
+            if (done > shots[i].at) vfr_late_++;
+        }
+        inner_->ReplayShowAt(0);
+        inner_->ShowHeldAt(own, owns);
+        if (paired) inner_->ReplaysMade(made, pace_.most());
+        else inner_->ReplaySkipped();
+        vfr_shown_ += uint32_t(n);
+        if (interp_log_ && ++vfr_frames_ % 300 == 0) {
+            std::fprintf(stderr, "[VFR] %u pictures in 300 frames (%.2f ms apart) for %.1f a second: %u late, each slot %d, "
+                         "one costs %.2f ms, the frame %.2f, whole %.2f ms after\n", vfr_shown_, pace_.period() / 1000, rate, vfr_late_,
+                         pace_.divide(), pace_.cost() / 1000, pace_.draw() / 1000, pace_.delay() / 1000);
+            vfr_shown_ = vfr_late_ = 0;
+        }
+    }
+    // the pictures a second Variable makes: the display's, or the limit; 0 none (the display not known yet, or near 60)
+    static double VfrRate(int hz) {
+        static const int env = [] { const char* e = std::getenv("NGB_VFR_CAP"); return e ? std::atoi(e) : 0; }();
+        const int cap = env > 0 ? env : g_vfr_cap.load(std::memory_order_relaxed);
+        const int rate = std::min(cap > 0 ? std::min(cap, hz) : hz, 60 * VfrPace::kMost);   // (above: 240, four a frame)
+        return rate >= 70 ? rate : 0;
+    }
+    VfrPace pace_;
+    int64_t draw_us_ = 0;   // this frame's own drawing so far
+    uint32_t vfr_frames_ = 0, vfr_shown_ = 0, vfr_late_ = 0;   // (NGB_INTERP_LOG)
+
     void Replay() {
         State now = state_;
         std::unordered_map<uint32_t, HeaderCopy> heads = headers_;
@@ -825,7 +904,12 @@ private:
             for (int j = 0; j < 4; j++) out[size_t(i * 4 + j)] = float(a[i][j + 4]);
         return true;
     }
-    // A matrix part of the way (t) from a to b. A world or view matrix (rows: its axes, scaled, then its place)
+    // t past 1 for a step: whole for one up to `most`, less the larger it is.
+    static float Carried(float t, float step, float most) {
+        return t > 1 && step > most ? 1 + (t - 1) * most / step : t;
+    }
+    static constexpr float kCarriedTurn = 0.26f;   // 15 degrees
+    // A matrix part of the way (t) from a to b, or past it (t over 1). A world or view matrix (rows: its axes, scaled, then its place)
     // turned along the arc, its scale and place lerped: lerped number by number, one turned far in a frame
     // (Ryu's limbs in a flip) shrank toward nothing, half-way through a half turn to a point (and its lighting,
     // by the inverse, blew up white). kind: 0 number by number (a projection), 1 a world (row 3 its place), 2 a
@@ -833,10 +917,22 @@ private:
     // with a row flipped and back; a sheared matrix, or one with no size, number by number.
     static void LerpMatrix(const std::array<float, 16>& a, const std::array<float, 16>& b, float t, int kind,
                            std::array<float, 16>& out) {
+        float turn = t;   // (the turn's and the scale's; the place always goes by t, or pieces part at their joints)
         auto plain = [&] {
-            for (size_t e = 0; e < 16; e++) out[e] = a[e] == b[e] ? b[e] : a[e] + (b[e] - a[e]) * t;
+            for (size_t e = 0; e < 16; e++) out[e] = a[e] == b[e] ? b[e] : a[e] + (b[e] - a[e]) * (e < 12 ? turn : t);
         };
         if (!kind || a == b) return plain();
+        // Carried on, a thing that shrinks or grows sharply stays the size it is now: one put away by a scale of 0
+        // came back inside out, its scale below 0.
+        if (t > 1 && kind != 2)
+            for (size_t r = 0; r < 12; r += 4) {
+                const float was = a[r] * a[r] + a[r + 1] * a[r + 1] + a[r + 2] * a[r + 2];
+                const float now = b[r] * b[r] + b[r + 1] * b[r + 1] + b[r + 2] * b[r + 2];
+                if (now < was * 0.6f || now > was * 1.7f) {   // (squared: by about a quarter)
+                    turn = 1;
+                    return plain();
+                }
+            }
         bool same3 = true;   // (only the place moved: number by number is exact for a world)
         for (size_t r = 0; r < 3; r++)
             for (size_t c = 0; c < 3; c++) same3 = same3 && a[r * 4 + c] == b[r * 4 + c];
@@ -895,17 +991,20 @@ private:
             d = -d;
             for (float& v : qb) v = -v;
         }
+        // Carried on past this frame: a piece turned far in it (a sword's swing, a limb in a flip) goes on only a
+        // little, as it would grow (number by number) or swing past where it stops.
+        if (t > 1) turn = Carried(t, 2 * std::acos(std::min(d, 1.0f)), kCarriedTurn);
         // A world turned less than 60 degrees: number by number after all. Lerped, a point two pieces share in both
         // frames (a shoulder's seam) stays shared; turned along their arcs, the pieces parted by a sliver and the
         // seam showed through (#226). Past 60 degrees the lerp shrinks the piece (to nothing at a half turn, and
         // its lighting, by the inverse, white): the turn then. (The view, one for every draw, always turned.)
         if (kind == 1 && d > 0.8660254f) return plain();
         if (kind == 3) kind = 1;   // (a test: a world always turned)
-        float wa = 1 - t, wb = t;
+        float wa = 1 - turn, wb = turn;
         if (d < 0.9995f) {
             float th = std::acos(std::min(d, 1.0f)), sn = std::sin(th);
-            wa = std::sin((1 - t) * th) / sn;
-            wb = std::sin(t * th) / sn;
+            wa = std::sin((1 - turn) * th) / sn;
+            wb = std::sin(turn * th) / sn;
         }
         float n = 0;
         for (int k = 0; k < 4; k++) {
@@ -918,7 +1017,7 @@ private:
                             2 * (x * y + w * z),     1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
                             2 * (x * z - w * y),     2 * (y * z + w * x),     1 - 2 * (x * x + y * y)};
         for (int r = 0; r < 3; r++) {
-            float sc = sa[r] + (sb[r] - sa[r]) * t;
+            float sc = sa[r] + (sb[r] - sa[r]) * turn;
             for (int c = 0; c < 3; c++) out[size_t(r * 4 + c)] = m[r * 3 + c] * sc;
             out[size_t(r * 4 + 3)] = a[size_t(r * 4 + 3)] + (b[size_t(r * 4 + 3)] - a[size_t(r * 4 + 3)]) * t;
         }
@@ -1795,6 +1894,11 @@ private:
                     n1 += f1[k] * f1[k];
                 }
                 move = std::sqrt(move);
+                if (n0 > 0 && n1 > 0) {
+                    const float n = std::sqrt(n0 * n1);
+                    cam_turn_ = {(f0[1] * f1[2] - f0[2] * f1[1]) / n, (f0[2] * f1[0] - f0[0] * f1[2]) / n,
+                                 (f0[0] * f1[1] - f0[1] * f1[0]) / n};
+                }
                 float dot = f0[0] * f1[0] + f0[1] * f1[1] + f0[2] * f1[2];
                 turn = n0 > 0 && n1 > 0 ? dot / std::sqrt(n0 * n1) : 1;
                 cam_was_ = &prev_draws_[size_t(match_[size_t(at)])];
@@ -1861,6 +1965,7 @@ private:
             }
             if (same) ok = false;
         }
+        NoteTurn(ok);
         if (!ok) interp_skipped_++;
         if (move > move_max_) move_max_ = move;
         interp_frames_++;
@@ -1881,7 +1986,7 @@ private:
         if (interp_log_ && i < cur_draws_.size() && VertexHash(c.b, c.c, c.d ? data : nullptr) != cur_draws_[i].vhash)
             vchanged_++;
         int32_t j = i < match_.size() ? match_[i] : -1;
-        if (interp_t_ >= 1.0f) {
+        if (interp_t_ == 1.0f) {
             inner_->Draw(state_, c.a, c.b, c.c, c.d ? data : nullptr);
             return;
         }
@@ -1909,7 +2014,7 @@ private:
         const InterpDraw& was = prev_draws_[size_t(j)];
         const InterpDraw& now = cur_draws_[i];
         const float t = interp_t_;
-        auto lerp = [t](float a, float b) { return a == b ? b : a + (b - a) * t; };
+        auto lerp = [t](float a, float b) { return a == b ? b : a + (b - a) * t; };   // (t past 1: carried on)
         // NGB_INTERP_DBG (tests): 1 vertex shader constants as now, 2 the view number by number, 4 worlds number
         // by number, 8 fixed-function draws' worlds as now, 16 texture matrices as now, 32 worlds always turned
         // (128 blended draws' worlds as now, 256 the others'; 512 CPU-moved meshes as now, 1024 no pairs by
@@ -1933,8 +2038,22 @@ private:
         }
         // (a program dividing by a vertex's value: its constants as now, Divides)
         if (now.vs && !(dbg_ & 1) && (!now.divides || (dbg_ & 8192)))
-            for (size_t r = 0; r < 192; r++)
-                for (size_t e = 0; e < 4; e++) state_.vsc[r][e] = lerp(was.c[r][e], now.c[r][e]);
+            for (size_t r = 0; r < 192; r++) {
+                const auto& a = was.c[r];
+                const auto& b = now.c[r];
+                if (a == b) {
+                    state_.vsc[r] = b;
+                    continue;
+                }
+                float u = t;
+                if (t > 1) {   // (carried on no further than a world is, LerpMatrix: a bone's row, or one switched on. By
+                               // its turn, the fourth its place: a camera's changes much in a small turn)
+                    float size = 0, step = 0;
+                    for (size_t e = 0; e < 3; e++) size += b[e] * b[e], step += (b[e] - a[e]) * (b[e] - a[e]);
+                    u = Carried(t, std::sqrt(step), kCarriedTurn * std::sqrt(size));
+                }
+                for (size_t e = 0; e < 4; e++) state_.vsc[r][e] = a[e] == b[e] ? b[e] : a[e] + (b[e] - a[e]) * (e < 3 ? u : t);
+            }
         // texture matrices. Only its place moved (a scroll, or a sprite sheet's next cell): the short way across a
         // wrap when the step is small, else as now (the next cell). Anything else (a shadow's projection, which
         // follows the camera: left as now, the shadow slid over the ground lerped under it) number by number.
@@ -2130,7 +2249,7 @@ private:
     int Pictures(int mode, int hz) const {
         if (any_hz_) return mode ? 2 : 1;
         // (whole refreshes a frame, rounded down: more pictures than refreshes held the presents up)
-        if (mode <= 0 || hz < 118) return 1;   // (not known yet, or below 120 Hz: none between)
+        if (mode <= 0 || mode == 4 || hz < 118) return 1;   // (not known yet, or below 120 Hz: none between)
         int most = std::clamp(int(hz / 60.0 + 0.05), 1, 4);
         if (mode == 3) return std::min(2, most);
         int div = mode == 2 ? std::min(most, 2) : 1;
@@ -2167,6 +2286,7 @@ private:
 }  // namespace
 
 std::atomic<int> g_interp{0};
+std::atomic<int> g_vfr_cap{0};
 
 std::unique_ptr<Backend> CreateThreadedBackend(std::unique_ptr<Backend> inner) {
     const char* e = std::getenv("NGB_D3D_THREAD");

@@ -30,6 +30,8 @@ typedef struct NgbSettings {
     int show_hud;           /* the in-play HUD (src/hud.c, #80) */
     int hud_style;          /* Display > HUD Style: 0 as the game draws it, 1 Compact (src/d3d/vk/backend.cpp, #121) */
     int talisman;           /* Gameplay > Talisman of Rebirth: 1 used as Ryu dies (the game's), 0 never (src/cheats.c) */
+    int frame_rate;         /* Display > Frame Rate: 0 60 FPS, 1 120 FPS (Fixed), 2 Variable (VFR); excludes frame_interp */
+    int vfr_fps_limit;      /* Display > VFR FPS Limit: 0 Match Refresh, 1 120 FPS */
     int frame_interp;       /* Graphics > Frame Interpolation (src/d3d/gpu/threaded.cpp, #226): 0 off, 1 Full Rate, 2 Half Rate, 3 2x */
     int text_language;      /* settings.ini text_language (no menu, #236): 0 auto (the system's language), 1 English, 2 Japanese */
     int bow_crosshair;      /* Gameplay > Bow Crosshair: a dot in the middle while aiming a bow in first person (src/camera.c, #228) */

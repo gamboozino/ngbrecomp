@@ -56,7 +56,8 @@ release** (NTSC-U, title ID `5443000D`) and checks for it.
 - Sound mixed on the PC: positional 3D sound, the console's room reverb, and 5.1 surround on a 5.1 or
   7.1 output
 - Smooth frame pacing and low input latency; shaders prepared in the background
-- Frame Interpolation (experimental): higher frame rates while the game logic stays at 60 Hz
+- Frame Rate (experimental): 120 FPS, or Variable for the display's own rate (144, 165 Hz...), while the game logic
+  stays at 60 Hz; or Frame Interpolation
 - Keep 60 FPS (Display, off by default): the scenes the game itself drops to 30 FPS shown at 60, at the same speed
 
 ## Getting started
@@ -215,7 +216,9 @@ of the pause menu. Changes apply at once and are saved.
   Interpolation (experimental: pictures made between the game's 60 frames a second, for displays of 120 Hz
   and up; Full Rate, Half Rate or 2x); on Android, GPU Driver (Phone or Turnip) on an Adreno where both work
 - **Display**: aspect ratio (4:3, 16:9, 16:10, 21:9 which also fits phones from 18:9, 32:9), window size,
-  windowed / fullscreen / borderless, V-Sync (Off, Mailbox, FIFO, Adaptive), frame-rate counter, the HUD on
+  windowed / fullscreen / borderless, V-Sync (Off, Mailbox, FIFO, Adaptive), Frame Rate (experimental: 60 FPS,
+  120 FPS (Fixed) from 120 Hz, or Variable (VFR) from 70 Hz, up to its VFR FPS Limit; it turns Frame Interpolation
+  off, and Frame Interpolation turns it off), frame-rate counter, the HUD on
   or off, HUD Style (Normal, or Compact: smaller and closer to the corners), HUD Aspect (Stretched like the
   game's widescreen mode, or Corrected: the HUD in the shape it was drawn, where Stretched puts it), skip the
   warnings and intro movies

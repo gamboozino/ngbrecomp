@@ -231,6 +231,10 @@ void ngb_settings_load(NgbSettings *s)
             s->talisman = atoi(val) != 0;
         } else if (!strcmp(key, "frame_interpolation")) {
             s->frame_interp = atoi(val) < 0 ? 0 : atoi(val) > 3 ? 3 : atoi(val);   /* 0 off, 1 Full Rate, 2 Half Rate, 3 2x */
+        } else if (!strcmp(key, "frame_rate")) {
+            s->frame_rate = atoi(val) < 0 ? 0 : atoi(val) > 2 ? 2 : atoi(val);   /* 0 60 FPS, 1 120 FPS (Fixed), 2 Variable */
+        } else if (!strcmp(key, "vfr_fps_limit")) {
+            s->vfr_fps_limit = atoi(val) != 0;
         } else if (!strcmp(key, "text_language")) {
             s->text_language = !SDL_strncasecmp(val, "en", 2) ? 1 : !SDL_strncasecmp(val, "ja", 2) ? 2 : 0;   /* english, en, Japanese, ja... */
         } else if (!strcmp(key, "bow_crosshair")) {
@@ -308,6 +312,8 @@ void ngb_settings_load(NgbSettings *s)
         }
     }
     fclose(f);
+    if (s->frame_rate)
+        s->frame_interp = 0;   /* the two exclude each other: Frame Rate wins when a file has both */
     /* defaults 1 and 2 were builds between 0.9.39 and 0.9.40, never released, that had turned the Multithreaded
      * Renderer on and (1) made Console the Positional Audio default: both back */
     if (defaults == 1 || defaults == 2) {
@@ -394,6 +400,8 @@ void ngb_settings_save(const NgbSettings *s)
 #endif
     fprintf(f, "text_language = %s\n", s->text_language == 2 ? "japanese" : s->text_language == 1 ? "english" : "auto");
     fprintf(f, "frame_interpolation = %d\n", s->frame_interp);
+    fprintf(f, "frame_rate = %d\n", s->frame_rate);
+    fprintf(f, "vfr_fps_limit = %d\n", s->vfr_fps_limit);
     fprintf(f, "audio_output = %d\n", s->audio_output);
     fprintf(f, "quick_menu_freeze = %d\n", s->quick_menu_freeze);
     fprintf(f, "quick_menu_scale = %d\n", ngb_quick_scale_value(s->quick_menu_scale));

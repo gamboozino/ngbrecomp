@@ -94,8 +94,10 @@ public:
     virtual void SetReplay(bool) {}
     virtual void ReplaySkipped() {}   // a frame drawn without its replay (its targets fall behind)
     virtual void ReplayShowAt(int64_t /*at_us*/) {}   // the next replay's picture shown then (0 at once)
-    virtual void ReplayIndex(int) {}   // which of the frame's replays (1-3) the next is: each its own render targets
+    virtual void ReplayIndex(int) {}   // which of the frame's replays (1-4) the next is: each its own render targets
     virtual void Pictures(int) {}      // pictures a frame now (the game's and its replays')
+    // this frame's count, and the most a frame has now: the targets of those between follow the game's
+    virtual void ReplaysMade(int, int /*most*/) {}
     // while set, each frame's own picture is held after its present until ShowHeld (when to show it, the
     // presenter's microsecond clock; 0 at once)
     virtual void SetHold(bool) {}
@@ -103,6 +105,8 @@ public:
     // the held picture now and `again` more times, step_us apart: a frame without in-between pictures (a menu,
     // a cut) still shown at the display's rate, which on a variable-refresh display otherwise jumps (it flickers)
     virtual void ShowHeldRepeated(int /*again*/, int64_t /*step_us*/) { ShowHeld(0); }
+    // the held picture at each of n times (none: not shown at all, its replays were)
+    virtual void ShowHeldAt(const int64_t* /*at_us*/, int /*n*/) { ShowHeld(0); }
 
 private:
     uint32_t fence_ = 0;
@@ -115,7 +119,8 @@ inline bool g_init_retry = false;
 std::unique_ptr<Backend> CreateThreadedBackend(std::unique_ptr<Backend> inner);
 // Frame interpolation (Graphics > Frame Interpolation, NGB_INTERP): wanted or not, read by the recording at each
 // frame's end (src/d3d/hle.cpp sets it at each Swap)
-extern std::atomic<int> g_interp;   // 0 off, 1 Full Rate, 2 Half Rate, 3 2x
+extern std::atomic<int> g_interp;   // 0 off, 1 Full Rate, 2 Half Rate, 3 2x (Frame Rate's 120 FPS too), 4 Frame Rate's Variable (vfr_pace.h)
+extern std::atomic<int> g_vfr_cap;  // VFR FPS Limit: the most pictures a second with Variable, 0 the display's
 
 // perf diagnostic: the title's thread recording for the render thread, and waiting on it
 inline std::atomic<uint64_t> g_perf_capture_ns{0}, g_perf_wait_ns{0}, g_perf_waits{0};

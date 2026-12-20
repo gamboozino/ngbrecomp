@@ -21,6 +21,8 @@ int ngb_menu_up(void);
 int ngb_engine_row(void);
 int ngb_engine_rows(int *first);
 int ngb_pc_menu_scrolled(int *first);   /* src/pc_menu.c: a RECOMP SETTINGS page scrolled, its first row shown and how many */
+/* The text a menu is about to draw (the game's text struct) cut to `max` wide, "..." ending it, if it is wider. */
+void ngb_menu_text_cut(uint32_t st, float max);
 void ngb_menu_add_item(float x0, float y0, float x1, float y1, float bright,
                        uint32_t group, uint32_t id, int kind);
 

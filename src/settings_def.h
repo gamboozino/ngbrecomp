@@ -73,7 +73,9 @@ typedef enum NgbSettingId {
     NGB_SET_VOICEVOL        = 62,
     NGB_SET_TEXPACK         = 63,
     NGB_SET_MONITOR         = 64,
-    NGB_SET_COUNT           = 65
+    NGB_SET_FRAMERATE       = 65,
+    NGB_SET_VFRLIMIT        = 66,
+    NGB_SET_COUNT           = 67
 } NgbSettingId;
 
 /*
@@ -129,6 +131,8 @@ typedef enum NgbSettingId {
     X(NGB_SET_HUDASPECT,   "HUD Aspect",              "Corrected: the HUD in its own shape on a wide screen, not stretched across it.") \
     X(NGB_SET_TALISMAN,    "Talisman of Rebirth",     "Off: a Talisman of Rebirth is never used; at no health Ryu dies, the talismans kept.") \
     X(NGB_SET_CROSSHAIR,   "Bow Crosshair",           "On: a dot in the middle of the screen while aiming a bow in first person.") \
+    X(NGB_SET_FRAMERATE,   "Frame Rate",              "Experimental. Above the game's 60. 120 FPS: on 120 Hz and up. Variable: the display's rate, from 70 Hz.") \
+    X(NGB_SET_VFRLIMIT,    "VFR FPS Limit",           "The most pictures a second with Frame Rate on Variable.") \
     X(NGB_SET_INTERP,      "Frame Interpolation",     "Experimental. Pictures between the game's frames, on a 120 Hz or faster display.") \
     X(NGB_SET_SHURIKEN,    "Shuriken Icon",           "On: the HUD shows the Shuriken or Windmill Shuriken when one is equipped.") \
     X(NGB_SET_FOV,         "Field of View",           "How much the camera shows in play, from top to bottom. 50 is the game's own (Original); the cutscenes keep it.") \

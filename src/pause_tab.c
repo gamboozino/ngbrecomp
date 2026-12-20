@@ -41,7 +41,7 @@
 /* xboxrecomp nv2a_window.h (not on this target's include path): the displays, for the Monitor row (#197) */
 int nv2a_display_count(void);
 void nv2a_display_name(int i, char *out, size_t n);
-void nv2a_display_short_name(int i, char *out, size_t n, int max);
+void nv2a_display_short_name(int i, char *out, size_t n);
 
 #define MENU_TABLES 0x42A280      /* the menu engine's pages, by menu */
 #define PAUSE_PAGES 0x428E78      /* the pause menu's */
@@ -113,6 +113,8 @@ enum {
     S_VOICEVOL    = NGB_SET_VOICEVOL,
     S_TEXPACK     = NGB_SET_TEXPACK,
     S_MONITOR     = NGB_SET_MONITOR,
+    S_FRAMERATE   = NGB_SET_FRAMERATE,
+    S_VFRLIMIT    = NGB_SET_VFRLIMIT,
     S_DEFAULTS    = NGB_SET_COUNT,
     S_LOCKCHEATS,            /* not settings: a page's Default Settings, Cheats' Lock Cheats (A only) */
     S_COUNT
@@ -150,11 +152,11 @@ static signed char s_cat_rows[CATS][CAT_ROWS] = {   /* (GPU Driver taken out whe
     { S_RENDER, S_TEXTURE, S_MSAA, S_SHADOW, S_GLOW, S_LOADDETAIL, S_RTHREAD, S_TEXPACK, S_DEFAULTS, -1 },   /* -1 ends a page shorter than CAT_ROWS */
 #endif
 #ifdef __ANDROID__   /* (no Monitor: the phone's one screen) */
-    { S_ASPECT, S_WINDOW, S_DISPLAY, S_VSYNC, S_INTERP, S_KEEP60, S_FOV, S_FPS, S_HUD, S_HUDSTYLE, S_HUDASPECT, S_MENUASPECT, S_SKIP,   /* (Boss Names: not yet) */
-      S_DEFAULTS, -1 },
+    { S_ASPECT, S_WINDOW, S_DISPLAY, S_VSYNC, S_FRAMERATE, S_VFRLIMIT, S_INTERP, S_KEEP60, S_FOV, S_FPS, S_HUD, S_HUDSTYLE, S_HUDASPECT, S_MENUASPECT,
+      S_SKIP, S_DEFAULTS, -1 },   /* (Boss Names: not yet) */
 #else
-    { S_ASPECT, S_WINDOW, S_DISPLAY, S_MONITOR, S_VSYNC, S_INTERP, S_KEEP60, S_FOV, S_FPS, S_HUD, S_HUDSTYLE, S_HUDASPECT,
-      S_MENUASPECT, S_SKIP, S_DEFAULTS, -1 },
+    { S_ASPECT, S_WINDOW, S_DISPLAY, S_MONITOR, S_VSYNC, S_FRAMERATE, S_VFRLIMIT, S_INTERP, S_KEEP60, S_FOV, S_FPS, S_HUD,
+      S_HUDSTYLE, S_HUDASPECT, S_MENUASPECT, S_SKIP, S_DEFAULTS, -1 },
 #endif
     { S_MUSICVOL, S_SEVOL, S_VOICEVOL, S_POSAUDIO, S_AUDIOOUT, S_DEFAULTS, -1 },
     /* (no Talisman of Rebirth: equipped from the item page, src/talisman.c) */
@@ -253,13 +255,13 @@ static void value_text(int row, char *out, size_t n)
     case S_DISPLAY: snprintf(out, n, "%s", v == 2 ? "Borderless" : v ? "Fullscreen" : "Windowed"); break;
     case S_MONITOR: {   /* Auto, or the display's number and name (#197) */
         char name[64];
-        nv2a_display_short_name(v - 1, name, sizeof name, 14);   /* (a long name ran past the row) */
+        nv2a_display_short_name(v - 1, name, sizeof name);
         if (!v)
             snprintf(out, n, "Auto");
         else if (*name)
             snprintf(out, n, "%d: %s", v, name);
         else
-            snprintf(out, n, "%d (not connected)", v);
+            snprintf(out, n, "%d (unplugged)", v);
         break;
     }
     case S_VSYNC:   snprintf(out, n, "%s", ngb_vsync_name(v)); break;
@@ -277,6 +279,8 @@ static void value_text(int row, char *out, size_t n)
     case S_HUDSTYLE: snprintf(out, n, "%s", v ? "Compact" : "Original"); break;
     case S_GPUDRV: snprintf(out, n, "%s", v == 1 ? "Turnip" : "Phone"); break;
     case S_GLOW: snprintf(out, n, "%s", v == 3 ? "Off" : "On"); break;
+    case S_FRAMERATE: snprintf(out, n, "%s", v == 2 ? "Variable (VFR)" : v ? "120 FPS (Fixed)" : "60 FPS"); break;
+    case S_VFRLIMIT: snprintf(out, n, "%s", v ? "120 FPS" : "Match Refresh"); break;
     case S_INTERP: snprintf(out, n, "%s", v == 3 ? "2x" : v == 2 ? "Half Rate" : v ? "Full Rate" : "Off"); break;
     case S_HUDASPECT:
     case S_MENUASPECT: snprintf(out, n, "%s", v ? "Corrected" : "Stretched"); break;
@@ -368,6 +372,12 @@ static void change(int row, int step)
         break;
     case S_INTERP:
         ngb_pc_set_setting(row, (v + (step > 0 ? 1 : 3)) % 4);
+        break;
+    case S_FRAMERATE:
+        ngb_pc_set_setting(row, (v + (step > 0 ? 1 : 2)) % 3);
+        break;
+    case S_VFRLIMIT:
+        ngb_pc_set_setting(row, !v);
         break;
     case S_ASPECT:
         ngb_pc_set_setting(row, (v + (step > 0 ? 1 : ASPECT_COUNT - 1)) % ASPECT_COUNT);
@@ -2045,6 +2055,21 @@ strip_done:
         if (!plates && sel)
             page_fill(px, MX(L_X0), y + 2, MX(SET_X1M) - MX(L_X0), MU(L_PITCH) - 4, 0x6E64DC, 0.85f, 0.05f);
         value_text(set, val, sizeof val);
+        if (set == S_MONITOR) {                        /* (a long name cut, "..." ending it, not made smaller) */
+            const float k = (float)PAGE_TW / PAGE_W;
+            size_t n = strlen(val);
+            while (n > 3 && text_width(&s_font_body, val, L_TEXT * 0.92f * k, 1.0f) * 1.06f / k > MU(SET_VAL_W)) {
+                if (!strcmp(val + n - 3, "..."))
+                    n -= 3;
+                if (n) n--;
+                while (n && (val[n - 1] == ' ' || val[n - 1] == '.'))
+                    n--;
+                if (n > sizeof val - 4)
+                    n = sizeof val - 4;
+                memcpy(val + n, "...", 4);
+                n += 3;
+            }
+        }
         const float vc = MX(SET_VAL_XM) + (sel ? MU(12) : 0);   /* (the chosen plate is further right) */
         const float nx = MX(L_TEXT_X) + (sel ? SEL_DX : 0);
         float ax = 0, nw = MX(SET_VAL_XM - SET_VAL_W / 2 - 14) + (sel ? MU(12) : 0) - nx;   /* (the name's room) */

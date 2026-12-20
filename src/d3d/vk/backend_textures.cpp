@@ -110,8 +110,8 @@ VkImageView VulkanBackend::BindTexture(const State& s, int stage, TexInfo& info,
             const uint64_t base = tit->first & ~kReplayBits;   // the other passes' (frame interpolation) go too
             targets_.erase(tit);
             tit = targets_.end();
-            for (uint64_t i = 0; i < 4; i++) {
-                auto tw = targets_.find(base | i << 61);
+            for (uint64_t i = 0; i <= kReplaysMost; i++) {
+                auto tw = targets_.find(base | i << kReplayShift);
                 if (tw != targets_.end() && &tw->second != draw_rt_ && &tw->second != bound_rt_ &&
                     &tw->second != bound_ds_) {
                     Retire(tw->second.img);
