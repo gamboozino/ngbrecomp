@@ -950,7 +950,10 @@ loc_0020D4C2: ;
     ebx = MEM32(0x8F7DFC);
 
 loc_0020D4C8: ;
-    eax = MEM32(0x8DB844);
+    /* Settings: the chosen tab's glowing letters only while the cursor is on the tabs, as the game drops them
+     * when one of its own pages has it (0x8DB844, as for the dimming above) */
+    eax = MEM32(0x8DB844) || (pt_tabs() == 7 && (edi == PT_TAB || edi == 6) &&
+                              (s_focus || ngb_pause_page_arriving(edi == PT_TAB ? 1 : 2)));
     _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
     _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0 (32-bit) */
     if (CMP_NE(_fa, _fb)) goto loc_0020D5C1; /* jne: not equal / not zero */
