@@ -463,10 +463,13 @@ private:
     float mid_left_now_ = -1e30f, mid_left_own_ = -1e30f, mid_left_prev_ = -1e30f;   // and the line under the karma window
     // The HUD in play on a screen not 16:9 (HudPlace): this frame's pieces, and the elements -- pieces near
     // each other, together -- of the frame before, each with the side it keeps to
-    struct HudBox { float x0, x1, y0, y1; uint32_t at; float edge = -1; float bottom = -1; };   // (at: the draw's number in its frame;
+    struct HudBox { float x0, x1, y0, y1; uint32_t at; float edge = -1; float bottom = -1; bool glow = false; };   // (at: the draw's number in its frame;
                                                                             // edge, bottom: HudPlace's hud_edge_ and, for a
                                                                             // prompt, hud_bottom_y_ for it)
-    struct HudElem { float x0, x1, y0, y1, ax, ay; uint32_t seen; bool gauge; };
+    struct HudElem { float x0, x1, y0, y1, ax, ay; uint32_t seen; bool gauge; float edge = -1;
+                     float s0 = 1e30f, s1 = -1e30f;   // (edge: its outer edge at a side, as HudGroup has it; s0, s1:
+                     float pic = 0, pic0 = 0, pic1 = 0, next = 0; };   // its reach across without the lights added
+                     // over it; pic: its largest piece's area, pic0 and pic1 its sides; next: the next largest's area)
     std::vector<HudBox> hud_boxes_;
     std::vector<HudBox> quick_hud_now_, quick_hud_prev_;   // the quick menu's blur: each frame's 2D drawn into the back
                                                            // buffer, and the HUD's pieces (after the 3D) seen in the
@@ -504,7 +507,7 @@ private:
     bool hud_panel_ = false;
     int hud_panel_count_ = 0;
     HudBox hud_panel_box_{}, hud_panel_seen_{};   // the panel's box (the union of the frames it was seen in)
-    void HudPlace(float x0, float x1, float y0, float y1, float w, float h, float& ax, float& ay);
+    void HudPlace(float x0, float x1, float y0, float y1, float w, float h, float& ax, float& ay, bool glow);
     bool hud_bottom_ = false;  // HudPlace's last piece: of an element kept to the bottom, not a gauge (a prompt)
     float hud_edge_ = -1;      // HudPlace's last piece: its element's outer edge on the side it keeps to (-1 none)
     float hud_bottom_y_ = -1;  // and its element's bottom (the prompt's: Compact shrinks it toward it)
