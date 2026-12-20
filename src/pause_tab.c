@@ -3357,6 +3357,13 @@ void pt_draw(void)
         key = 0;
     }
 
+    if (key == K_BACK && was && !s_focus && s_row >= 0) {   /* B in a category: back to its name on the strip, the */
+        s_focus = 1;                                  /* pad kept (from the strip, B goes to the tabs as before) */
+        ngb_tab_take_pad();
+        s_row = -1;
+        play_sound(3);
+        key = 0;
+    }
     if (s_focus && !was)
         s_row = -1;                                   /* in: on the strip, the categories chosen from there */
     if (s_cat == CAT_CTL && s_row >= 0 && key)
