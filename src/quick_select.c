@@ -928,6 +928,7 @@ static int ninpo_cast(void)
  * Where the game also holds the world partway through (a chest's message box), the menu closes as for the pause menu
  * (in_play). */
 static int s_script_took;   /* 82.10C took Ryu, until he is the player's again */
+static uint64_t s_closed_since;   /* the game has allowed no menu since (SDL ms), the menu open and not pausing */
 static int control_taken(void)
 {
     if (MEM8(0xD6A10A))
@@ -988,7 +989,10 @@ static void quick_step(void)
             ngb_quick_close();
     }
     if (!ngb_quick_wanted()) pause_menu(0);
-    if (!in_play())
+    /* Quick Menu Pause off: the menu as before NG2's ways came in, opened and kept only as the game allows a menu
+     * (regular_play, ready); the blocks and the wait below are the pause's. */
+    int freeze = ngb_pc_setting(19);   /* Quick Menu Pause */
+    if (!(freeze ? in_play() : regular_play()))
     {
         ngb_quick_close();
         pause_menu(0);
@@ -999,34 +1003,47 @@ static void quick_step(void)
      * the bow charge, and during an Essence or Ultimate Technique, its charge and lunge included (src/ut_charge.c: an
      * uncharged lunge permits the quick menu). */
     int requested = 0;
-    int scene = control_taken();
-    int technique = ngb_ut_technique();
-    int bow_aimed = first_person_aim() || bow_held();
-    int ninpo = ninpo_cast();
-    int blocked = scene || technique || bow_aimed || ninpo;
-    /* With Quick Menu Pause on, opened at once, in play or with the world held (during the hold it takes no input,
-     * and pauses and takes the controls once the hold ends). With it off, only once the game allows a menu (ready):
-     * until then the press waits, and opens the menu if the game allows one within 250 ms of it (ngb_quick_take_open).
-     * Otherwise the press is cleared, so it cannot open the menu later: blocked (once the block ends), or held with
-     * Quick Menu Pause off. */
-    int freeze = ngb_pc_setting(19);   /* Quick Menu Pause */
-    if (blocked || !(regular_play() || freeze))
-        ngb_quick_take_open();
-    else if (freeze || ready)
-        requested = ngb_quick_take_open();
-    /* Nor while the game cross-fades a held picture to the world (0xC0611C bit 0, quick_swap_done): a cutscene's end.
-     * When the menu paused on the frame Ryu was given back control, he and the enemies could appear T-posed. Only
-     * opening: a weapon's load sets it too, its menu held up meanwhile. */
-    if (requested && (MEM32(0xC0611C) & 1))
+    int blocked = 0;
+    if (freeze)
     {
-        requested = 0;
+        blocked = control_taken() || ngb_ut_technique() || first_person_aim() || bow_held() || ninpo_cast();
+        /* Opened at once, in play or with the world held (during the hold it takes no input, and pauses and takes the
+         * controls once the hold ends). A press while blocked is cleared, so it cannot open the menu later. */
+        if (blocked)
+            ngb_quick_take_open();
+        else
+            requested = ngb_quick_take_open();
+        /* Nor while the game cross-fades a held picture to the world (0xC0611C bit 0, quick_swap_done): a cutscene's
+         * end. When the menu paused on the frame Ryu was given back control, he and the enemies could appear T-posed.
+         * Only opening: a weapon's load sets it too, its menu held up meanwhile. */
+        if (requested && (MEM32(0xC0611C) & 1))
+            requested = 0;
     }
+    else   /* only once the game allows a menu: until then the press waits, a quarter second (ngb_quick_take_open) */
+        requested = ready ? ngb_quick_take_open() : 0;
     category = ngb_quick_category();
     if (category && blocked && !s_pause)
     {
         ngb_quick_close();
         return;
     }
+    /* A menu the game keeps allowing no pause closes: open there, it showed the cards with nothing working (#76).
+     * Off, after a second as before; on, the menu waits through what is under way, as NG2's, but not for good: the
+     * blocks above do not cover every state that holds the game's menus closed (Ryu knocked down or grabbed). */
+    if (category && !ready && !s_pause)
+    {
+        if (!s_closed_since)
+            s_closed_since = SDL_GetTicks64();
+        else if (SDL_GetTicks64() - s_closed_since > (freeze ? 3000u : 1000u))
+        {
+            fprintf(stderr, "[QUICK] closed: the game allows no menu now\n");
+            ngb_quick_close();
+            s_closed_since = 0;
+            return;
+        }
+    }
+    else
+        s_closed_since = 0;
     if (category)
     {
         NgbQuickMenu menu;
@@ -1068,7 +1085,7 @@ void sub_00166960(void)
 void ngb_quick_tick(void)
 {
     /* The pause-check hook is absent in cutscenes and other game states. */
-    if (!s_in_quick && (!in_play() || !ngb_pc_setting(20)))
+    if (!s_in_quick && (!(ngb_pc_setting(19) ? in_play() : regular_play()) || !ngb_pc_setting(20)))
     {
         s_recovery_sound = 0;
         ngb_quick_close();

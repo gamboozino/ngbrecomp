@@ -56,7 +56,11 @@ trigger box's name card, even mid-roll, a door, a lift), or walked by it
 (action 0) or opening a chest or a door (kind 0x4E, 0x67), the camera turned
 to it. Not every cutscene clears that flag: the event check stays. Some attacks clear that flag too, in their own actions and
 the recovery's idles: a menu waits through them. The world held for a moment (0xDB9AD5: a killing blow's
-freeze) does not close a menu waiting; it opens and pauses only with it clear.
+freeze) does not close a menu waiting. With Quick Menu Pause on, the menu opens during it and pauses once it
+clears; with it off, the menu opens only with it clear, and the waiting and the blocks above are left out (the
+menu follows the game's own gate, as before). A menu the game allows no pause for closes after 3 seconds with the
+pause on, 1 second with it off: states the blocks do not cover (Ryu knocked down or grabbed) would otherwise leave
+the cards on screen with nothing working (#76).
 Host confirmation stays pending until the guest rechecks the gate; a stale
 live-mode request leaves the menu open. Audio keeps its existing service.
 
