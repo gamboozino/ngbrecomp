@@ -430,8 +430,9 @@ void VulkanBackend::CaptureQuick(QuickPeek& q) {
     q.held = false;
     q.layer.clear();
     // (asked first: the layer made and cleared every frame while closed, 480 KB, was 2% of the title's thread on
-    // a phone)
-    if (!q.percent || !ngb_quick_layer(nullptr)) return;
+    // a phone; asked with the setting Off too: that is where it drops a fade left going, or turned on again the menu
+    // played the rest of it)
+    if (!ngb_quick_layer(nullptr) || !q.percent) return;
     q.layer.resize(size_t(NGB_QUICK_WIDTH) * NGB_QUICK_HEIGHT);
     if (!ngb_quick_layer(q.layer.data())) {   // (its input steps here, once a frame)
         q.layer.clear();
