@@ -463,6 +463,11 @@ private:
     uint32_t last3d_known_ = 0;  // the last frame's that drew 3D: after one that drew none (a load's held picture,
                                  // all 2D) the quick menu's blur still under its HUD
     bool quick_blurred_ = false; // this frame's picture blurred for the quick menu before its HUD
+    // the quick menu's background as this frame's draws have it (Draw, #217): the frame before's present's. A replay
+    // (frame interpolation) has its frame's: the present hands qk_ the next frame's before the frame is replayed, and
+    // the pictures in between were a step ahead of the frame's own, the fade going back and forth.
+    struct QuickDraw { float blur = 0; bool held = false; };
+    QuickDraw quick_draw_, quick_frame_;   // the next frame's draws', and those the frame just presented had
     uint32_t fronts_[4] = {};    // the targets last presented (guest addresses: the game turns two or three in turn)
     float hud_box_cover_ = 0;
     // a menu over the paused game (the save statue's): the paused picture drawn this frame, and how much of

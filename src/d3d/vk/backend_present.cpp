@@ -416,6 +416,10 @@ void VulkanBackend::Present(const Surface& front) {
     if (show && qk_.crosshair) Crosshair(*show);   // (under the quick menu, which the game allows none of while aiming)
     if (show) QuickMenu(*show);
     quick_blurred_ = false;
+    if (!replay_) {
+        quick_frame_ = quick_draw_;
+        quick_draw_ = {qk_.blur, qk_.held};
+    }
     if (front.data != fronts_[0] && front.data != fronts_[1] && front.data != fronts_[2] && front.data != fronts_[3]) {
         std::memmove(fronts_ + 1, fronts_, sizeof fronts_ - sizeof fronts_[0]);
         fronts_[0] = front.data;

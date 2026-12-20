@@ -974,15 +974,16 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
     // (the frame before's strength: the effect fades in and out with the menu, so the frames after it closes too;
     // and into the target presented)
     // (held through a weapon's load: only a frame drawing 3D -- the world again, after it -- not the load's picture)
+    const QuickDraw& qd = replay_ ? quick_frame_ : quick_draw_;
     const bool to_front =
         s.rt.data == fronts_[0] || s.rt.data == fronts_[1] || s.rt.data == fronts_[2] || s.rt.data == fronts_[3];
     auto quick_can = [&] {
-        return !blur_all && qk_.blur > 0 && !quick_blurred_ && rt && rt->gw >= 640 && (!qk_.held || threed_ > 0) &&
+        return !blur_all && qd.blur > 0 && !quick_blurred_ && rt && rt->gw >= 640 && (!qd.held || threed_ > 0) &&
                to_front;
     };
     auto quick_blur = [&] {
         EndRendering();
-        QuickMenuBackground(rt->img, qk_.blur);
+        QuickMenuBackground(rt->img, qd.blur);
         if (rt->samples > 1) rt->ms_stale = true;
         quick_blurred_ = true;
         static bool told;
@@ -1127,7 +1128,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
             const bool hud_sized = (x1 - x0) * (y1 - y0) < w * h * 0.25f;
             if (n && to_front && hud_sized) {
                 bool hud = false;
-                if (qk_.blur > 0 && threed_ > 0)
+                if (qd.blur > 0 && threed_ > 0)
                     for (const HudBox& b : quick_hud_prev_)
                         if (std::fabs(b.x0 - x0) <= 2 && std::fabs(b.x1 - x1) <= 2 && std::fabs(b.y0 - y0) <= 2 &&
                             std::fabs(b.y1 - y1) <= 2) {
