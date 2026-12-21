@@ -56,9 +56,10 @@ release** (NTSC-U, title ID `5443000D`) and checks for it.
 - Sound mixed on the PC: positional 3D sound, the console's room reverb, and 5.1 surround on a 5.1 or
   7.1 output
 - Smooth frame pacing and low input latency; shaders prepared in the background
-- Frame Rate (experimental): 120 FPS, or Variable for the display's own rate (144, 165 Hz... up to 240), while the
-  game logic itself goes on at its 60 a second
-- Frame Interpolation (experimental): higher frame rates while the game logic stays at 60 Hz
+- Frame Rate (experimental): a hybrid of 120 FPS or the display's own rate (Variable: 144, 165 Hz... up to 240) with the
+  game logic at 60, adding little or no delay
+- Frame Interpolation (experimental): higher frame rates with the most exact movement, but more delay
+  ([which to choose](#frame-rate-experimental))
 - Keep 60 FPS (Display, off by default): the scenes the game itself drops to 30 FPS shown at 60, at the same speed
 
 ## Getting started
@@ -263,20 +264,26 @@ were.
 
 ### Frame Rate (experimental)
 
-The game logic itself runs at 60 frames a second. **Display > Frame Rate** shows more pictures than that by making new ones from
-the game's frames; the game's speed, timing and controls stay as they are.
+**Display > Frame Rate** is a hybrid: the game's own renderer draws more pictures, with the camera following your input
+between the game's steps, while the game logic stays at 60 steps a second, so speed and difficulty do not change.
+**Graphics > Frame Interpolation** is the other way to more pictures: it waits for the next step and shows the way
+there, which is more exact but adds more delay. Only one of the two can be on.
 
-- **60 FPS**: the game's own frames only (the default).
-- **120 FPS (Fixed)**: one more picture after each frame, for displays of 120 Hz and up.
-- **Variable (VFR)**: as many as the display shows, up to 240 a second, also at rates that are not a multiple of 60
-  (144, 165 Hz); for displays of 70 Hz and up. **VFR FPS Limit** keeps it to the display's rate (Match Refresh) or
-  to 120 FPS.
+| Your display | Choose |
+| --- | --- |
+| 60 Hz | leave both off |
+| 120 Hz | Frame Rate: **120 FPS** |
+| 144, 165, 240 Hz, or G-Sync / FreeSync | Frame Rate: **Variable** |
+| 120 Hz or more, for the most exact movement | Frame Interpolation: **Full Rate** |
 
-Variable has less delay than Frame Interpolation (Graphics), because it carries the movement on past the newest frame
-instead of waiting for the next. Only one of the two can be on: choosing one turns the other off.
+| | Frame Rate: 120 FPS | Frame Rate: Variable | Frame Interpolation |
+| --- | --- | --- | --- |
+| Pictures a second | 120 | the display's own rate, up to 240 | a multiple of 60, up to 240 |
+| Display needed | 120 Hz or more | 70 Hz or more | 120 Hz or more |
+| Delay added (estimated) | none | about 4 ms | about 8 ms at 120, 12 ms at 240 |
 
-The extra pictures take graphics power. When the PC cannot keep up, Variable shows fewer of them, or only the
-game's own 60, and tries again a little later.
+Attacks and jumps still start on one of the 60 steps with every setting. When the PC cannot keep up, Variable shows
+fewer pictures. **VFR FPS Limit** keeps Variable to the display's rate or to 120 FPS.
 
 ## Controls
 
