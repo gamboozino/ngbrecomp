@@ -1293,8 +1293,19 @@ static void lunar_kitetsu_mend(void)
     }
 }
 
+/* cheat enabled: a mission's karma is not saved (sub_001DAEA0). */
+static int s_cheated_mission;
+static int cheat_on(void)
+{
+    for (int i = 0; i < N_CHEATS; i++)
+        if (s_cheat[i])
+            return 1;
+    return 0;
+}
+
 void ngb_cheats_area_started(void)   /* src/costume_menu.c: each area start (sub_002EC9A0) */
 {
+    s_cheated_mission = cheat_on();   /* a mission tried again starts clean */
     s_area_started = 1;
     lunar_kitetsu_mend();
 }
@@ -1510,6 +1521,8 @@ static void cheat_tick(void)
     }
     if (s_cheat[3])
         scarab_tick();
+    if (!s_cheated_mission && cheat_on())
+        s_cheated_mission = 1;
     weapons_tick();                                   /* All Weapons, or taking it back */
 }
 
@@ -1738,6 +1751,243 @@ void sub_001DB520(void)
     }
     game_flag();
 }
+
+/* Mission high scores: on mission clear, sub_001DAEA0 saves the karma (0x589560) as the mission's best
+ * (0xDB96D8 + 4 * its number, saved with the system data), and the total karma score (0xDB9884,
+ * sub_001DB830). With a cheat on at any time since the mission's area started -- Golden Scarabs too, which
+ * Eternal Legend takes; the unlocks are not cheats here -- the best is left as it was. The rest is the game's:
+ * the mission counted cleared, the next ones offered, its difficulty recorded. */
+/**
+ * sub_001DAEA0
+ * Original: 0x001DAEA0 - 0x001DAFEE (334 bytes, 96 insns)
+ * CC: cdecl, 0 params, returns int_or_void
+ * Frame: fpo_leaf
+ */
+void sub_001DAEA0(void)
+{
+    RECOMP_ENTRY(0x001DAEA0u);
+    int _flags = 0; /* fallback flag var */
+    uint32_t _fa = 0, _fb = 0;
+    int32_t _fas = 0, _fbs = 0;
+    (void)_fa; (void)_fb; (void)_fas; (void)_fbs;
+
+loc_001DAEA0: ;
+    SET_LO8(eax, MEM8(0x58975A));
+    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(2) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 2 (8-bit) */
+    PUSH32(esp, ebx);
+    ebx = 1;
+    if (CMP_EQ(_fa, _fb)) goto loc_001DAFA4; /* je: equal / zero */
+
+loc_001DAEB3: ;
+    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(3) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 3 (8-bit) */
+    if (CMP_NE(_fa, _fb)) goto loc_001DAFA4; /* jne: not equal / not zero */
+
+loc_001DAEBB: ;
+    eax = MEM32(0x589560);
+    PUSH32(esp, esi);
+    esi = ZX8(MEM8(0x589758));
+    _fa = (uint32_t)(MEM32(esi * 4 + 0xDB96D8)) & 0xFFFFFFFFu; _fb = (uint32_t)(eax) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp MEM32(esi * 4 + 0xDB96D8), eax (32-bit) */
+    if (CMP_AE(_fa, _fb)) goto loc_001DAEE9; /* jae: above or equal (unsigned >=) */
+    if (s_cheated_mission) {                           /* PC: a cheat's karma is not a record */
+        fprintf(stderr, "[CHEAT] mission %u's karma %u not kept as its best (a cheat was on)\n", esi, eax);
+        goto loc_001DAEE9;
+    }
+
+loc_001DAED1: ;
+    MEM32(esi * 4 + 0xDB96D8) = eax;
+    PUSH32(esp, 0x001DAEDDu); RECOMP_ABI_CALL(0x001DB830u, sub_001DB830); /* call 0x001DB830 */
+
+loc_001DAEDD: ;
+    MEM32(0xDB9884) = eax;
+    MEM8(0xDB986D) = 0;
+
+loc_001DAEE9: ;
+    MEM8(esi + 0xDB95AC) = MEM8(esi + 0xDB95AC) | 2;
+    _fa = (uint32_t)(MEM8(esi + 0xDB95AC)) & 0xFFu; _fas = (int32_t)(int8_t)(_fa); /* or result */
+    SET_LO8(ecx, MEM8(0x589755));
+    _fa = (uint32_t)(LO8(ecx)) & 0xFFu; _fb = (uint32_t)(MEM8(esi + 0xDB9674)) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(ecx), MEM8(esi + 0xDB9674) (8-bit) */
+    MEM8(0x7F1AAA) = LO8(ebx);
+    MEM8(0x7F1AAB) = LO8(ebx);
+    if (CMP_BE(_fa, _fb)) goto loc_001DAF10; /* jbe: below or equal (unsigned <=) */
+
+loc_001DAF0A: ;
+    MEM8(esi + 0xDB9674) = LO8(ecx);
+
+loc_001DAF10: ;
+    SET_LO8(eax, MEM8(esi + 0xDB9610));
+    _fa = (uint32_t)(LO8(ecx)) & 0xFFu; _fb = (uint32_t)(LO8(eax)) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(ecx), LO8(eax) (8-bit) */
+    if (CMP_NE(_fa, _fb)) goto loc_001DAF26; /* jne: not equal / not zero */
+
+loc_001DAF1A: ;
+    SET_LO8(eax, LO8(eax) + 1);
+    _fa = (uint32_t)(LO8(eax)) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fb = (_fa == 0x80u); /* inc result/SF/OF; CF unchanged */
+    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(5) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 5 (8-bit) */
+    if (CMP_AE(_fa, _fb)) goto loc_001DAF26; /* jae: above or equal (unsigned >=) */
+
+loc_001DAF20: ;
+    MEM8(esi + 0xDB9610) = LO8(eax);
+
+loc_001DAF26: ;
+    eax = 0; /* xor self */
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
+    edx = 0; /* xor self */
+    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0x64) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0x64 (32-bit) */
+    if (CMP_GE(_fas, _fbs)) goto loc_001DAF39; /* jge: greater or equal (signed >=) */
+
+loc_001DAF2F: ;
+    _fa = (uint32_t)(MEM8(eax + 0xDB95AC)) & 0xFFu; _fb = (uint32_t)(2) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* test MEM8(eax + 0xDB95AC), 2 (8-bit) */
+    if (TEST_Z(_fa, _fb)) goto loc_001DAF39; /* je: equal / zero */
+
+loc_001DAF38: ;
+    edx++;
+    _fa = (uint32_t)(edx) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x80000000u); /* inc result/SF/OF; CF unchanged */
+
+loc_001DAF39: ;
+    eax++;
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x80000000u); /* inc result/SF/OF; CF unchanged */
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0x64) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0x64 (32-bit) */
+    if (CMP_L(_fas, _fbs)) goto loc_001DAF2F; /* jl: less (signed <) */
+
+loc_001DAF3F: ;
+    ecx = 8;
+    eax = 0x42D42C;
+    /* nop */
+
+loc_001DAF50: ;
+    esi = ZX8(MEM8(eax));
+    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fb = (uint32_t)(edx) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp esi, edx (32-bit) */
+    if (CMP_LE(_fas, _fbs)) goto loc_001DAF64; /* jle: less or equal (signed <=) */
+
+loc_001DAF57: ;
+    _fb = (uint32_t)(2) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* sub source, before the write */
+    eax = eax - 2;
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* sub result */
+    ecx--;
+    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x7FFFFFFFu); /* dec result/SF/OF; CF unchanged */
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0x42D41C) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0x42D41C (32-bit) */
+    if (CMP_GE(_fas, _fbs)) goto loc_001DAF50; /* jge: greater or equal (signed >=) */
+
+loc_001DAF62: ;
+    goto loc_001DAF84;
+
+loc_001DAF64: ;
+    edx = ZX8(MEM8(ecx * 2 + 0x42D41D));
+    eax = 0; /* xor self */
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
+    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp edx, 0 (32-bit) */
+    if (CMP_LE(_fas, _fbs)) goto loc_001DAF84; /* jle: less or equal (signed <=) */
+
+loc_001DAF72: ;
+    ecx = ZX8(MEM8(eax + 0x4474B8));
+    MEM8(ecx + 0xDB95AC) = MEM8(ecx + 0xDB95AC) | LO8(ebx);
+    _fa = (uint32_t)(MEM8(ecx + 0xDB95AC)) & 0xFFu; _fas = (int32_t)(int8_t)(_fa); /* or result */
+    eax++;
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x80000000u); /* inc result/SF/OF; CF unchanged */
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(edx) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, edx (32-bit) */
+    if (CMP_L(_fas, _fbs)) goto loc_001DAF72; /* jl: less (signed <) */
+
+loc_001DAF84: ;
+    esi = 0; /* xor self */
+    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
+
+loc_001DAF86: ;
+    edx = esi;
+    PUSH32(esp, 0x001DAF8Du); RECOMP_ABI_CALL(0x001DB8C0u, sub_001DB8C0); /* call 0x001DB8C0 */
+
+loc_001DAF8D: ;
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0 (32-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_001DAF9D; /* je: equal / zero */
+
+loc_001DAF91: ;
+    PUSH32(esp, 0);
+    PUSH32(esp, ebx);
+    PUSH32(esp, esi);
+    PUSH32(esp, 0x001DAF9Au); RECOMP_ABI_CALL(0x001DB680u, sub_001DB680); /* call 0x001DB680 */
+
+loc_001DAF9A: ;
+    _fb = (uint32_t)(0xC) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
+    esp = esp + 0xC;
+    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
+
+loc_001DAF9D: ;
+    esi++;
+    _fa = (uint32_t)(esi) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x80000000u); /* inc result/SF/OF; CF unchanged */
+    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fb = (uint32_t)(0xE) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp esi, 0xE (32-bit) */
+    if (CMP_L(_fas, _fbs)) goto loc_001DAF86; /* jl: less (signed <) */
+
+loc_001DAFA3: ;
+    POP32(esp, esi);
+
+loc_001DAFA4: ;
+    SET_LO8(eax, MEM8(0xD7D2BE));
+    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(0) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 0 (8-bit) */
+    if (CMP_NE(_fa, _fb)) goto loc_001DAFEC; /* jne: not equal / not zero */
+
+loc_001DAFAD: ;
+    { uint32_t _icall_esp = g_esp;
+    PUSH32(esp, 0x001DAFB2u); RECOMP_ICALL_SAFE(0x001DB330u, _icall_esp); /* manual call 0x001DB330 */
+    }
+
+loc_001DAFB2: ;
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0x36EE80) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0x36EE80 (32-bit) */
+    MEM32(0xDB9380) = eax;
+    if (CMP_B(_fa, _fb)) goto loc_001DAFCE; /* jb: below (unsigned <) */
+
+loc_001DAFBE: ;
+    SET_LO8(eax, MEM8(0xDB9418));
+    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(0) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 0 (8-bit) */
+    if (CMP_NE(_fa, _fb)) goto loc_001DAFCE; /* jne: not equal / not zero */
+
+loc_001DAFC7: ;
+    MEM8(0xDB9418) = 0x81;
+
+loc_001DAFCE: ;
+    PUSH32(esp, 0);
+    PUSH32(esp, 0x1DA9E0);
+    PUSH32(esp, 0x508);
+    PUSH32(esp, 0xDB9380);
+    PUSH32(esp, 0);
+    PUSH32(esp, ebx);
+    ecx = 0; /* xor self */
+    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
+    PUSH32(esp, 0x001DAFE9u); RECOMP_ABI_CALL(0x0030F650u, sub_0030F650); /* call 0x0030F650 */
+
+loc_001DAFE9: ;
+    _fb = (uint32_t)(0x18) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
+    esp = esp + 0x18;
+    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
+
+loc_001DAFEC: ;
+    POP32(esp, ebx);
+    esp += 4; return; /* ret */
+
+}
+
 
 /* Talisman of Rebirth (Gameplay, setting 43): sub_002FD3E0 is asked, as Ryu's health reaches 0, whether he
  * dies (al 1); with a Talisman of Rebirth (item 0xFB, counted by sub_001542C0) it brings him back

@@ -317,7 +317,11 @@ saves it): a record is only applied to slots with its mark, so a save loaded mea
 made while it is on keeps the weapons: the record is the session's, so after a restart they are the save's own.
 The game guards its state with 24
 checksums (sub_00164E50) and returns to the title when one changes without the flag its own
-code sets (0x7F1A94 + n); a cheat that writes sets them all. Unlocks also has All
+code sets (0x7F1A94 + n); a cheat that writes sets them all. A mission's high score is not kept when a
+cheat (Golden Scarabs too: Eternal Legend takes them) was on at any time since its area started: a cleared
+mission's karma (0x589560) becomes its best (0xDB96D8 + 4 x the mission, with their total at 0xDB9884) in
+sub_001DAEA0, now in `src/cheats.c`, which then leaves the best as it was; the rest of the clear is the game's (the
+mission marked cleared, the next ones offered, the difficulty recorded). The unlocks do not count. Unlocks also has All
 Costumes (saved): the Costume Selection at New Game offers every costume, as after clearing
 the game, through the same flag function as All Difficulties (flags 1-4). The game has eight costumes (chr_ryu.afs, chr_ryua-g.afs) and its Costume Selection
 lists five (0 and 4-7, the table at 0x3E9D10), the locked ones as white shapes, as here too
