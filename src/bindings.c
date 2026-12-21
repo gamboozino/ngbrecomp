@@ -936,6 +936,27 @@ static void apply_invert(XBOX_INPUT_STATE *st)
     }
 }
 
+/* The right stick as it is this moment, as the game would read it (src/native_fps.c, for a picture between two of the
+ * game's readings): no buttons, so the pairs' timing (xbox_pad_remap) is not read twice. 0 if it is not the camera's. */
+int ngb_look_now(short *x, short *y)
+{
+    extern volatile int usb_gamepad_block;
+    XBOX_INPUT_STATE st;
+    if (usb_gamepad_block || ngb_quick_frozen() || ngb_menu_up_controls() || ut_camera_wanted())
+        return 0;
+    if (xbox_InputKeyboardActive()) {
+        if (xbox_InputGetState(0, &st) != 0)    /* (keys and mouse: nothing kept from one reading to the next) */
+            return 0;
+    } else {
+        if (xbox_InputGetStateRaw(0, &st) != 0)
+            return 0;
+        apply_invert(&st);
+    }
+    *x = st.Gamepad.sThumbRX;
+    *y = st.Gamepad.sThumbRY;
+    return 1;
+}
+
 /* The keyboard and mouse in play (src/keyboard.c): the pad as their bindings press it. */
 void ngb_bind_play_state(const Uint8 *k, Uint32 mouse, XBOX_INPUT_STATE *st, int look_x, int look_y)
 {

@@ -237,6 +237,7 @@ void VulkanBackend::BeginRendering(Target* rt, Target* ds) {
             ca.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         }
         rt->drawn = true;
+        NativeDrawn(rt);
         rt->split_due = true;
         StampTarget(*rt);
     }
@@ -253,6 +254,7 @@ void VulkanBackend::BeginRendering(Target* rt, Target* ds) {
             da.resolveImageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         }
         ds->drawn = true;
+        NativeDrawn(ds);
         StampTarget(*ds);
     }
     VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
@@ -558,7 +560,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
         // instead: the same taps over what the console's 256x256 would hold.
         TextureDesc d{};
         Describe(s.textures[0],d);
-        auto source=targets_.find(uint64_t(d.data&0x7FFFFFFFu)<<1 | ReplayKey());
+        auto source=FindRead(uint64_t(d.data&0x7FFFFFFFu)<<1);
         static const float none[4]={};
         bool was=async_now_;
         async_now_=false;   // made at once: left to the compiler thread, the blur read the sparse picture meanwhile
@@ -580,7 +582,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
         for (int j = 0; j < 4 && split; j++) {
             TextureDesc dj;
             if (!from_target[j] || !s.textures[size_t(j)] || !Describe(s.textures[size_t(j)], dj)) continue;
-            auto tj = targets_.find(uint64_t(dj.data & 0x7FFFFFFFu) << 1 | ReplayKey());
+            auto tj = FindRead(uint64_t(dj.data & 0x7FFFFFFFu) << 1);
             if (tj != targets_.end() && tj->second.gw >= 640 && &tj->second != rt && tj->second.split_due) {
                 SplitCommands();
                 for (auto& t : targets_) t.second.split_due = false;   // all drawn so far is in the ended buffer
@@ -602,7 +604,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
             if (!from_target[i] || info[i].shadow || info[i].kind != kTex2D || !s.textures[size_t(i)] ||
                 !Describe(s.textures[size_t(i)], d))
                 continue;
-            auto tit = targets_.find(uint64_t(d.data & 0x7FFFFFFFu) << 1 | ReplayKey());
+            auto tit = FindRead(uint64_t(d.data & 0x7FFFFFFFu) << 1);
             if (tit == targets_.end() || !tit->second.gw || &tit->second == rt)
                 continue;
             const Target& src = tit->second;
@@ -632,7 +634,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
                 TextureDesc dj;
                 if (!s.textures[size_t(j)] || !Describe(s.textures[size_t(j)], dj)) { w += " -"; continue; }
                 char b[160];
-                auto tj = targets_.find(uint64_t(dj.data & 0x7FFFFFFFu) << 1 | ReplayKey());
+                auto tj = FindRead(uint64_t(dj.data & 0x7FFFFFFFu) << 1);
                 std::snprintf(b, sizeof(b), " t%d@%08X fmt %X %ux%u%s%s", j, dj.data, dj.format, dj.width, dj.height,
                               from_target[j] ? " TARGET" : "", tj != targets_.end() && &tj->second == rt ? "(=rt,copy)" : "");
                 w += b;
@@ -962,7 +964,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
         return;
     }
     if (glow_pass && (GlowSoftenMode() || GlowCorrected())) {
-        auto source=targets_.find(uint64_t(glow_desc.data&0x7FFFFFFFu)<<1 | ReplayKey());
+        auto source=FindRead(uint64_t(glow_desc.data&0x7FFFFFFFu)<<1);
         if (source==targets_.end() || !SoftenGlow(source->second.img))
             ngb_renderer_fatal("Could not create the glow softening pass.");
         views[0]=glow_soft_[1].view;
@@ -1597,14 +1599,20 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
         Transpose(full, c.wvp);
         Transpose(wv, c.wv);
         float n[16] = {};
-        InverseTranspose3x3(wv, n);
+        // (in a picture between the ticks the world may be stretched a little, its normals' own is not)
+        auto normals = [&](size_t m, const float* own, float* out) {
+            float nwv[16];
+            if (s.normal_worlds >> m & 1) MatMul(s.normal_world[m].data(), s.transforms[2].data(), nwv), own = nwv;
+            InverseTranspose3x3(own, out);
+        };
+        normals(0, wv, n);
         Transpose(n, c.wvn);
         if (fk.blend) {
             for (int m = 0; m < 4; m++) {
                 float wvm[16], nm[16] = {};
                 MatMul(s.transforms[256 + size_t(m)].data(), s.transforms[2].data(), wvm);
                 Transpose(wvm, c.wvb[m]);
-                InverseTranspose3x3(wvm, nm);
+                normals(size_t(m), wvm, nm);
                 Transpose(nm, c.wvbn[m]);
             }
             float pvm[16];
@@ -1906,7 +1914,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
             static uint32_t dumped_frame;
             if (!dump_dir_.empty() && dumped_frame != presents_) {
                 dumped_frame = presents_;
-                auto tit = targets_.find(uint64_t(d0.data & 0x7FFFFFFFu) << 1 | 1 | ReplayKey());
+                auto tit = FindRead(uint64_t(d0.data & 0x7FFFFFFFu) << 1 | 1);
                 if (tit != targets_.end()) {
                     char name[64];
                     std::snprintf(name, sizeof(name), "step_%05u_%04u_shadowmap", presents_, st_.drawn);
@@ -1983,6 +1991,7 @@ void VulkanBackend::Copy(const Surface& src, const Surface& dst, uint32_t count,
     d_.vkCmdBlitImage(cmd_, a->img.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, b->img.image,
                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, uint32_t(rs.size()), rs.data(), VK_FILTER_LINEAR);
     b->drawn = true;
+    NativeDrawn(b);
     b->split_due = true;
 }
 

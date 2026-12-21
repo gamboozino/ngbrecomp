@@ -214,6 +214,8 @@ struct Target {
     uint32_t samples = 1;
     bool drawn = false;
     bool split_due = false;    // drawn into since the last command buffer split (SplitCommands)
+    uint32_t drawn_out = 0, drawn_in = 0;   // the tick it was last drawn in, outside the walk and in it (FindRead); an extra picture's own: in
+    uint32_t Drawn() const { return std::max(drawn_out, drawn_in); }
     bool ms_stale = false;     // img holds the picture, ms not yet: filled from img before the next pass
     Image fb;                  // a copy of img for a draw that reads the target it draws into (BindTexture)
     uint32_t addr = 0;         // its guest memory (physical)
@@ -303,7 +305,12 @@ public:
         pictures_ = std::max(k, 1);
     }
     void SetHold(bool on) override {
-        if (hold_ && !on) FreeReplayTargets();   // (switched off: their memory back)
+        if (hold_ && !on) {
+            FreeReplayTargets();   // (switched off: their memory back)
+            native_tick_ = 0;      // (and no ticks: Frame Interpolation's replay would read the title's targets for its own)
+            native_in_ = false;
+            for (auto& [k, t] : targets_) t.drawn_out = t.drawn_in = 0;
+        }
         hold_ = on;
     }
     void FreeReplayTargets();
@@ -338,6 +345,42 @@ public:
     // a frame in each, as in the game's)
     static constexpr int kReplaysMost = 4, kReplayShift = 60;
     static constexpr uint64_t kReplayBits = 7ull << kReplayShift;
+    // a target to read from. With pictures between the ticks (src/native_fps.c) each has its own; but the title's when
+    // that was drawn this tick outside the render lists' walk and not in it (the shadow's picture): drawn once, it is
+    // every picture's. So is one drawn in an earlier tick, not since, and after the picture's own was, whichever picture
+    // drew it: the screen as an item's box opened, copied once and faded from for 20 ticks (each picture faded from its
+    // own, a screen from long before: it flickered between the two)
+    std::unordered_map<uint64_t, Target>::iterator FindRead(uint64_t key) {
+        auto own = targets_.find(key | ReplayKey());
+        if (!native_tick_ || (own != targets_.end() && own->second.Drawn() == native_tick_)) return own;
+        auto g = targets_.find(key);
+        if (g != targets_.end()) {
+            if (g->second.drawn_out == native_tick_ && g->second.drawn_in != native_tick_) return g;
+            // (drawn by the title in the walk: an extra picture draws its own there too, or reads what it drew the tick
+            // before, a blur's; one it has not had since longer is again one drawn once)
+            if (g->second.drawn_in == native_tick_)
+                return own != targets_.end() && own->second.Drawn() + 1 >= native_tick_ ? own : g;
+        }
+        auto best = own;
+        uint32_t last = own == targets_.end() ? 0 : own->second.Drawn();
+        for (uint64_t i = 0; i <= uint64_t(kReplaysMost); i++) {
+            auto it = targets_.find(key | i << kReplayShift);
+            if (it != targets_.end() && it->second.Drawn() > last && it->second.Drawn() < native_tick_) best = it, last = it->second.Drawn();
+        }
+        return best == targets_.end() ? g : best;
+    }
+    void NativeWalk(bool on) override {
+        if (!native_tick_) native_tick_ = 1;
+        native_in_ = on;
+    }
+    // ticks end at the title's Swap: what is drawn from one to the next, before the walk (the shadow's picture) or
+    // after it, is that tick's
+    void NativeTick() override { if (native_tick_) native_tick_++; }
+    void NativeDrawn(Target* t) {
+        if (t && native_tick_) (native_in_ || replay_ ? t->drawn_in : t->drawn_out) = native_tick_;
+    }
+    uint32_t native_tick_ = 0;
+    bool native_in_ = false;
     uint64_t ReplayKey() const { return replay_ ? uint64_t(replay_index_) << kReplayShift : 0; }
     bool hold_ = false;     // the frame's picture kept for ShowHeld
     Image* held_ = nullptr;

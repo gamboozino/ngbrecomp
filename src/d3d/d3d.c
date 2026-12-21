@@ -242,6 +242,16 @@ static inline void span_leave(void)
         host_end(s_span_t0);
 }
 
+/* src/native_fps.c: the pictures between the ticks, out of the load like a Direct3D call (the Direct3D calls in them
+ * not taken out twice) */
+void ngb_load_span(int on)
+{
+    if (on)
+        span_enter();
+    else
+        span_leave();
+}
+
 /* The title's CPU load as it ended the frame (sub_0030E140 writes it before presenting), at most 80%:
  * under the limits it sheds work at (90 to 95%: the HUD, the shadow map's quality) -- as the GPU's
  * share is reported as nothing (ngb_gpu_frame_reached). */

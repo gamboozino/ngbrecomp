@@ -86,7 +86,7 @@ VkImageView VulkanBackend::BindTexture(const State& s, int stage, TexInfo& info,
     info.rect = d.linear;
     // a render target read as a texture
     // (targets are keyed by the surface's physical address, the description has the virtual one)
-    auto tit = targets_.find(uint64_t(d.data & 0x7FFFFFFFu) << 1 | (fi.depth ? 1 : 0) | ReplayKey());
+    auto tit = FindRead(uint64_t(d.data & 0x7FFFFFFFu) << 1 | (fi.depth ? 1 : 0));
     // A bump map (V8U8: nothing renders into that) or a mip chain is never a target: the game has put a
     // texture where it once drew, and the target left behind is not it (#16: the pond's ripple maps,
     // read as the target that memory had held, a picture of something else).

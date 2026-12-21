@@ -107,6 +107,28 @@ public:
     virtual void ShowHeldRepeated(int /*again*/, int64_t /*step_us*/) { ShowHeld(0); }
     // the held picture at each of n times (none: not shown at all, its replays were)
     virtual void ShowHeldAt(const int64_t* /*at_us*/, int /*n*/) { ShowHeld(0); }
+    // pictures between the ticks by the title's own drawing (src/native_fps.c), each step in order with the draws:
+    enum NativeStep {
+        kNativeHold,     // v0 1: each picture held for kNativeShow; 0 off again
+        kNativeShow,     // the held picture shown at each of the times given (none: at once)
+        kNativeExtra,    // what follows is extra picture v0 (1-4), shown at v1: a replay, with targets of its own
+        kNativeEnd,      // the tick is over: v0 extra pictures made, v1 the most a tick has now (-1: none could be)
+        kNativeWalk,     // v0 1: the walk of the tick's render lists begins, 0 it is done (what was drawn outside it, the
+                         // shadow's picture, is drawn once a tick: the extra pictures read the title's)
+    };
+    virtual void Native(int step, const int64_t* v, int n) {
+        switch (step) {
+            case kNativeHold: SetHold(v[0] != 0); if (!v[0]) ReplaySkipped(); break;
+            case kNativeShow: if (n) ShowHeldAt(v, n); else ShowHeld(0); break;
+            case kNativeExtra: ReplayShowAt(v[1]); ReplayIndex(int(v[0])); SetReplay(true); break;
+            case kNativeEnd: NativeTick(); SetReplay(false); ReplayShowAt(0); if (v[1] < 0) ReplaySkipped(); else ReplaysMade(int(v[0]), int(v[1])); break;
+            case kNativeWalk: NativeWalk(v[0] != 0); break;
+        }
+    }
+    virtual void NativeWalk(bool) {}
+    virtual void NativeTick() {}                    // the title's Swap: the tick is over
+    virtual void NativeMid() {}                     // the next Present is not the title's frame's end (FrameWait)
+    virtual int64_t NativeCost() { return 0; }      // what a picture takes on a thread of the renderer's own, us
 
 private:
     uint32_t fence_ = 0;
@@ -126,6 +148,9 @@ extern std::atomic<int> g_vfr_cap;  // VFR FPS Limit: the most pictures a second
 inline std::atomic<uint64_t> g_perf_capture_ns{0}, g_perf_wait_ns{0}, g_perf_waits{0};
 inline std::atomic<uint64_t> g_perf_wait_kind_ns[6];  // read-back, resource, fence, flush, copy, next frame
 inline std::atomic<uint64_t> g_perf_sync_late{0}, g_perf_sync_block{0};  // read-backs the title waited for, by cause
+
+// vertices a draw from a buffer of ours reads (src/d3d/hle.cpp NativeVertices), 0 as many as it draws
+inline uint32_t g_up_vertices = 0;
 
 // F3: save the next frame, every draw and target, under diag::CaptureDir
 inline std::atomic<bool> g_capture{false};

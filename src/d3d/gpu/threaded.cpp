@@ -77,7 +77,7 @@ static uint64_t PaceNowUs() {
         std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
-enum class Op : uint8_t { State, Headers, Peek, Draw, Clear, Copy, Present, Flush, Gamma, VisBegin, VisEnd };
+enum class Op : uint8_t { State, Headers, Peek, Draw, Clear, Copy, Present, Flush, Native, Gamma, VisBegin, VisEnd };
 
 struct Cmd {
     Op op;
@@ -218,7 +218,7 @@ public:
 
     void Draw(const State& s, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) override {
         std::lock_guard lock(cap_);
-        SendState(s, start + count);
+        SendState(s, g_up_vertices ? g_up_vertices : start + count);
         Cmd c{Op::Draw};
         c.a = prim;
         c.b = start;
@@ -284,10 +284,23 @@ public:
         // the title records one frame while the one before it draws: the wait for that one in FrameWait, which
         // the hook calls once g_lock and the host section are let go -- the wait gives the virtual CPU away, and
         // another guest thread taking it and then g_lock (a Direct3D call: the in-game menu's) froze the game
-        if (thread_) {
+        if (native_mid_) {
+            native_mid_ = false;
+        } else if (thread_) {
             frame_wait_ = last_present_;
             last_present_ = id;
         }
+    }
+    void NativeMid() override { native_mid_ = true; }
+    int64_t NativeCost() override { return thread_ ? native_cost_.load(std::memory_order_relaxed) : 0; }
+    void Native(int step, const int64_t* v, int n) override {
+        std::lock_guard lock(cap_);
+        Cmd c{Op::Native};
+        c.a = uint32_t(step);
+        c.b = uint32_t(n);
+        if (n) c.data = Put(v, size_t(n) * 8);
+        cur_->cmds.push_back(c);
+        if (!thread_ || step == kNativeShow || step == kNativeEnd) Submit();
     }
     void FrameWait() override {
         uint64_t id = frame_wait_;
@@ -595,7 +608,14 @@ private:
             }
             uint64_t t0 = g_pace_on ? PaceNowUs() : 0;
             const int64_t drawn_from = interp_ ? nv2a_present_now_us() : 0;
+            const int64_t native_from = nv2a_present_now_us();
             ExecuteBatch(*b);
+            native_sum_ += nv2a_present_now_us() - native_from;
+            if (presented_ && native_extra_) {   // (an extra picture's end; presented_ is put back in Drawn)
+                native_extra_ = false;
+                const int64_t was = native_cost_.load(std::memory_order_relaxed), now = std::min<int64_t>(std::exchange(native_sum_, 0), 16667);
+                native_cost_.store(was + (now - was) / (now > was ? 4 : 50), std::memory_order_relaxed);
+            }
             if (drawn_from) draw_us_ += nv2a_present_now_us() - drawn_from;
             if (g_pace_on) {
                 uint64_t t1 = PaceNowUs(), lat = b->handed_us ? t1 - b->handed_us : 0;
@@ -2178,6 +2198,13 @@ private:
                 inner_->Present(c.s1);
                 presented_ = true;
                 break;
+            case Op::Native: {
+                int64_t v[8] = {};
+                std::memcpy(v, data, std::min<size_t>(c.b, 8) * 8);
+                inner_->Native(int(c.a), v, int(std::min<uint32_t>(c.b, 8)));
+                if (c.a == kNativeExtra) native_extra_ = true, native_sum_ = 0;   // (what follows to its Present: NativeCost)
+                break;
+            }
             case Op::Flush: inner_->Flush(); break;
             case Op::Gamma: inner_->SetGamma(data); break;
             case Op::VisBegin: inner_->VisibilityBegin(); break;
@@ -2193,6 +2220,10 @@ private:
     State tape_state_;
     std::unordered_map<uint32_t, HeaderCopy> tape_headers_;
     bool presented_ = false;
+    bool native_mid_ = false;                // (src/native_fps.c) the next Present is an extra picture's
+    bool native_extra_ = false;              // an extra picture is being drawn (its batches counted)
+    int64_t native_sum_ = 0;                 // this picture's drawing so far (the render thread's)
+    std::atomic<int64_t> native_cost_{0};
     bool replaying_ = false;
     static constexpr size_t kTapeMost = 4096;   // batches a frame kept for its replay
     bool tape_broken_ = false;                  // some of this frame's dropped (kTapeMost)

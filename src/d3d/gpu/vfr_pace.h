@@ -107,6 +107,7 @@ public:
 
     double period() const { return period_; }
     double lead() const { return lead_; }
+    double open() const { return tick_ + lead_; }   // when this frame's window opened (its first picture)
     // how long after it was drawn a frame's own place is shown
     double delay() const { return lead_ + period_ - ahead_; }
     double cost() const { return cost_; }

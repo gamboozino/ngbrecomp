@@ -88,7 +88,7 @@ int VulkanBackend::ContinuousGlowStage(const State& s,const Assembled& a,uint32_
     TextureDesc src{},dst{};
     if (!GlowQuad(a,count,w,h) || !Describe(s.rt.header,dst) || dst.format!=6 ||
         !Describe(s.textures[0],src)) return -1;
-    auto source=targets_.find(uint64_t(src.data&0x7FFFFFFFu)<<1 | ReplayKey());
+    auto source=FindRead(uint64_t(src.data&0x7FFFFFFFu)<<1);
     if (source==targets_.end() || source->second.img.depth || !source->second.drawn) return -1;
     uint64_t fingerprint=1469598103934665603ull;
     const uint8_t* bytes=reinterpret_cast<const uint8_t*>(s.ps->def);
@@ -205,7 +205,7 @@ bool VulkanBackend::ContinuousGlowPass(Image& input,Image& output,uint32_t w,uin
 void VulkanBackend::ApplyContinuousGlow(const State& s,const Assembled& a,uint32_t count,Target& rt,const DrawConstants& c) {
     int stage=ContinuousGlowStage(s,a,count);if (stage<0) return;
     TextureDesc desc{};Describe(s.textures[0],desc);
-    auto source=targets_.find(uint64_t(desc.data&0x7FFFFFFFu)<<1 | ReplayKey());
+    auto source=FindRead(uint64_t(desc.data&0x7FFFFFFFu)<<1);
     Image& input=stage?continuous_glow_[stage-1]:source->second.img;
     // Two samples per native axis retain small highlights without running a
     // 160-tap blur on every pixel of a 10x intermediate.

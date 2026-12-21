@@ -183,6 +183,10 @@ struct State {
     std::array<std::array<float, 16>, 512> transforms{};  // by D3DTRANSFORMSTATETYPE
     std::array<float, 17> material{};
     std::array<std::array<uint32_t, 26>, 8> lights{};  // D3DLIGHT8
+    // the worlds (0-3) as the normals take them, for those with their bit set (src/native_fps.c: a picture between the
+    // ticks has its worlds moved along straight lines, which stretches them)
+    std::array<std::array<float, 16>, 4> normal_world{};
+    uint32_t normal_worlds = 0;
     uint32_t light_enable = 0;                         // bit per light
     float ss_offset_x = 0, ss_offset_y = 0;
     float zscale = 16777215.0f;  // depth buffer units per 1.0

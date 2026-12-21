@@ -1233,6 +1233,7 @@ loc_002EC6E4: ;
  * CC: cdecl, 0 params, returns int_or_void
  * Frame: standard_frame
  */
+uint32_t ngb_follow_tick;
 void sub_000479B0(void)
 {
     RECOMP_ENTRY(0x000479B0u);
@@ -1427,6 +1428,7 @@ loc_00047ADE: ;
     PUSH32(esp, 0x00047B23u); RECOMP_ABI_CALL(0x003058E0u, sub_003058E0); /* call 0x003058E0 */
 
 loc_00047B23: ;
+    ngb_follow_tick = MEM32(0xD21E44);   /* src/native_fps.c: the right stick turned the camera in this tick */
     SET_LO16(eax, MEM16(ebx + 0x134));
     _fa = (uint32_t)(LO16(eax)) & 0xFFFFu; _fb = (uint32_t)(0x92) & 0xFFFFu;
     _fas = (int32_t)(int16_t)(_fa); _fbs = (int32_t)(int16_t)(_fb); /* cmp LO16(eax), 0x92 (16-bit) */

@@ -663,7 +663,8 @@ void VulkanBackend::SyncReplayTargets() {
     const uint64_t bit = ReplayKey();
     std::vector<uint64_t> gone;
     for (auto& [k, t] : targets_)
-        if ((k & kReplayBits) == bit && !targets_.count(k & ~kReplayBits)) gone.push_back(k);
+        if ((k & kReplayBits) == bit && !targets_.count(k & ~kReplayBits) &&
+            !(native_tick_ && t.drawn_in && t.drawn_in + 120 >= native_tick_)) gone.push_back(k);   // (FindRead's, maybe)
     for (uint64_t k : gone) {
         Target& t = targets_[k];
         Retire(t.img);
@@ -677,6 +678,7 @@ void VulkanBackend::SyncReplayTargets() {
     for (uint64_t k : keys) {
         Target& g = targets_.find(k)->second;   // (the map's elements stay where they are as it grows)
         auto it = targets_.find(k | bit);
+        if (native_tick_ && it != targets_.end() && it->second.Drawn() > g.Drawn()) continue;   // (the newer one: FindRead)
         if (it != targets_.end() && (it->second.img.w != g.img.w || it->second.img.h != g.img.h ||
                                      it->second.samples != g.samples || it->second.gw != g.gw || it->second.gh != g.gh)) {
             Retire(it->second.img);
@@ -698,6 +700,7 @@ void VulkanBackend::SyncReplayTargets() {
         r->ms_stale = r->samples > 1;
         r->stamp = g.stamp;
         r->stamped = g.stamped;
+        r->drawn_in = g.Drawn();
     }
 }
 

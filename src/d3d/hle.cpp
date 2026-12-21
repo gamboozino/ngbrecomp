@@ -6,6 +6,9 @@
 //
 // NGB_RENDERER=mirror: every call still goes to the recompiled Direct3D (xemu draws and shows the
 // game); this keeps a copy of the state and draws it with the renderer as well, for comparing.
+#include <chrono>
+#include <cmath>
+#include <thread>
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -16,6 +19,8 @@
 #include <unordered_map>
 
 #define D3D_FUNCS_TABLE   // (the names and stack sizes: NGB_D3D_TAKE)
+#include "gpu/vfr_pace.h"
+#include "platform/vcpu.h"
 #include "d3d_funcs.h"
 #include "gpu/backend.h"
 #include "gpu/state.h"
@@ -31,6 +36,12 @@ extern "C" { int ngb_render_threaded = 0; }
 using kernel::HostPtr;
 using kernel::R32;
 using kernel::W32;
+
+extern "C" float ngb_native_t_at(const float at[3], float t);   // src/native_fps.c
+
+extern "C" int64_t nv2a_present_now_us(void);   // xboxrecomp present_sdl.c
+extern "C" int nv2a_present_refresh_hz(void);
+extern "C" int ngb_native_normals(const float* m, float* o);   // src/native_fps.c
 
 namespace {
 void InterpFollow();
@@ -67,6 +78,22 @@ uint32_t g_new_decl, g_new_func, g_new_out;
 uint32_t g_program[136][4];
 std::shared_ptr<gpu::VertexShader> g_selected;   // SelectVertexShader's program and declaration
 
+bool g_mesh_walk = false;   // a picture's walk is on (NativeVertices), t of the way from the last tick to this one
+float g_mesh_t = 1;
+uint32_t g_worlds_due = 0;   // worlds whose normals are to be looked at again though the matrix is the same: another picture's
+
+void SetTransform(uint32_t pc, const void* m) {
+    auto& to = g_state.transforms[pc];
+    const uint32_t k = pc - 256, bit = pc < 256 ? 0 : 1u << k;
+    if (!(g_worlds_due & bit) && !std::memcmp(to.data(), m, 64)) return;
+    std::memcpy(to.data(), m, 64);
+    if (!bit) return;
+    // a world, in a picture between the ticks: its normals' own (src/native_fps.c)
+    g_worlds_due &= ~bit;
+    g_state.normal_worlds &= ~bit;
+    if (g_mesh_walk && g_mesh_t != 1 && ngb_native_normals(to.data(), g_state.normal_world[k].data())) g_state.normal_worlds |= bit;
+}
+
 void SyncDeferred() {
     // deferred states live in the title's memory, which the inline SetRenderState and
     // SetTextureStageState write; so do the vertex shader constants
@@ -89,7 +116,7 @@ void SyncDeferred() {
     if (dev) {
         for (uint32_t t = 0; t < 10; t++) {
             uint32_t pc = t < 2 ? t + 2 : t < 6 ? t + 14 : t + 250;
-            std::memcpy(g_state.transforms[pc].data(), HostPtr(dev + 0xC60 + t * 64), 64);
+            SetTransform(pc, HostPtr(dev + 0xC60 + t * 64));
         }
         std::memcpy(g_state.material.data(), HostPtr(dev + 0xF00), 17 * 4);
     }
@@ -135,6 +162,96 @@ std::shared_ptr<gpu::VertexShader> ReadVertexShader(uint32_t decl, uint32_t func
     return vs;
 }
 
+// A mesh the title moves on the CPU (Ryu's cloth, his torso among it), in a picture between the ticks (src/native_fps.c):
+// it writes the vertices each tick, into two buffers in turn, and no matrix has their shape (the replay's KeepVertices,
+// src/d3d/gpu/threaded.cpp, has more on them). Each tick's are kept by the draw that uses them; drawn from part of the
+// way on from the last tick's, as the things' matrices are.
+struct NativeMesh {
+    uint32_t vb = 0, lo = 0, hi = 0, stride = 0;
+    std::vector<uint8_t> bytes;   // vertices [lo, hi); none of a buffer that stays the same one
+};
+std::unordered_map<uint64_t, NativeMesh> g_mesh_now, g_mesh_was;
+std::unordered_map<uint64_t, uint32_t> g_mesh_nth;   // this walk's draws alike, counted
+uint32_t g_mesh_moved = 0;
+
+// a vertex buffer header of ours with such a draw's vertices; 0 the title's own are right
+uint32_t NativeVertices(uint32_t prim, uint32_t start, uint32_t count, const uint8_t* idx) {
+    const auto& st = g_state.streams[0];
+    const uint32_t fvf = g_state.vs_handle;
+    if ((fvf & 1) || !st.vb || (st.vb & 0x80000000u) || st.stride < 12 || st.stride > 96 || !count) return 0;
+    if ((fvf & 0x00E) != 0x002 || (R32(st.vb) & 0x80000000u)) return 0;   // (a plain place; not a DrawVerticesUP's)
+    uint64_t key = 1469598103934665603ull;
+    auto mix = [&](uint64_t v) { key = (key ^ v) * 1099511628211ull; key ^= key >> 29; };
+    mix(prim); mix(start); mix(count); mix(st.stride); mix(fvf); mix(g_state.textures[0]);
+    if (idx) for (uint32_t i = 0; i < count; i += 1 + count / 16) mix(idx[i * 2] | idx[i * 2 + 1] << 8);
+    mix(g_mesh_nth[key]++);
+    auto was = g_mesh_was.find(key);
+    NativeMesh& now = g_mesh_now[key];
+    if (was == g_mesh_was.end() || was->second.vb == st.vb) {
+        // (the first time seen, kept in case; the same buffer again, one that does not change)
+        if (was != g_mesh_was.end()) { now.vb = st.vb; return 0; }
+    }
+    if (now.bytes.empty()) {
+        uint32_t lo = start, hi = start + count;
+        if (idx) {
+            lo = 0xFFFFFFFFu, hi = 0;
+            for (uint32_t i = 0; i < count; i++) {
+                uint32_t v = idx[i * 2] | uint32_t(idx[i * 2 + 1]) << 8;
+                lo = std::min(lo, v), hi = std::max(hi, v + 1);
+            }
+            lo += g_state.base_vertex, hi += g_state.base_vertex;
+        }
+        now.vb = st.vb;
+        if (hi <= lo || hi - lo > 16384) return 0;
+        const uint8_t* p = static_cast<const uint8_t*>(HostPtr(R32(st.vb + 4) | 0x80000000u));
+        now.lo = lo, now.hi = hi, now.stride = st.stride;
+        now.bytes.assign(p + size_t(lo) * st.stride, p + size_t(hi) * st.stride);
+    }
+    if (g_mesh_t == 1 || was == g_mesh_was.end()) return 0;
+    const NativeMesh& a = was->second;
+    if (a.bytes.size() != now.bytes.size() || a.stride != now.stride || a.hi - a.lo != now.hi - now.lo) return 0;
+    const uint32_t n = now.hi - now.lo, s = now.stride;
+    float mid[3] = {}, d[3] = {};
+    for (uint32_t v = 0; v < n; v++) {
+        float x[3], y[3];
+        std::memcpy(x, a.bytes.data() + v * s, 12), std::memcpy(y, now.bytes.data() + v * s, 12);
+        for (int i = 0; i < 3; i++) mid[i] += y[i] / n, d[i] += (y[i] - x[i]) / n;
+    }
+    if (!(d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < 9)) return 0;
+    const auto& w = g_state.transforms[256];   // (the world's)
+    float at[3];
+    for (int i = 0; i < 3; i++) at[i] = mid[0] * w[size_t(i)] + mid[1] * w[size_t(4 + i)] + mid[2] * w[size_t(8 + i)] + w[size_t(12 + i)];
+    const float t = ngb_native_t_at(at, g_mesh_t);
+    if (t == 1) return 0;   // (as the tick has it)
+    static uint32_t head, ring, used;
+    constexpr uint32_t kRing = 0x80000;
+    if (!ring) ring = xbox_HeapAlloc(kRing, 16), head = xbox_HeapAlloc(20, 16);
+    const uint32_t size = now.hi * s;   // (as if it began at its vertex 0)
+    if (!ring || !head || size > kRing) return 0;
+    if (used + size > kRing) used = 0;
+    const uint32_t to = ring + used;
+    used += (size + 15) & ~15u;
+    uint8_t* out = static_cast<uint8_t*>(HostPtr(to)) + size_t(now.lo) * s;
+    std::memcpy(out, now.bytes.data(), now.bytes.size());
+    const uint32_t floats = (fvf & 0x010) && s >= 24 ? 6 : 3;
+    for (uint32_t v = 0; v < n; v++) {
+        float x[6], y[6];
+        std::memcpy(x, a.bytes.data() + v * s, floats * 4), std::memcpy(y, now.bytes.data() + v * s, floats * 4);
+        const float len = floats == 6 ? std::sqrt(y[3] * y[3] + y[4] * y[4] + y[5] * y[5]) : 0;
+        for (uint32_t i = 0; i < floats; i++) y[i] = x[i] + (y[i] - x[i]) * t;
+        if (floats == 6) {   // (the normal as long as it was: the highlights are a high power of it)
+            const float now_len = std::sqrt(y[3] * y[3] + y[4] * y[4] + y[5] * y[5]);
+            if (now_len > 1e-6f) for (int i = 3; i < 6; i++) y[i] *= len / now_len;
+        }
+        std::memcpy(out + v * s, y, floats * 4);
+    }
+    W32(head, 0x80000001u);
+    W32(head + 4, to);
+    gpu::g_up_vertices = now.hi;
+    g_mesh_moved++;
+    return head;
+}
+
 void Draw(uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) {
     SyncDeferred();
     static bool nolight = std::getenv("NGB_D3D_NOLIGHT") != nullptr;   // debugging
@@ -156,7 +273,12 @@ void Draw(uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices)
                      g_state.rs[gpu::kRsRangeFogEnable]);
     }
     UpdateViewportConstants();
-    if (g_backend) g_backend->Draw(g_state, prim, start, count, indices);
+    if (!g_backend) return;
+    const uint32_t vb = g_mesh_walk ? NativeVertices(prim, start, count, indices) : 0;
+    const uint32_t own = g_state.streams[0].vb;
+    if (vb) g_state.streams[0].vb = vb;
+    g_backend->Draw(g_state, prim, start, count, indices);
+    if (vb) g_state.streams[0].vb = own, gpu::g_up_vertices = 0;
 }
 
 // A pushed index list (RunPushBuffer): BEGIN (0x17FC) with the primitive, then 16-bit index
@@ -206,6 +328,66 @@ void RunPushBuffer(uint32_t pb) {
 // The hooked functions Before does nothing for, found at their first call: those skip g_lock. Taken and
 // dropped some 400,000 times a second, it was a tenth of the game thread's time (#69).
 std::atomic<bool> g_before_idle[D3DF_COUNT];
+
+// Pictures between the game's ticks, by its own renderer (src/native_fps.c): the tick's render lists walked once for each.
+// Here when each is shown and how far along it is (vfr_pace.h, the display's slots), and the renderer's side of them.
+bool g_native = false;
+gpu::VfrPace g_native_pace;
+int g_native_mode = 0;              // 1 two a tick (120 FPS), 2 one for each refresh (Variable)
+int64_t g_native_at[gpu::VfrPace::kMost];
+int g_native_n = -1, g_native_made = 0;   // the tick's pictures (-1 none planned yet), the extra ones among them begun
+bool g_native_paired = false;
+
+int NativePlan(int64_t now, bool paired, int64_t* at, float* t) {
+    gpu::VfrPace& pace = g_native_pace;
+    const int hz = nv2a_present_refresh_hz();
+    static const int env = [] { const char* e = std::getenv("NGB_VFR_CAP"); return e ? std::atoi(e) : 0; }();
+    const int limit = env > 0 ? env : ngb_pc_setting(66) == 1 ? 120 : 0;
+    const bool fixed = g_native_mode == 1;
+    const double rate = fixed ? 120 : std::min(limit > 0 ? std::min(limit, hz) : hz, 60 * gpu::VfrPace::kMost);
+    static const double ahead = [] { const char* e = std::getenv("NGB_VFR_AHEAD"); return e ? std::atof(e) : 0.7; }();
+    pace.Ahead(ahead);
+    gpu::VfrPace::Shot shots[gpu::VfrPace::kMost];
+    int n = pace.Frame(now, rate, shots);
+    if (fixed && pace.divide() == 1) {   // the tick's own as soon as it can be, the other half a tick after it and on
+        n = 2;
+        shots[0] = {int64_t(pace.open()), 1};
+        shots[1] = {int64_t(pace.open() + pace.period() / 2), 1.5f};
+    }
+    for (int i = 0; i < n; i++) at[i] = shots[i].at, t[i] = paired ? shots[i].t : 1;
+    return n;
+}
+
+// the title's Swap, its picture drawn: shown when it is due
+void NativeSwapped() {
+    if (g_native_n < 0) {     // no walk in this frame (a movie, loading): shown as often as the display does
+        float t[gpu::VfrPace::kMost];
+        g_native_n = NativePlan(nv2a_present_now_us(), false, g_native_at, t);
+        g_native_paired = false;
+        g_native_made = 0;
+    }
+    const int64_t end[2] = {g_native_made, g_native_paired ? std::max(g_native_pace.most() - 1, g_native_made) : -1};
+    if (!g_native_made) g_backend->Native(gpu::Backend::kNativeShow, g_native_at, g_native_n);
+    g_backend->Native(gpu::Backend::kNativeEnd, end, 2);
+    g_native_n = -1;
+    g_native_made = 0;
+}
+
+// Display > Frame Rate (setting 65), or NGB_NATIVE=1 (120 FPS) and 2 (Variable), followed at each Swap
+void NativeFollow() {
+    static const int env = [] { const char* e = std::getenv("NGB_NATIVE"); return e ? std::atoi(e) : -1; }();
+    static const bool replay = std::getenv("NGB_FRAME_RATE_REPLAY") != nullptr;   // TEST: 1.2.0's, by drawing the frame again
+    int want = env >= 0 ? env : replay ? 0 : ngb_pc_setting(65);
+    if (!g_backend || g_mirror || nv2a_present_refresh_hz() < 70) want = 0;
+    if (want == g_native_mode) return;
+    g_native_mode = want;
+    g_native = want != 0;
+    g_native_pace.Reset();
+    g_native_n = -1;
+    const int64_t on = g_native;
+    g_backend->Native(gpu::Backend::kNativeHold, &on, 1);
+    std::fprintf(stderr, "[NATIVE] %s\n", want == 2 ? "Variable" : want ? "120 FPS" : "off");
+}
 
 // before the call: false to let the recompiled body run (always, mirroring)
 bool Before(int fn, Call c) {
@@ -287,7 +469,7 @@ bool Before(int fn, Call c) {
         uint32_t t = c.r[EAX];
         if (t < 10) {
             uint32_t pc = t < 2 ? t + 2 : t < 6 ? t + 14 : t + 250;
-            std::memcpy(g_state.transforms[pc].data(), HostPtr(c.r[EDX]), 64);
+            SetTransform(pc, HostPtr(c.r[EDX]));
         }
         break;
     }
@@ -514,6 +696,8 @@ bool Before(int fn, Call c) {
             if (n++ % 120 == 0) std::fprintf(stderr, "[ASPECT] projection m11 %.4f m22 %.4f aspect %.4f\n", m11, m22, m22 / m11);
         }
         if (g_backend) g_backend->Present(g_state.rt);
+        if (g_backend && g_native) NativeSwapped();
+        NativeFollow();
         InterpFollow();
         break;
     case D3DF_D3DDevice_SetGammaRamp:
@@ -538,6 +722,8 @@ bool g_interp_env = false;   // NGB_INTERP given: over the setting, for the whol
 int WantedInterp() {
     gpu::g_vfr_cap.store(ngb_pc_setting(66) == 1 ? 120 : 0, std::memory_order_relaxed);
     const int rate = ngb_pc_setting(65);
+    static const bool replay = std::getenv("NGB_FRAME_RATE_REPLAY") != nullptr;   // (else Frame Rate is NativeFollow's)
+    if (!replay) return rate ? 0 : ngb_pc_setting(45);
     return rate == 2 ? 4 : rate == 1 ? 3 : ngb_pc_setting(45);
 }
 
@@ -718,4 +904,100 @@ extern "C" void d3d_visibility_begin(void) {
 extern "C" void d3d_hle_after(int fn, const uint32_t regs[8]) {
     if (!g_started) Start();
     After(fn, Call{const_cast<uint32_t*>(regs)});
+}
+
+// src/native_fps.c, a tick: its pictures planned (how many, when each is shown and how far along it is; 0 the mode is
+// off), each extra one begun, each but the last shown (the last is the Swap's), and what drawing one took
+extern "C" int ngb_native_on(void) { return g_native_mode; }
+extern "C" int ngb_native_plan(int paired, int64_t* at, float* t, int64_t* until) {
+    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    if (!g_native) return 0;
+    g_native_n = NativePlan(nv2a_present_now_us(), paired != 0, g_native_at, t);
+    g_native_paired = paired != 0;
+    g_native_made = 0;
+    std::memcpy(at, g_native_at, sizeof g_native_at);
+    *until = int64_t(g_native_pace.period());
+    return g_native_n;
+}
+extern "C" void ngb_native_extra_begin(int64_t at_us) {
+    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    if (!g_backend) return;
+    const int64_t v[2] = {++g_native_made, at_us};
+    g_backend->Native(gpu::Backend::kNativeExtra, v, 2);
+}
+extern "C" void ngb_native_show(int64_t at_us) {
+    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    if (!g_backend) return;
+    g_backend->NativeMid();
+    g_backend->Present(g_state.rt);
+    if (!g_native_made) g_backend->Native(gpu::Backend::kNativeShow, &at_us, 1);   // (an extra one is shown by its Present)
+}
+double g_native_rec = 1000;   // an extra picture on the title's thread alone (its walk; recorded, with the renderer's thread)
+extern "C" void ngb_native_cost(int extra, int64_t us) {
+    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    // (one slow one -- the title's other threads had the CPU, a shader was made -- counts as twice the usual at most:
+    // taken whole, the pacer went to every other refresh at each, and back only seconds later)
+    static double usual = 1500;
+    const double most = std::max(usual * 2, 1000.0);
+    usual += (std::min(double(us), 16667.0) - usual) * 0.05;
+    us = std::min<int64_t>(us, int64_t(most));
+    if (extra) g_native_rec += (std::min<double>(double(us), 16667) - g_native_rec) * (double(us) > g_native_rec ? 0.25 : 0.02);
+    us = std::max(us, g_backend ? g_backend->NativeCost() : 0);   // (how many fit: the slower of the two threads)
+    extra ? g_native_pace.Cost(double(us)) : g_native_pace.Draw(double(us));
+}
+extern "C" void ngb_native_parts(double* v) {   // (the log's) the title's part, the renderer's, the pacer's cost and frame, its slot step
+    v[0] = g_native_rec, v[1] = g_backend ? double(g_backend->NativeCost()) : 0, v[2] = g_native_pace.cost(), v[3] = g_native_pace.draw();
+    v[4] = g_native_pace.divide();
+}
+extern "C" int64_t ngb_native_one(void) {   // from its start to its picture made, us: walked, then drawn
+    const int64_t render = g_backend ? g_backend->NativeCost() : 0;
+    return render ? int64_t(g_native_rec) + render : int64_t(g_native_pace.cost());
+}
+extern "C" int64_t ngb_native_step(void) {  // each one more after it, us: with a render thread of its own, the walk
+    const int64_t render = g_backend ? g_backend->NativeCost() : 0;   // of one goes on while the last is drawn
+    return render ? std::max(int64_t(g_native_rec), render) : int64_t(g_native_pace.cost());
+}
+
+// (other guest threads -- the sound's, the streaming's -- may run meanwhile; on Windows a high resolution timer)
+// (on Windows a preemption cannot land in a wait inside a DLL: the CPU is handed over between short naps, as the
+// title's GPU waits do in nv2a_host.c)
+extern "C" void ngb_wait_us(int64_t us) {
+#if defined(_WIN32)
+    vcpu_quiet_begin();
+#else
+    vcpu_yield_anywhere_begin();
+#endif
+    for (const int64_t until = nv2a_present_now_us() + us; ;) {
+        const int64_t left = until - nv2a_present_now_us();
+        if (left <= 0) break;
+        vcpu_nap_us(unsigned(std::min<int64_t>(left, 2000)));
+#if defined(_WIN32)
+        vcpu_yield_any();
+        vcpu_quiet_begin();
+#endif
+    }
+#if defined(_WIN32)
+    vcpu_quiet_end();
+#else
+    vcpu_yield_anywhere_end();
+#endif
+}
+
+// src/native_fps.c: a walk of the tick's render lists starts, t of the way from the last tick to this one (the first of
+// a tick: fresh), or the last one is done (t 0, fresh 0 and walk 0)
+extern "C" uint32_t ngb_native_meshes(int walk, int fresh, float t) {
+    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    if (fresh) g_mesh_was.swap(g_mesh_now), g_mesh_now.clear();
+    g_mesh_nth.clear();
+    if (g_backend && g_native && walk != g_mesh_walk) {
+        const int64_t on = walk;
+        g_backend->Native(gpu::Backend::kNativeWalk, &on, 1);
+    }
+    g_mesh_walk = walk != 0;
+    g_mesh_t = t;
+    g_worlds_due = 15;
+    g_state.normal_worlds = 0;
+    uint32_t n = g_mesh_moved;
+    g_mesh_moved = 0;
+    return n;
 }
