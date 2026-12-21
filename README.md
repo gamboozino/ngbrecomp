@@ -58,7 +58,7 @@ release** (NTSC-U, title ID `5443000D`) and checks for it.
 - Smooth frame pacing and low input latency; shaders prepared in the background
 - Frame Rate (experimental): a hybrid of 120 FPS or the display's own rate (Variable: 144, 165 Hz... up to 240) with the
   game logic at 60, adding little or no delay
-- Frame Interpolation (experimental): higher frame rates with the most exact movement, but more delay
+- Frame Interpolation (experimental): higher frame rates without predicting movement, but with more delay
   ([which to choose](#frame-rate-experimental))
 - Keep 60 FPS (Display, off by default): the scenes the game itself drops to 30 FPS shown at 60, at the same speed
 
@@ -267,14 +267,14 @@ were.
 **Display > Frame Rate** is a hybrid: the game's own renderer draws more pictures, with the camera following your input
 between the game's steps, while the game logic stays at 60 steps a second, so speed and difficulty do not change.
 **Graphics > Frame Interpolation** is the other way to more pictures: it waits for the next step and shows the way
-there, which is more exact but adds more delay. Only one of the two can be on.
+there, so it does not predict movement as Frame Rate does, but it adds more delay. Only one of the two can be on.
 
 | Your display | Choose |
 | --- | --- |
 | 60 Hz | leave both off |
 | 120 Hz | Frame Rate: **120 FPS** |
 | 144, 165, 240 Hz, or G-Sync / FreeSync | Frame Rate: **Variable** |
-| 120 Hz or more, for the most exact movement | Frame Interpolation: **Full Rate** |
+| 120 Hz or more, if you prefer no prediction and accept more delay | Frame Interpolation: **Full Rate** |
 
 | | Frame Rate: 120 FPS | Frame Rate: Variable | Frame Interpolation |
 | --- | --- | --- | --- |
