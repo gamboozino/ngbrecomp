@@ -101,7 +101,10 @@ public:
     void Cost(double us) { Follow(cost_, us); }
     void Before(double us) { Follow(before_, us); }
     // What drawing the frame itself took, on the thread that makes the pictures too: they get what it leaves.
-    void Draw(double us) { Follow(draw_, us); }
+    void Draw(double us) {
+        Follow(draw_, us);
+        if (own_ && !div_) Follow(cost_, us);
+    }
     // The frame's own picture is one of those shown (src/native_fps.c: the first drawn by the game itself, the others
     // extra, and those there is no time for left out), not one besides them (a replay, all of them made after it).
     void Own(bool on) { own_ = on; }
@@ -131,8 +134,8 @@ private:
         const double base = 1e6 / std::max(rate, 30.0);
         // (with none between, nothing measures what one costs: tried again after 5 s, then 10, 20... a minute at most,
         // as each try can make the game late)
-        if (!div_ && ++idle_ >= wait_) {
-            cost_ = std::min(cost_, period_ * 0.25);
+        if (!div_ && (!own_ || render_ > 0) && !up_ && ++idle_ >= wait_) {
+            if (!own_) cost_ = std::min(cost_, period_ * 0.25);
             render_ = std::min(render_, period_ * 0.25);
             fresh_ = true;
             idle_ = 0;

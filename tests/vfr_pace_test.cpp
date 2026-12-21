@@ -247,6 +247,40 @@ int main() {
         }
         CHECK(as > 900, "%.0f Hz, %.0f us on the render thread: every %d slots in %d of 1000", c.rate, c.render, c.every, as);
     }
+    // 120 FPS near the budget with brief slow patches: Draw cools cost_ while div_ is 0, so it recovers in ~2 s
+    // instead of stalling in 5s/10s/20s backoff (#369 regression)
+    {
+        gpu::VfrPace p;
+        p.Own(true);
+        gpu::VfrPace::Shot s[gpu::VfrPace::kMost];
+        int64_t now = 1000000;
+        int held = 0;
+        bool dropped = false;
+        int worst_recovery = 0, since_burst = -1;
+        for (int i = 0; i < 3600; i++) {
+            const bool burst = (i % 600) >= 100 && (i % 600) < 130;
+            const double pic = burst ? 9500.0 : 6800.0;
+            p.Logic(1000.0);
+            const int n = p.Frame(now += 16667, 120, s);
+            p.Draw(pic);
+            for (int k = 1; k < n; k++) p.Cost(pic);
+            if (p.divide() == 0) dropped = true;
+            if (i >= 200) held += p.divide() == 1;
+            if ((i % 600) == 130) since_burst = 0;
+            if (since_burst >= 0) {
+                if (p.divide() == 1) {
+                    if (since_burst > worst_recovery) worst_recovery = since_burst;
+                    since_burst = -1;
+                } else {
+                    since_burst++;
+                }
+            }
+        }
+        CHECK(dropped, "120 Hz with slow bursts: never dropped to 60");
+        CHECK(held > 2200, "120 Hz with slow bursts: held 120 in %d of 3400 frames", held);
+        CHECK(since_burst < 0 && worst_recovery <= 200, "120 Hz recovery after slow burst: worst %d frames (still down=%d)",
+              worst_recovery, since_burst);
+    }
     std::puts(failed ? "FAILED" : "ok");
     return failed != 0;
 }
