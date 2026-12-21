@@ -489,7 +489,7 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { D_HEALTH,  "Ryu's health stays full. For this session only." },
     { D_NINPO,   "Ninpo is always ready. For this session only." },
     { D_ESSENCE, "As much essence as can be held. For this session only." },
-    { D_CHEATS,  "Help for a hard spot: health, ninpo, essence, items and projectiles. Not saved. And the unlocks." },
+    { D_CHEATS,  "Unlocks and gameplay cheats. Karma scores are not saved when gameplay cheats are enabled." },
     { T_ALLDIFF, "All Difficulties" },
     { D_ALLDIFF, "Every difficulty at New Game, Ninja Dog to Master Ninja." },
     { T_SCARABS, "Golden Scarabs" },
