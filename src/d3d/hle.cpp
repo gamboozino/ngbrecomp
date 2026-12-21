@@ -347,6 +347,7 @@ int NativePlan(int64_t now, bool paired, int64_t* at, float* t) {
     const double rate = fixed ? 120 : std::min(limit > 0 ? std::min(limit, hz) : hz, 60 * gpu::VfrPace::kMost);
     static const double ahead = [] { const char* e = std::getenv("NGB_VFR_AHEAD"); return e ? std::atof(e) : 0.7; }();
     pace.Ahead(ahead);
+    pace.Own(true);
     gpu::VfrPace::Shot shots[gpu::VfrPace::kMost];
     int n = pace.Frame(now, rate, shots);
     if (fixed && pace.divide() == 1) {   // the tick's own as soon as it can be, the other half a tick after it and on
@@ -909,9 +910,10 @@ extern "C" void d3d_hle_after(int fn, const uint32_t regs[8]) {
 // src/native_fps.c, a tick: its pictures planned (how many, when each is shown and how far along it is; 0 the mode is
 // off), each extra one begun, each but the last shown (the last is the Swap's), and what drawing one took
 extern "C" int ngb_native_on(void) { return g_native_mode; }
-extern "C" int ngb_native_plan(int paired, int64_t* at, float* t, int64_t* until) {
+extern "C" int ngb_native_plan(int paired, int64_t logic_us, int64_t* at, float* t, int64_t* until) {
     std::lock_guard<std::recursive_mutex> lock(g_lock);
     if (!g_native) return 0;
+    g_native_pace.Logic(double(logic_us));
     g_native_n = NativePlan(nv2a_present_now_us(), paired != 0, g_native_at, t);
     g_native_paired = paired != 0;
     g_native_made = 0;

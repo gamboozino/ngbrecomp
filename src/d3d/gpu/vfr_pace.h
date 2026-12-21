@@ -102,6 +102,11 @@ public:
     void Before(double us) { Follow(before_, us); }
     // What drawing the frame itself took, on the thread that makes the pictures too: they get what it leaves.
     void Draw(double us) { Follow(draw_, us); }
+    // The frame's own picture is one of those shown (src/native_fps.c: the first drawn by the game itself, the others
+    // extra, and those there is no time for left out), not one besides them (a replay, all of them made after it).
+    void Own(bool on) { own_ = on; }
+    // What the game's tick took before its drawing (with Own: all of it on one thread).
+    void Logic(double us) { Follow(logic_, us); }
     // the most replays a frame has at this rate
     int most() const { return most_; }
 
@@ -138,7 +143,16 @@ private:
         const double left = std::min(frame * 0.66, frame * 0.9 - draw_);
         const double room = std::clamp(left / std::max(cost_, 1.0), 0.0, double(kMost));
         int need = 1;
-        while (period_ / (base * need) > room + 0.01 && base * need <= period_) need++;
+        if (own_) {
+            // (the frame with the most: at 144 every other has three. Its first is the game's own, in draw_)
+            const auto fits = [&](double step) {
+                const double most = std::ceil(period_ / step - 0.05);
+                return most <= kMost && logic_ + draw_ + (most - 1) * cost_ <= frame * 0.9;
+            };
+            while (base * need <= period_ && !fits(base * need)) need++;
+        } else {
+            while (period_ / (base * need) > room + 0.01 && base * need <= period_) need++;
+        }
         if (base * need > period_) need = 0;
         if (fresh_) {   // another rate of the game's: at once
             div_ = need;
@@ -162,7 +176,10 @@ private:
     }
     void Follow(double& v, double us) {
         us = std::min(us, period_);
-        v += (us - v) * (us > v ? 0.25 : 0.02);
+        // (Own: near the mean, as a slow picture now and then only has one left out after it. Taken as below, one in
+        // ten at three times the rest counted as if all took half as long again, and the rate was halved for it.)
+        if (own_) v += (us - v) * (us > v ? 0.1 : 0.05);
+        else v += (us - v) * (us > v ? 0.25 : 0.02);
     }
 
     double last_ = 0;
@@ -171,7 +188,8 @@ private:
     double slot_ = 0;             // the last picture's
     double lead_ = 0, late_ = 0;
     double ahead_ = 0, want_ahead_ = 0;   // us
-    double cost_ = 1000, before_ = 0, draw_ = 0;
+    double cost_ = 1000, before_ = 0, draw_ = 0, logic_ = 0;
+    bool own_ = false;
     int off_ = 0, div_ = 1, down_ = 0, up_ = 0, most_ = 0;
     int settle_ = 0, idle_ = 0, wait_ = 300, trying_ = 0;
     bool fresh_ = false;
