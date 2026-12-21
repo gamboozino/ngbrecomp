@@ -14,7 +14,9 @@
  *
  * Tests: NGB_NATIVE_LOG=1 how it goes, every 300 ticks; NGB_NATIVE_T=<t> the tick's first picture at t (0 the last
  * tick's again: it must match that tick's own picture); NGB_NATIVE_NOLIVE=1 no stick read again; NGB_NATIVE_NOSHADOW=1
- * the shadow's matrices left as the tick made them; NGB_NATIVE_NONORMALS=1 normals by the stretched matrices.
+ * the shadow's matrices left as the tick made them; NGB_NATIVE_NONORMALS=1 normals by the stretched matrices;
+ * NGB_TEST_PICTURE_BURN_US=<us>[:<spike us>:<n>] each picture that much longer to make (one in n by the spike), as on a
+ * slower PC.
  */
 #define RECOMP_GENERATED_CODE
 #include "recomp_funcs.h"
@@ -75,10 +77,11 @@ int64_t nv2a_present_now_us(void);
 void ngb_wait_us(int64_t us);         /* src/d3d/hle.cpp */
 void ngb_load_span(int on);           /* src/d3d/d3d.c: time out of the game's measure of its load */
 extern volatile int64_t nv2a_vblank_us;
-/* src/d3d/hle.cpp: the tick's pictures planned, how many, and when and how far along each is (how long a tick is in
- * `until`); an extra one begun, shown at; what is drawn so far shown as one; what drawing one took, and is taken to */
+/* src/d3d/hle.cpp: the tick's pictures planned (its work before them took logic_us), how many, and when and how far
+ * along each is (how long a tick is in `until`); an extra one begun, shown at; what is drawn so far shown as one; what
+ * drawing one took, and is taken to */
 int ngb_native_on(void);
-int ngb_native_plan(int paired, int64_t *at, float *t, int64_t *until);
+int ngb_native_plan(int paired, int64_t logic_us, int64_t *at, float *t, int64_t *until);
 void ngb_native_extra_begin(int64_t at_us);
 void ngb_native_show(int64_t at_us);
 void ngb_native_cost(int extra, int64_t us);
@@ -563,6 +566,20 @@ float ngb_native_t_at(const float at[3], float t)
 }
 uint32_t ngb_native_meshes(int walk, int fresh, float t);   /* src/d3d/hle.cpp */
 
+static void test_burn(void)            /* NGB_TEST_PICTURE_BURN_US */
+{
+    static int us = -1, spike, every;
+    static uint32_t k = 1;
+    if (us < 0) {
+        const char *e = getenv("NGB_TEST_PICTURE_BURN_US");
+        if (!e || sscanf(e, "%d:%d:%d", &us, &spike, &every) < 1 || us < 0) us = 0;
+    }
+    if (!us) return;
+    k = k * 1103515245u + 12345u;
+    int64_t until = nv2a_present_now_us() + (every > 0 && (k >> 16) % (uint32_t)every == 0 ? spike : us);
+    while (nv2a_present_now_us() < until) {}
+}
+
 /* Before the tick's own walk: the pictures between it and the last one */
 static void native_between(void)
 {
@@ -584,8 +601,8 @@ static void native_between(void)
     static unsigned ticks, cuts, all, got, shown, skipped; static int64_t took, first, waited;
     static int64_t logic; int64_t at[4], tick_us = 16667, t0 = nv2a_present_now_us(), vb = __atomic_load_n(&nv2a_vblank_us, __ATOMIC_ACQUIRE);
     float t[4];
-    int n = ngb_native_plan(!cut, at, t, &tick_us);
     if (t0 - vb > 100000 || t0 < vb) vb = t0;
+    int n = ngb_native_plan(!cut, t0 - vb, at, t, &tick_us);
     logic += t0 - vb;   /* (the tick's own work before its drawing, from its vblank) */
     if (!cut) got += match(), all += s_now.n; else cuts++;
     if (t_test >= 0 && n == 2 && !cut) t[0] = t_test, t[1] = 1;
@@ -599,8 +616,10 @@ static void native_between(void)
         s_turn = s_tilt = 0;
         for (int i = 0; i < n; i++) {
             int64_t from = nv2a_present_now_us(), one = ngb_native_one();
-            int64_t rest = (one + ngb_native_step() * (n - 1 - i)) * 3 / 2;   /* this one and those after it, with room */
-            if (i && i < n - 1 && from + rest > end) {   /* no time for it: on to the tick's last */
+            int64_t left = one + ngb_native_step() * (n - 1 - i);   /* this one and those after it */
+            int64_t rest = left * 3 / 2;     /* (with room: how long to wait before it) */
+            /* (without: the pacer planned as many as fit, and with room each frame of three at 144 lost its middle one) */
+            if (i && i < n - 1 && from + left > end) {   /* no time for it: on to the tick's last */
                 skipped += n - 1 - i;
                 i = n - 2;
                 continue;
@@ -621,6 +640,7 @@ static void native_between(void)
             if (i) ngb_native_meshes(1, 0, t[i]);
             s_put_back = t[i] != 1;
             shown++;
+            test_burn();
             if (i == n - 1) { s_last_from = from; s_last_extra = i > 0; break; }   /* (its walk is the game's, its picture the Swap's) */
             pass_walk();
             ngb_native_show(at[i]);

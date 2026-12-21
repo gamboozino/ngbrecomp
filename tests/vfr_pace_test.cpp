@@ -205,6 +205,82 @@ int main() {
         CHECK(after >= 272, "%d in 100 frames after", after);
         CHECK(empty <= 3, "%d frames without a picture", empty);
     }
+    // the frame's own picture one of those shown (Own): the rate a one-thread PC holds, and one slow picture in ten
+    // does not halve it (#369)
+    struct { double rate, logic, draw, cost, spike; int every; } own[] = {
+        {144, 1000, 3000, 3000, 9000, 1}, {165, 1000, 3000, 3000, 9000, 1}, {120, 1000, 6000, 6000, 6000, 1},
+        {144, 1000, 4500, 4500, 4500, 1}, {144, 1000, 6000, 6000, 6000, 2}, {165, 1000, 6000, 6000, 6000, 2},
+        {120, 2000, 8000, 8000, 8000, 0}, {144, 4000, 4500, 4500, 4500, 2},
+    };
+    for (auto& c : own) {
+        gpu::VfrPace p;
+        p.Own(true);
+        gpu::VfrPace::Shot s[gpu::VfrPace::kMost];
+        std::mt19937 rng(7);
+        int64_t now = 1000000;
+        int as = 0;
+        for (int i = 0; i < 6000; i++) {
+            p.Logic(c.logic);
+            const int n = p.Frame(now += 16667, c.rate, s);
+            p.Draw(c.draw);
+            for (int k = 1; k < n; k++) p.Cost(rng() % 10 ? c.cost : c.spike);
+            as += p.divide() == c.every;
+        }
+        CHECK(as > 5400, "%.0f Hz, pictures of %.0f us: every %d slots in %d of 6000", c.rate, c.cost, c.every, as);
+    }
+    // a render thread: each thread has the frame to itself, and an old slow picture does not keep the rate at 60
+    struct { double rate, logic, walk, render; int every; } two[] = {
+        {144, 3000, 1500, 4500, 1}, {144, 3000, 1500, 6000, 2}, {120, 3000, 1500, 7000, 1}, {144, 5000, 4000, 1000, 2},
+    };
+    for (auto& c : two) {
+        gpu::VfrPace p;
+        p.Own(true);
+        gpu::VfrPace::Shot s[gpu::VfrPace::kMost];
+        int64_t now = 1000000;
+        int as = 0;
+        for (int i = 0; i < 6000; i++) {
+            p.Logic(c.logic);
+            const int n = p.Frame(now += 16667, c.rate, s);
+            p.Draw(c.walk);
+            for (int k = 1; k < n; k++) p.Cost(c.walk), p.Render(i < 600 ? 16000 : c.render);
+            if (i >= 5000) as += p.divide() == c.every;
+        }
+        CHECK(as > 900, "%.0f Hz, %.0f us on the render thread: every %d slots in %d of 1000", c.rate, c.render, c.every, as);
+    }
+    // 120 FPS near the budget with brief slow patches: Draw cools cost_ while div_ is 0, so it recovers in ~2 s
+    // instead of stalling in 5s/10s/20s backoff (#369 regression)
+    {
+        gpu::VfrPace p;
+        p.Own(true);
+        gpu::VfrPace::Shot s[gpu::VfrPace::kMost];
+        int64_t now = 1000000;
+        int held = 0;
+        bool dropped = false;
+        int worst_recovery = 0, since_burst = -1;
+        for (int i = 0; i < 3600; i++) {
+            const bool burst = (i % 600) >= 100 && (i % 600) < 130;
+            const double pic = burst ? 9500.0 : 6800.0;
+            p.Logic(1000.0);
+            const int n = p.Frame(now += 16667, 120, s);
+            p.Draw(pic);
+            for (int k = 1; k < n; k++) p.Cost(pic);
+            if (p.divide() == 0) dropped = true;
+            if (i >= 200) held += p.divide() == 1;
+            if ((i % 600) == 130) since_burst = 0;
+            if (since_burst >= 0) {
+                if (p.divide() == 1) {
+                    if (since_burst > worst_recovery) worst_recovery = since_burst;
+                    since_burst = -1;
+                } else {
+                    since_burst++;
+                }
+            }
+        }
+        CHECK(dropped, "120 Hz with slow bursts: never dropped to 60");
+        CHECK(held > 2200, "120 Hz with slow bursts: held 120 in %d of 3400 frames", held);
+        CHECK(since_burst < 0 && worst_recovery <= 200, "120 Hz recovery after slow burst: worst %d frames (still down=%d)",
+              worst_recovery, since_burst);
+    }
     std::puts(failed ? "FAILED" : "ok");
     return failed != 0;
 }

@@ -80,6 +80,9 @@ Driving and watching a headless run:
   before it goes on without it (#244, #288). `NGB_TEST_SWAP_BURN_US=<us>[:<up to us more>[:<spike us>:<n>]]`
   keeps the game thread busy that long each frame (and that much longer for one frame in n), standing in for a
   slower CPU.
+- `NGB_TEST_PICTURE_BURN_US=<us>[:<spike us>:<n>]`: with Display > Frame Rate on, each picture takes that much longer
+  to make (one in n the spike instead), for how its rate falls on a slower PC (#369); `NGB_TEST_RENDER_BURN_US=<us>` the same on the
+  Multithreaded Renderer's thread.
 - `NV2A_PACE_LOG=1`: every 2 s, how the frames are paced (`[PACE]`): the vblank's lateness, the flip releases
   and stalls, the guest's naps polling the GPU, the software-method interrupts, why the PFIFO thread was idle
   (no commands, a flip, held at the Multithreaded Renderer's gate...), and with that renderer its hand-overs
