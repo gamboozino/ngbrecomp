@@ -610,11 +610,14 @@ private:
             const int64_t drawn_from = interp_ ? nv2a_present_now_us() : 0;
             const int64_t native_from = nv2a_present_now_us();
             ExecuteBatch(*b);
+            if (presented_) {   // NGB_TEST_RENDER_BURN_US=<us> (a test): each picture that much longer on this thread
+                static const int burn = [] { const char* e = std::getenv("NGB_TEST_RENDER_BURN_US"); return e ? std::atoi(e) : 0; }();
+                for (const int64_t until = nv2a_present_now_us() + burn; burn > 0 && nv2a_present_now_us() < until;) {}
+            }
             native_sum_ += nv2a_present_now_us() - native_from;
             if (presented_ && native_extra_) {   // (an extra picture's end; presented_ is put back in Drawn)
                 native_extra_ = false;
-                const int64_t was = native_cost_.load(std::memory_order_relaxed), now = std::min<int64_t>(std::exchange(native_sum_, 0), 16667);
-                native_cost_.store(was + (now - was) / (now > was ? 4 : 50), std::memory_order_relaxed);
+                native_cost_.store(std::min<int64_t>(std::exchange(native_sum_, 0), 16667), std::memory_order_relaxed);   // (averaged by the pacer)
             }
             if (drawn_from) draw_us_ += nv2a_present_now_us() - drawn_from;
             if (g_pace_on) {

@@ -943,20 +943,21 @@ extern "C" void ngb_native_cost(int extra, int64_t us) {
     const double most = std::max(usual * 2, 1000.0);
     usual += (std::min(double(us), 16667.0) - usual) * 0.05;
     us = std::min<int64_t>(us, int64_t(most));
-    if (extra) g_native_rec += (std::min<double>(double(us), 16667) - g_native_rec) * (double(us) > g_native_rec ? 0.25 : 0.02);
-    us = std::max(us, g_backend ? g_backend->NativeCost() : 0);   // (how many fit: the slower of the two threads)
+    if (extra) g_native_rec += (std::min<double>(double(us), 16667) - g_native_rec) * (double(us) > g_native_rec ? 0.1 : 0.05);
     extra ? g_native_pace.Cost(double(us)) : g_native_pace.Draw(double(us));
+    // (the render thread's part of the last extra picture: only as one is made, or an old one would count again and again)
+    if (extra) g_native_pace.Render(g_backend ? double(g_backend->NativeCost()) : 0);
 }
 extern "C" void ngb_native_parts(double* v) {   // (the log's) the title's part, the renderer's, the pacer's cost and frame, its slot step
-    v[0] = g_native_rec, v[1] = g_backend ? double(g_backend->NativeCost()) : 0, v[2] = g_native_pace.cost(), v[3] = g_native_pace.draw();
+    v[0] = g_native_rec, v[1] = g_native_pace.render(), v[2] = g_native_pace.cost(), v[3] = g_native_pace.draw();
     v[4] = g_native_pace.divide();
 }
 extern "C" int64_t ngb_native_one(void) {   // from its start to its picture made, us: walked, then drawn
-    const int64_t render = g_backend ? g_backend->NativeCost() : 0;
+    const int64_t render = int64_t(g_native_pace.render());
     return render ? int64_t(g_native_rec) + render : int64_t(g_native_pace.cost());
 }
 extern "C" int64_t ngb_native_step(void) {  // each one more after it, us: with a render thread of its own, the walk
-    const int64_t render = g_backend ? g_backend->NativeCost() : 0;   // of one goes on while the last is drawn
+    const int64_t render = int64_t(g_native_pace.render());   // of one goes on while the last is drawn
     return render ? std::max(int64_t(g_native_rec), render) : int64_t(g_native_pace.cost());
 }
 

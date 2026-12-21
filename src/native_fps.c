@@ -616,8 +616,10 @@ static void native_between(void)
         s_turn = s_tilt = 0;
         for (int i = 0; i < n; i++) {
             int64_t from = nv2a_present_now_us(), one = ngb_native_one();
-            int64_t rest = (one + ngb_native_step() * (n - 1 - i)) * 3 / 2;   /* this one and those after it, with room */
-            if (i && i < n - 1 && from + rest > end) {   /* no time for it: on to the tick's last */
+            int64_t left = one + ngb_native_step() * (n - 1 - i);   /* this one and those after it */
+            int64_t rest = left * 3 / 2;     /* (with room: how long to wait before it) */
+            /* (without: the pacer planned as many as fit, and with room each frame of three at 144 lost its middle one) */
+            if (i && i < n - 1 && from + left > end) {   /* no time for it: on to the tick's last */
                 skipped += n - 1 - i;
                 i = n - 2;
                 continue;

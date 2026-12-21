@@ -128,7 +128,7 @@ public:
     virtual void NativeWalk(bool) {}
     virtual void NativeTick() {}                    // the title's Swap: the tick is over
     virtual void NativeMid() {}                     // the next Present is not the title's frame's end (FrameWait)
-    virtual int64_t NativeCost() { return 0; }      // what a picture takes on a thread of the renderer's own, us
+    virtual int64_t NativeCost() { return 0; }      // what the last extra picture took on a thread of the renderer's own, us
 
 private:
     uint32_t fence_ = 0;

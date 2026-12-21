@@ -68,7 +68,7 @@ public:
         }
         // The window opens once the first picture can be ready: what one costs, and how late a frame has been. It
         // moves little by little, or the motion would jump with it.
-        const double want = std::clamp(before_ + (div_ ? cost_ * 1.25 : 0) + std::max(late_, 0.0) + 300, 500.0, period_ * 0.5);
+        const double want = std::clamp(before_ + (div_ ? std::max(cost_, render_) * 1.25 : 0) + std::max(late_, 0.0) + 300, 500.0, period_ * 0.5);
         lead_ = first ? want : lead_ + std::clamp(want - lead_, -50.0, 50.0);
         const double open = tick_ + lead_, close = open + period_;
 
@@ -105,8 +105,11 @@ public:
     // The frame's own picture is one of those shown (src/native_fps.c: the first drawn by the game itself, the others
     // extra, and those there is no time for left out), not one besides them (a replay, all of them made after it).
     void Own(bool on) { own_ = on; }
-    // What the game's tick took before its drawing (with Own: all of it on one thread).
+    // What the game's tick took before its drawing, on the thread that walks the pictures.
     void Logic(double us) { Follow(logic_, us); }
+    // With a render thread: what one picture took on it, beside the game's thread (Cost and Draw are that one's then).
+    void Render(double us) { Follow(render_, us); }
+    double render() const { return render_; }
     // the most replays a frame has at this rate
     int most() const { return most_; }
 
@@ -130,6 +133,7 @@ private:
         // as each try can make the game late)
         if (!div_ && ++idle_ >= wait_) {
             cost_ = std::min(cost_, period_ * 0.25);
+            render_ = std::min(render_, period_ * 0.25);
             fresh_ = true;
             idle_ = 0;
             trying_ = 600;
@@ -144,12 +148,15 @@ private:
         const double room = std::clamp(left / std::max(cost_, 1.0), 0.0, double(kMost));
         int need = 1;
         if (own_) {
-            // (the frame with the most: at 144 every other has three. Its first is the game's own, in draw_)
+            // (the frame with the most: at 144 every other has three. Its first is the game's own, in draw_. Each of
+            // the two threads has the frame's time to itself)
             const auto fits = [&](double step) {
                 const double most = std::ceil(period_ / step - 0.05);
-                return most <= kMost && logic_ + draw_ + (most - 1) * cost_ <= frame * 0.9;
+                return most <= kMost && std::max(logic_ + draw_ + (most - 1) * cost_, most * render_) <= frame * 0.9;
             };
             while (base * need <= period_ && !fits(base * need)) need++;
+            // (every second at 120 is one a frame: none between, so none measured. As 0 it is tried again; it stayed)
+            if (need > 1 && std::ceil(period_ / (base * need) - 0.05) <= 1) need = int(period_ / base) + 1;
         } else {
             while (period_ / (base * need) > room + 0.01 && base * need <= period_) need++;
         }
@@ -188,7 +195,7 @@ private:
     double slot_ = 0;             // the last picture's
     double lead_ = 0, late_ = 0;
     double ahead_ = 0, want_ahead_ = 0;   // us
-    double cost_ = 1000, before_ = 0, draw_ = 0, logic_ = 0;
+    double cost_ = 1000, before_ = 0, draw_ = 0, logic_ = 0, render_ = 0;
     bool own_ = false;
     int off_ = 0, div_ = 1, down_ = 0, up_ = 0, most_ = 0;
     int settle_ = 0, idle_ = 0, wait_ = 300, trying_ = 0;

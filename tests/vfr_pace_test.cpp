@@ -210,7 +210,7 @@ int main() {
     struct { double rate, logic, draw, cost, spike; int every; } own[] = {
         {144, 1000, 3000, 3000, 9000, 1}, {165, 1000, 3000, 3000, 9000, 1}, {120, 1000, 6000, 6000, 6000, 1},
         {144, 1000, 4500, 4500, 4500, 1}, {144, 1000, 6000, 6000, 6000, 2}, {165, 1000, 6000, 6000, 6000, 2},
-        {120, 2000, 8000, 8000, 8000, 2}, {144, 4000, 4500, 4500, 4500, 2},
+        {120, 2000, 8000, 8000, 8000, 0}, {144, 4000, 4500, 4500, 4500, 2},
     };
     for (auto& c : own) {
         gpu::VfrPace p;
@@ -227,6 +227,25 @@ int main() {
             as += p.divide() == c.every;
         }
         CHECK(as > 5400, "%.0f Hz, pictures of %.0f us: every %d slots in %d of 6000", c.rate, c.cost, c.every, as);
+    }
+    // a render thread: each thread has the frame to itself, and an old slow picture does not keep the rate at 60
+    struct { double rate, logic, walk, render; int every; } two[] = {
+        {144, 3000, 1500, 4500, 1}, {144, 3000, 1500, 6000, 2}, {120, 3000, 1500, 7000, 1}, {144, 5000, 4000, 1000, 2},
+    };
+    for (auto& c : two) {
+        gpu::VfrPace p;
+        p.Own(true);
+        gpu::VfrPace::Shot s[gpu::VfrPace::kMost];
+        int64_t now = 1000000;
+        int as = 0;
+        for (int i = 0; i < 6000; i++) {
+            p.Logic(c.logic);
+            const int n = p.Frame(now += 16667, c.rate, s);
+            p.Draw(c.walk);
+            for (int k = 1; k < n; k++) p.Cost(c.walk), p.Render(i < 600 ? 16000 : c.render);
+            if (i >= 5000) as += p.divide() == c.every;
+        }
+        CHECK(as > 900, "%.0f Hz, %.0f us on the render thread: every %d slots in %d of 1000", c.rate, c.render, c.every, as);
     }
     std::puts(failed ? "FAILED" : "ok");
     return failed != 0;
