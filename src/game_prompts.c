@@ -2138,21 +2138,40 @@ static Im start_back(int start)
     return a;
 }
 
-/* The touch layout's switch (src/touch_pad.c): Back's small black ball with two arrows, one over the other, the
- * top one right and the lower one left, in Start and Back's ink and shadow */
-static Im swap_piece(void)
+/* The touch controls' edit button and its editor's (src/touch_pad.c), on Back's small black ball in Start and Back's ink
+ * and shadow: a pencil, a minus, a plus, an arrow round (reset) and a tick (done) */
+enum { EDIT_PENCIL, EDIT_SMALLER, EDIT_LARGER, EDIT_RESET, EDIT_DONE };
+static Im edit_piece(int what)
 {
     Im a = ball_black(SMALL_S, 1);
     Cv cv = cv_new(TN / 2, TN / 2, 2);
-    double q = 3.0 * SMALL_S / 2, m = TN / 4.0;
-    for (int k = 0; k < 2; k++) {
-        double sg = k ? -1 : 1, yc = m + (k ? 0.5 : -0.5) * q, t = 0.15 * q;
-        Pts p = { .n = 0 };
-        pt(&p, m - sg * 0.95 * q, yc - t); pt(&p, m + sg * 0.15 * q, yc - t);
-        pt(&p, m + sg * 0.15 * q, yc - 0.42 * q); pt(&p, m + sg * 0.95 * q, yc);
-        pt(&p, m + sg * 0.15 * q, yc + 0.42 * q); pt(&p, m + sg * 0.15 * q, yc + t);
-        pt(&p, m - sg * 0.95 * q, yc + t);
+    double q = 3.0 * SMALL_S / 2, m = TN / 4.0, w = 0.32 * q;
+    Pts p = { .n = 0 };
+    if (what == EDIT_PENCIL) {   /* its point at the lower left; u along it, v across */
+        const double k = 0.70710678;
+        #define UV(u, v) pt(&p, m + ((u) * k + (v) * k) * q, m + (-(u) * k + (v) * k) * q)
+        UV(-1.15, 0); UV(-0.65, -0.27); UV(0.62, -0.27); UV(0.62, 0.27); UV(-0.65, 0.27);
         cv_poly(&cv, &p, 255);
+        p.n = 0;
+        UV(0.78, -0.27); UV(1.08, -0.27); UV(1.08, 0.27); UV(0.78, 0.27);
+        cv_poly(&cv, &p, 255);
+        #undef UV
+    } else if (what == EDIT_SMALLER || what == EDIT_LARGER) {
+        cv_rect(&cv, m - 0.85 * q, m - w / 2, m + 0.85 * q, m + w / 2, 255);
+        if (what == EDIT_LARGER)
+            cv_rect(&cv, m - w / 2, m - 0.85 * q, m + w / 2, m + 0.85 * q, 255);
+    } else if (what == EDIT_RESET) {   /* open at the upper right, the arrow's head at the opening's top end */
+        double r = 0.68 * q, y = m + 0.17 * q;   /* (a little low: clear of the ball's glint) */
+        cv_disc(&cv, m, y, r + 0.13 * q, 255);
+        cv_disc(&cv, m, y, r - 0.13 * q, 0);
+        pt(&p, m, y); pt(&p, m + 0.10 * q, y - 1.2 * q); pt(&p, m + 1.2 * q, y - 1.2 * q); pt(&p, m + 1.2 * q, y);
+        cv_poly(&cv, &p, 0);
+        p.n = 0;
+        pt(&p, m + 0.05 * q, y - r - 0.36 * q); pt(&p, m + 0.62 * q, y - r); pt(&p, m + 0.05 * q, y - r + 0.36 * q);
+        cv_poly(&cv, &p, 255);
+    } else {
+        pt(&p, m - 0.75 * q, m + 0.05 * q); pt(&p, m - 0.22 * q, m + 0.55 * q); pt(&p, m + 0.80 * q, m - 0.55 * q);
+        cv_stroke(&cv, &p, w, 255, 1);
     }
     Mk mk = cv_mask(&cv), sh = mk_new(mk.w, mk.h);
     int off = SMALL_S / 8;
@@ -2165,7 +2184,7 @@ static Im swap_piece(void)
     return a;
 }
 
-/* The touch controls' opacity button (src/touch_pad.c): the switch's ball with a circle half filled, in the same
+/* The touch controls' opacity button (src/touch_pad.c): the edit button's ball with a circle half filled, in the same
  * ink and shadow */
 static Im opacity_piece(void)
 {
@@ -2189,7 +2208,7 @@ static Im opacity_piece(void)
     return a;
 }
 
-/* The touch controls' hide button (src/touch_pad.c): the switch's ball with an eye, an outline and its pupil; struck
+/* The touch controls' hide button (src/touch_pad.c): the edit button's ball with an eye, an outline and its pupil; struck
  * through, gapped round the stroke, while the controls hide when untouched. In the same ink and shadow. */
 static Im hide_piece(int struck)
 {
@@ -3137,8 +3156,9 @@ static const char *const k_touch[] = {
     "button_a_lit", "button_b_lit", "button_x_lit", "button_y_lit", "button_black_lit", "button_white_lit",
     "trigger_l_lit", "trigger_r_lit", "back_lit", "start_lit", "click_l_lit", "click_r_lit", "nub_lit",
     "pad", "pad_lit", "dpad", "dpad_north_lit", "dpad_south_lit", "dpad_west_lit", "dpad_east_lit",
-    "swap", "swap_lit", "opacity", "opacity_lit", "windjump", "windjump_lit", "ninpo", "ninpo_lit",
+    "edit", "edit_lit", "opacity", "opacity_lit", "windjump", "windjump_lit", "ninpo", "ninpo_lit",
     "hide", "hide_lit", "hide_on", "hide_on_lit",
+    "smaller", "smaller_lit", "larger", "larger_lit", "reset", "reset_lit", "done", "done_lit",
 };
 #define TOUCH_N ((int)(sizeof k_touch / sizeof k_touch[0]))
 static NgbPic s_touch[TOUCH_N];
@@ -3196,9 +3216,9 @@ static void build_touch(void)
         s_touch[28 + l] = to_pic(dpad_arm(l));
         tmp_release();
     }
-    for (int k = 0; k < 6; k++) {   /* the layout switch, the opacity button, X+A, Ninpo and the hide button's two:
-                                     * held as Back is */
-        Im base = k == 0 ? swap_piece() : k == 1 ? opacity_piece() : k == 2 ? windjump_piece() :
+    for (int k = 0; k < 10; k++) {   /* the edit button, the opacity button, X+A, Ninpo, the hide button's two and the
+                                      * editor's four: held as Back is */
+        Im base = k == 0 ? edit_piece(EDIT_PENCIL) : k > 5 ? edit_piece(EDIT_SMALLER + k - 6) : k == 1 ? opacity_piece() : k == 2 ? windjump_piece() :
                   k == 3 ? ninpo_piece() : hide_piece(k == 5), lit;
         s_touch[33 + 2 * k] = to_pic(base);
         lit = im_copy(base);
@@ -3320,7 +3340,7 @@ static void dump_touch(const char *dir)
  * them from its first frame, before the game's textures are read, and does not make them again. version.txt,
  * written last, says which drawing of them they are; another (or none) and they are made and saved again. */
 
-#define TOUCH_ART_VERSION 9   /* raised whenever the pieces are drawn differently (and each release redraws them) */
+#define TOUCH_ART_VERSION 10  /* raised whenever the pieces are drawn differently (and each release redraws them) */
 
 unsigned char *stbi_load_from_memory(const unsigned char *buf, int len, int *x, int *y, int *comp, int req);
 void stbi_image_free(void *p);

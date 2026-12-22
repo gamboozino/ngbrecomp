@@ -132,7 +132,10 @@ differ a lot in their GPU drivers: if something is wrong on yours, please report
    image afterwards.
 
 Plays with the on-screen touch controls (an original Xbox pad), or with any controller the phone supports:
-the touch controls hide while one is connected. Needs Android 10 or newer (13 or newer for full speed:
+the touch controls hide while one is connected. The pencil button at the left edge opens their editor: drag a
+control to move it, pinch with two fingers (or tap − and +) to resize it, the round arrow puts all back
+(tap it again to undo that), the tick closes it. The game is not paused meanwhile, so open it from the pause
+menu or a quiet spot. Needs Android 10 or newer (13 or newer for full speed:
 the game tells the system how long its frames take, which keeps the CPU clocks up), a GPU with Vulkan
 1.3, or an older Vulkan with its dynamic rendering and synchronization2 as extensions
 (on Adreno, Turnip has them).

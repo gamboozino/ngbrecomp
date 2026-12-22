@@ -17,9 +17,8 @@
  * (OFL: launcher_font.h), held: a gold ring round them. Half see-through untouched.
  *
  * Places are in screen heights from the left or right edge or the middle (a tall screen keeps its controls in
- * the corners; a less wide one draws the d-pad and right stick in towards the middle). The face buttons sit in
- * two offset columns with Black and White above them and LT (guard) beside them; RT (centre the camera) small
- * at the top left; Back and Start at the bottom middle.
+ * the corners; a less wide one draws the d-pad and right stick in towards the middle). Each can be moved and
+ * resized (the edit button, at the left edge): see "the editor" below.
  *
  * Threads: the touches arrive on Android's UI thread (SDL's event watch, run as they are sent); the pad state
  * is read wherever the input is polled; the picture is made by whichever thread presents (the PFIFO thread or
@@ -40,6 +39,7 @@
 #include "platform/xbox_winnt.h"
 #include "input/xinput_xbox.h"
 #include "game_prompts.h"
+#include "port.h"
 
 int xbox_InputControllerPresent(void);
 void xbox_InputTouchUsed(void);   /* xboxrecomp input/xinput_device.c */
@@ -52,8 +52,9 @@ extern const int ngb_touch_png_count;   /* (CMakeLists.txt: the stand-in pieces 
 __attribute__((weak)) const NgbPic *ngb_gp_touch(const char *piece);
 
 enum Kind { BUTTON, STICK, DPAD };
-enum Id { LSTICK, RSTICK, DPAD_ID, BA, BB, BX, BY, LB, RB, LT, RT, BACK, START, LS, RS, SWAP, OPACITY, NINPO, WINDJUMP,
-           HIDE, NCTRL };
+enum Id { LSTICK, RSTICK, DPAD_ID, BA, BB, BX, BY, LB, RB, LT, RT, BACK, START, LS, RS, EDIT, OPACITY, NINPO, WINDJUMP,
+           HIDE, NCTRL,
+           SMALLER = NCTRL, LARGER, RESET, DONE, NALL };   /* (the editor's own, shown while it is open) */
 
 typedef struct {
     enum Kind kind;
@@ -65,37 +66,46 @@ typedef struct {
     const char *piece;   /* a button's piece made from the game's art (src/game_prompts.c) */
 } Ctrl;
 
-static const Ctrl s_ctrl[NCTRL] = {
-    [LSTICK]  = { STICK,  0, 0.31f,  0.56f,  0.14f,  "left stick", NULL, 0, NULL },   /* (#285: in from the edge) */
-    [RSTICK]  = { STICK,  1, 0.66f,  0.68f,  0.12f,  "right stick", NULL, 0, NULL },   /* (below and inside the
-                                                       face buttons, clear of the game's prompts) */
-    [DPAD_ID] = { DPAD,   0, 0.55f,  0.84f,  0.12f,  "d-pad", NULL, 0, NULL },   /* (0.09 was small: #284; further
-                                                       in, #285) */
-    [BA]      = { BUTTON, 1, 0.193f, 0.755f, 0.075f, "A", "A", 0x7CC84E, "button_a" },   /* (the face buttons lower, */
-    [BB]      = { BUTTON, 1, 0.193f, 0.59f,  0.07f,  "B", "B", 0xE8574F, "button_b" },   /* nearer the thumb: #285) */
-    [BX]      = { BUTTON, 1, 0.347f, 0.67f,  0.075f, "X", "X", 0x4C9BEA, "button_x" },
-    [BY]      = { BUTTON, 1, 0.347f, 0.51f,  0.075f, "Y", "Y", 0xF2C83A, "button_y" },
-    [LB]      = { BUTTON, 1, 0.123f, 0.35f,  0.042f, "LB", "LB", 0xE6E6E6, "button_black" },
-    [RB]      = { BUTTON, 1, 0.278f, 0.28f,  0.042f, "RB", "RB", 0xE6E6E6, "button_white" },
-    [LT]      = { BUTTON, 1, 0.52f,  0.38f,  0.09f,  "LT", "LT", 0xE6E6E6, "trigger_l" },   /* (guard: by the face
-                                                       buttons) */
-    [RT]      = { BUTTON, 0, 0.060f, 0.088f, 0.047f, "RT", "RT", 0xE6E6E6, "trigger_r" },   /* (the camera: small,
-                                                       in the corner clear of the health emblem:
-                                                       place_at) */
-    [BACK]    = { BUTTON, 2, -0.085f, 0.89f, 0.055f, "BACK", "BACK", 0xE6E6E6, "back" },   /* (Back and Start off the */
-    [START]   = { BUTTON, 2, 0.085f, 0.89f,  0.055f, "START", "START", 0xE6E6E6, "start" },   /* gesture bar; larger and
-                                                       nearer each other, both pressed at once for a reset: #284) */
-    [LS]      = { BUTTON, 0, 0.09f,  0.90f,  0.04f,  "LS", "LS", 0xE6E6E6, "click_l" },
-    [RS]      = { BUTTON, 1, 0.09f,  0.90f,  0.045f, "RS", "RS", 0xE6E6E6, "click_r" },
-    [SWAP]    = { BUTTON, 0, 0.05f,  0.36f,  0.035f, "layout", "<>", 0xE6E6E6, "swap" },   /* the layout switch */
-    [OPACITY] = { BUTTON, 0, 0.05f,  0.46f,  0.035f, "opacity", "%", 0xE6E6E6, "opacity" },   /* how solid the
-                                                       controls are drawn, a step each tap (#285), under the switch */
-    /* two buttons in one touch (#285): Y+B above B and Y; X+A below X and A (above them is LT, guard) */
-    [NINPO]    = { BUTTON, 1, 0.21f,  0.44f,  0.055f, "Y+B", "Y+B", 0xE6E6E6, "ninpo" },
-    [WINDJUMP] = { BUTTON, 1, 0.30f,  0.86f,  0.055f, "X+A", "X+A", 0xE6E6E6, "windjump" },
-    [HIDE]     = { BUTTON, 0, 0.05f,  0.56f,  0.035f, "hide when idle", "3s", 0xE6E6E6, "hide" },   /* the controls
+/* The places (#285, from a player's own drawings): Block (LT) held by a left finger at the top left, the camera's RT as
+ * large at the top right with the camera toggle (RS) under it, the left stick low and large where the thumb rests, the
+ * face buttons within the other thumb's reach. Start and Back stay in the middle (#284). Black and White are above the
+ * left stick. Ninpo is out to the right below RT, clear of Y (it cancels most attacks: a near miss of Y was a Ninpo),
+ * X+A low, left of X and below the right stick; both as large as the face buttons. */
+static const Ctrl s_ctrl[NALL] = {
+    [LSTICK]  = { STICK,  0, 0.43f, 0.72f, 0.17f, "left stick", NULL, 0, NULL },
+    [RSTICK]  = { STICK,  1, 0.82f, 0.66f, 0.09f, "right stick", NULL, 0, NULL },   /* (only the camera out of a
+                                                       fight: its ring small, its knob larger: KNOB) */
+    [DPAD_ID] = { DPAD,   0, 0.74f, 0.84f, 0.12f, "d-pad", NULL, 0, NULL },
+    [BA]      = { BUTTON, 1, 0.36f, 0.83f, 0.075f, "A", "A", 0x7CC84E, "button_a" },
+    [BB]      = { BUTTON, 1, 0.24f, 0.71f, 0.07f,  "B", "B", 0xE8574F, "button_b" },
+    [BX]      = { BUTTON, 1, 0.48f, 0.71f, 0.075f, "X", "X", 0x4C9BEA, "button_x" },
+    [BY]      = { BUTTON, 1, 0.36f, 0.59f, 0.075f, "Y", "Y", 0xF2C83A, "button_y" },
+    [LB]      = { BUTTON, 0, 0.17f, 0.35f, 0.05f,  "LB", "LB", 0xE6E6E6, "button_black" },
+    [RB]      = { BUTTON, 0, 0.30f, 0.35f, 0.05f,  "RB", "RB", 0xE6E6E6, "button_white" },
+    [LT]      = { BUTTON, 0, 0.24f, 0.15f, 0.10f,  "LT", "LT", 0xE6E6E6, "trigger_l" },
+    [RT]      = { BUTTON, 1, 0.24f, 0.15f, 0.10f,  "RT", "RT", 0xE6E6E6, "trigger_r" },   /* (LT's place and size,
+                                                       from the other edge) */
+    [BACK]    = { BUTTON, 2, -0.085f, 0.89f, 0.055f, "BACK", "BACK", 0xE6E6E6, "back" },   /* (off the gesture bar, */
+    [START]   = { BUTTON, 2, 0.085f, 0.89f, 0.055f, "START", "START", 0xE6E6E6, "start" },   /* near each other: both
+                                                       pressed at once for a reset, #284) */
+    [LS]      = { BUTTON, 0, 0.09f, 0.90f, 0.04f,  "LS", "LS", 0xE6E6E6, "click_l" },
+    [RS]      = { BUTTON, 1, 0.09f, 0.30f, 0.045f, "RS", "RS", 0xE6E6E6, "click_r" },
+    [EDIT]    = { BUTTON, 0, 0.05f, 0.41f, 0.035f, "edit", "EDIT", 0xE6E6E6, "edit" },   /* the editor opened */
+    [OPACITY] = { BUTTON, 0, 0.05f, 0.52f, 0.035f, "opacity", "%", 0xE6E6E6, "opacity" },   /* how solid the
+                                                       controls are drawn, a step each tap (#285) */
+    /* two buttons in one touch (#285) */
+    [NINPO]    = { BUTTON, 1, 0.26f, 0.42f, 0.075f, "Y+B", "Y+B", 0xE6E6E6, "ninpo" },
+    [WINDJUMP] = { BUTTON, 1, 0.63f, 0.87f, 0.075f, "X+A", "X+A", 0xE6E6E6, "windjump" },   /* (place_default keeps it
+                                                       clear of Start on a less wide screen) */
+    [HIDE]     = { BUTTON, 0, 0.05f, 0.63f, 0.035f, "hide when idle", "3s", 0xE6E6E6, "hide" },   /* the controls
                                                        hidden when untouched a while, or not: a tap each (#285) */
+    /* the editor's, across the top between LT and RT */
+    [SMALLER]  = { BUTTON, 2, -0.24f, 0.11f, 0.055f, "smaller", "-", 0xE6E6E6, "smaller" },
+    [LARGER]   = { BUTTON, 2, -0.08f, 0.11f, 0.055f, "larger", "+", 0xE6E6E6, "larger" },
+    [RESET]    = { BUTTON, 2, 0.08f, 0.11f, 0.055f, "reset", "RESET", 0xE6E6E6, "reset" },
+    [DONE]     = { BUTTON, 2, 0.24f, 0.11f, 0.055f, "done", "OK", 0xE6E6E6, "done" },
 };
+#define KNOB (0.12f / 0.09f)                      /* the right stick's knob to its ring */
 
 /* NINPO and WINDJUMP press two buttons (Ninpo, Y+B; X+A, the jump off a wall or an enemy) in the same frame,
  * which two thumbs on glass rarely manage; their pieces are the HUD's own art drawn again (src/game_prompts.c).
@@ -105,61 +115,92 @@ static bool shown(int ctrl)
     return (ctrl != NINPO && ctrl != WINDJUMP) || ngb_gp_touch;
 }
 
-/* Classic: the places of 0.9.x's controls, in the same pictures (#285: Block held by a left finger at the top
- * left, the camera's RT at the top right with the camera toggle (RS) under it, the left stick low and large where
- * the thumb rests, the face buttons lower). Start and Back stay in the middle (#284). The switch beside the left
- * stick, at the left edge, changes between this and the default, kept in settings.ini (touch_layout). After 1.0.2
- * (#285 again): the left stick further in from the left edge (a roll left while blocking; the d-pad stays as near
- * Back as it can), the face buttons lower within the thumb's reach, Block larger and further in (the health bar
- * shows through it: the opacity button), the Black button beside it moved out of its way. Classic is the default
- * from then on. After 1.0.4 (#285, from the player's own drawing): the left stick further in again, Block a little
- * further in, the face buttons lower and further in, Black moved over beside White above them, and two buttons
- * that press two at once (Ninpo, Y+B; X+A) above the face buttons. After 1.0.5 (#285, the player's drawing
- * again): Black and White over to the left above the left stick, the face buttons a little further in, RT in
- * from the corner as LT is, Ninpo above Y and to its left, further from it (Ninpo cancels most attacks: a near
- * miss of Y was a Ninpo), X+A low, left of X and below the right stick. After 1.0.6 (#285, a third drawing):
- * Ninpo and X+A as large as the face buttons, Ninpo out to the right below RT; the right stick (only the camera
- * out of a fight) further left, its ring smaller and its knob as it was; Black and White further out and up. */
-static const struct { int edge; float x, y, r; } s_classic[NCTRL] = {
-    [LSTICK]  = { 0, 0.43f, 0.72f, 0.17f },
-    [RSTICK]  = { 1, 0.82f, 0.66f, 0.09f },     /* (its knob as large as before: CLASSIC_KNOB) */
-    [DPAD_ID] = { 0, 0.74f, 0.84f, 0.12f },
-    [BA]      = { 1, 0.36f, 0.83f, 0.075f },
-    [BB]      = { 1, 0.24f, 0.71f, 0.07f },
-    [BX]      = { 1, 0.48f, 0.71f, 0.075f },
-    [BY]      = { 1, 0.36f, 0.59f, 0.075f },
-    [LB]      = { 0, 0.17f, 0.35f, 0.05f },     /* (Black and White above the left stick) */
-    [RB]      = { 0, 0.30f, 0.35f, 0.05f },
-    [LT]      = { 0, 0.24f, 0.15f, 0.10f },
-    [RT]      = { 1, 0.24f, 0.14f, 0.085f },    /* (in from the corner as LT is) */
-    [BACK]    = { 2, -0.085f, 0.89f, 0.055f },
-    [START]   = { 2, 0.085f, 0.89f, 0.055f },
-    [LS]      = { 0, 0.09f, 0.90f, 0.04f },
-    [RS]      = { 1, 0.09f, 0.30f, 0.045f },
-    [SWAP]    = { 0, 0.05f, 0.41f, 0.035f },
-    [OPACITY] = { 0, 0.05f, 0.52f, 0.035f },   /* (under the switch, clear of Block; a near miss of it not the
-                                                 * switch, which lets go of all) */
-    [HIDE]    = { 0, 0.05f, 0.63f, 0.035f },    /* (under the opacity button) */
-    [NINPO]    = { 1, 0.26f, 0.42f, 0.075f },   /* (above B, below RT: clear of Y) */
-    [WINDJUMP] = { 1, 0.63f, 0.87f, 0.075f },    /* (low, below the right stick, left of X: place_at keeps it
-                                                 * clear of Start on a less wide screen) */
-};
-#define CLASSIC_KNOB 0.12f                        /* the right stick's knob in Classic, its ring smaller (#285) */
-#include "ingame_menu.h"                    /* 48: the touch layout */
+#include "ingame_menu.h"                    /* 49, 50: the opacity, hidden when idle */
 #pragma weak ngb_pc_setting
 #pragma weak ngb_pc_set_setting
-static int s_layout = -1, s_layout_save;          /* 0 the default, 1 Classic (under s_lock); to be saved */
+/* Where the player put a control (under s_lock): from the edge it is nearest, so it stays there on a screen of another
+ * shape. Not set: s_ctrl's, fitted to the screen (place_default). */
+typedef struct { bool set; int edge; float x, y, r; } Own;
+static Own s_own[NCTRL];
+static bool s_own_known, s_own_save;              /* read from touch.ini; to be saved */
+static unsigned s_own_gen;                        /* +1 when places other than the chosen control's change */
 static int s_opacity = -1, s_opacity_save;        /* the controls' opacity, percent (setting 49: under s_lock);
                                                      * to be saved */
 static int s_autohide = -1, s_autohide_save;      /* 1: hidden when untouched a while (setting 50: under s_lock);
                                                      * to be saved */
 static unsigned s_serial = 1;
-/* (under s_lock, on the game's side: touch_init) the layout, read from the settings; the controls are drawn only
- * once it is known, so never in one layout and found in the other */
+static void own_path(char *out, size_t n, int make_dir)
+{
+    char dir[1024];
+    ngb_config_dir(dir, sizeof dir, make_dir);
+    snprintf(out, n, "%s/touch.ini", dir);
+}
+
+#define R_LEAST 0.03f                             /* a control's radius, screen heights */
+#define R_MOST 0.25f
+static const char *const k_edge[3] = { "left", "right", "middle" };
+
+/* touch.ini: a control moved or resized a line, "<name> = <edge> <x> <y> <radius>", in screen heights */
+static void own_read(void)
+{
+    char path[1100], line[200], name[40], edge[16];
+    own_path(path, sizeof path, 0);
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return;
+    while (fgets(line, sizeof line, f)) {
+        Own o = { .set = true, .edge = -1 };
+        if (sscanf(line, " %39[^=] = %15s %f %f %f", name, edge, &o.x, &o.y, &o.r) != 5)
+            continue;
+        for (size_t n = strlen(name); n && name[n - 1] == ' ';)
+            name[--n] = 0;
+        for (int e = 0; e < 3; e++)
+            if (!strcmp(edge, k_edge[e]))
+                o.edge = e;
+        /* (written so that a value that is no number is refused too) */
+        if (o.edge < 0 || !(fabsf(o.x) < 10) || !(o.y >= 0 && o.y <= 1) || !(o.r >= R_LEAST && o.r <= R_MOST))
+            continue;
+        for (int i = 0; i < NCTRL; i++)
+            if (!strcmp(name, s_ctrl[i].name))
+                s_own[i] = o;
+    }
+    fclose(f);
+}
+
+static void own_write(const Own *own)
+{
+    char path[1100], part[1110];
+    own_path(path, sizeof path, 1);
+    snprintf(part, sizeof part, "%s.tmp", path);
+    FILE *f = fopen(part, "w");
+    bool ok = f != NULL;
+    if (f) {
+        fprintf(f, "# The touch controls moved or resized (their edit button). Delete this file for the usual places.\n"
+                   "# name = edge, then from it x, from the top y, and the radius, in screen heights\n");
+        for (int i = 0; i < NCTRL; i++)
+            if (own[i].set)
+                fprintf(f, "%s = %s %.4f %.4f %.4f\n", s_ctrl[i].name, k_edge[own[i].edge], own[i].x, own[i].y, own[i].r);
+        ok = !ferror(f);
+        ok = fclose(f) == 0 && ok;
+    }
+#ifdef _WIN32
+    if (ok)
+        remove(path);
+#endif
+    if (!ok || rename(part, path) != 0) {
+        remove(part);
+        fprintf(stderr, "touch: %s not written\n", path);
+    }
+}
+
+/* (under s_lock, on the game's side: touch_init) the places and the settings read; the controls are drawn only once
+ * they are, so never in one place and found in another */
 static void layout_known(void)
 {
-    if (s_layout < 0) {
-        s_layout = !ngb_pc_setting || ngb_pc_setting(48) == 1;   /* (the arcade, no settings: Classic, the default) */
+    if (!s_own_known) {
+        own_read();
+        s_own_known = true;
+        s_own_gen++;
         s_serial++;
     }
     if (s_opacity < 0) {
@@ -188,56 +229,15 @@ static uint64_t s_touch_ms;                   /* the last finger's down, move or
 #define MAX_FINGERS 10
 static struct { SDL_FingerID id; int ctrl; bool used; } s_finger[MAX_FINGERS];
 
-/* Where a control is on a screen this wide: its place (in screen heights) and radius. On a squarer screen than
- * about 16:10 (4:3, 3:2, 5:4: below NARROW) there is no room beside the player for the right stick and LT, which
- * then land on him, and the Interact prompt comes in over the right stick's click: there LT is smaller, above
- * the face buttons and below the HUD's ammo; the right stick out to below and inside X, clear of his legs and
- * above the prompt; its click beside A, off the bottom row. The stand-ins (Kenney's, lettered LB and RB as a 360
- * pad's bumpers) swap Black and White's places, so LB is on the left. */
-#define NARROW 1.55f
-
 typedef struct { float x, y, r; } Place;
 
-static int s_standin_places;   /* the stand-ins shown (under s_lock; d_standin the picture's copy) */
-
-static Place place_at(const Ctrl *c, float aspect, int standin, int layout)
+/* Where a control is on a screen this wide until the player moves it: its place (in screen heights) and radius */
+static Place place_default(const Ctrl *c, float aspect)
 {
-    if (standin && layout != 1 && (c == &s_ctrl[LB] || c == &s_ctrl[RB]))   /* (Classic has Black on the left
-                                                                              * of the pair already) */
-        c = &s_ctrl[c == &s_ctrl[LB] ? RB : LB];
     Place p = { c->x, c->y, c->r };
-    int edge = c->edge;
-    if (layout == 1) {
-        int i = (int)(c - s_ctrl);
-        p.x = s_classic[i].x;
-        p.y = s_classic[i].y;
-        p.r = s_classic[i].r;
-        edge = s_classic[i].edge;
-    }
-    if (aspect < NARROW && layout != 1) {
-        if (c == &s_ctrl[LT]) {
-            p.x = 0.44f;
-            p.y = 0.27f;
-            p.r = 0.06f;
-        } else if (c == &s_ctrl[RSTICK]) {
-            p.x = 0.44f;
-            p.y = 0.745f;
-            p.r = 0.095f;
-        } else if (c == &s_ctrl[RS]) {
-            p.x = 0.06f;
-            p.y = 0.79f;
-        } else if (c == &s_ctrl[NINPO]) {
-            p.x = 0.22f;   /* (the face buttons higher: between Black and White, over B) */
-            p.y = 0.36f;
-            p.r = 0.05f;   /* (a little smaller there: clear of Black and White) */
-        } else if (c >= &s_ctrl[BA] && c <= &s_ctrl[BY]) {
-            p.y -= 0.08f;   /* (the face buttons where they were before #285: lower, X met the right stick here) */
-        }
-    }
-    if (layout == 1 && aspect < 1.75f && (c == &s_ctrl[LSTICK] || c == &s_ctrl[DPAD_ID])) {   /* (1.75: below it
-                                    * the left stick, further in since #285, met the d-pad) */
-        /* Classic on a less wide screen (16:10, 4:3): the left stick a little smaller and further out, the d-pad
-         * between it and Back, as large as fits there */
+    if (aspect < 1.75f && (c == &s_ctrl[LSTICK] || c == &s_ctrl[DPAD_ID])) {
+        /* a less wide screen (16:10, 4:3): the left stick a little smaller and further out, the d-pad between it and
+         * Back, as large as fits there */
         float room0 = 0.25f + 0.14f, room1 = aspect / 2 - 0.14f, r = (room1 - room0) / 2.2f;
         if (c == &s_ctrl[LSTICK]) {
             p.x = 0.25f;
@@ -246,7 +246,6 @@ static Place place_at(const Ctrl *c, float aspect, int standin, int layout)
             p.r = r < 0.06f ? 0.06f : r > 0.12f ? 0.12f : r;
             p.x = (room0 + room1) / 2;
         }
-        p.x = edge == 2 ? aspect / 2 + p.x : edge ? aspect - p.x : p.x;
         return p;
     }
     if (c == &s_ctrl[DPAD_ID]) {   /* right of the game's quick menu (the items' cross, which it works): that is
@@ -255,21 +254,17 @@ static Place place_at(const Ctrl *c, float aspect, int standin, int layout)
         p.x = p.x > clear ? p.x : clear;
         p.x = p.x < most ? p.x : most;
     }
-    if (c == &s_ctrl[LSTICK] && layout == 1) {   /* clear of the d-pad, which comes in from the middle on a less
-                                                  * wide screen (16:9: below, the stick would take its upper left) */
-        float dpad = aspect / 2 - 0.28f, most = (dpad < s_classic[DPAD_ID].x ? dpad : s_classic[DPAD_ID].x) - 0.30f;
+    if (c == &s_ctrl[LSTICK]) {   /* clear of the d-pad, which comes in from the middle on a less wide screen (16:9:
+                                   * below, the stick would take its upper left) */
+        float dpad = aspect / 2 - 0.28f, most = (dpad < s_ctrl[DPAD_ID].x ? dpad : s_ctrl[DPAD_ID].x) - 0.30f;
         p.x = p.x < most ? p.x : most;
     }
-    if (c == &s_ctrl[RSTICK] && aspect >= NARROW && layout != 1) {   /* (in from the middle on a less wide screen) */
-        float most = aspect / 2 - 0.12f;   /* (at 3:2 the right stick clear of X) */
-        p.x = p.x < most ? p.x : most;
-    }
-    if (c == &s_ctrl[RSTICK] && layout == 1) {   /* (clear of the d-pad, which comes in on a less wide screen) */
-        Place d = place_at(&s_ctrl[DPAD_ID], aspect, standin, layout);
+    if (c == &s_ctrl[RSTICK]) {   /* (clear of the d-pad, which comes in on a less wide screen) */
+        Place d = place_default(&s_ctrl[DPAD_ID], aspect);
         float most = aspect - (d.x + d.r + p.r + 0.03f);
         p.x = p.x < most ? p.x : most;
     }
-    if (c == &s_ctrl[WINDJUMP] && layout == 1) {   /* (clear of Start, which is in the middle) */
+    if (c == &s_ctrl[WINDJUMP]) {   /* (clear of Start, which is in the middle) */
         float most = aspect / 2 - 0.25f;   /* (as large as a face button since #285: 16:10 met Start at 0.22) */
         if (most < 0.50f) {   /* (4:3: no room there; above X and right of Ninpo) */
             p.x = 0.56f;
@@ -278,23 +273,35 @@ static Place place_at(const Ctrl *c, float aspect, int standin, int layout)
             p.x = most;
         }
     }
-    if (c == &s_ctrl[RT] && aspect < 1.7f && layout != 1)
-        p.y = 0.26f;   /* RT under the health emblem on a less wide screen (16:10, 4:3), where the HUD comes in
-                        * over its corner */
-    p.x = edge == 2 ? aspect / 2 + p.x : edge ? aspect - p.x : p.x;
+    p.x = c->edge == 2 ? aspect / 2 + p.x : c->edge ? aspect - p.x : p.x;
+    return p;
+}
+
+static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/* Where it is: the player's own place, kept whole on the screen, or the usual one */
+static Place place_at(const Ctrl *c, float aspect, const Own *own)
+{
+    int i = (int)(c - s_ctrl);
+    if (i >= NCTRL || !own[i].set)
+        return place_default(c, aspect);
+    const Own *o = &own[i];
+    Place p = { o->edge == 2 ? aspect / 2 + o->x : o->edge ? aspect - o->x : o->x, o->y, o->r };
+    p.x = clampf(p.x, p.r, fmaxf(p.r, aspect - p.r));
+    p.y = clampf(p.y, p.r, 1 - p.r);
     return p;
 }
 
 static Place place(const Ctrl *c)
 {
-    return place_at(c, s_aspect, s_standin_places, s_layout == 1);
+    return place_at(c, s_aspect, s_own);
 }
 
 /* The control under (x, y) (screen heights), the sticks and pad found from a little way off */
 static int hit(float x, float y, bool buttons_only)
 {
-    int best = -1;
-    float best_d = 1e9f;
+    int best = -1, on = -1;
+    float best_d = 1e9f, on_d = 1e9f;
     for (int i = 0; i < NCTRL; i++) {
         if (!shown(i))
             continue;
@@ -305,9 +312,16 @@ static int hit(float x, float y, bool buttons_only)
         float dx = x - at.x, dy = y - at.y, d;
         float reach = c->kind == STICK ? at.r * 1.7f : c->kind == DPAD ? at.r * 1.4f : at.r * 1.35f;
         d = sqrtf(dx * dx + dy * dy);
-        if (c->kind == BUTTON && d <= at.r)
-            return i;   /* (on a button itself: that button, though a stick's wider reach takes it in too; the
-                         * left stick's on a less wide screen in Classic took half the hide button) */
+        /* (on a button itself: that button, though a stick's wider reach takes it in too; of two moved over each other
+         * the one whose middle is nearer, but the edit button always: covered, it could not be opened again) */
+        if (c->kind == BUTTON && d <= at.r) {
+            if (i == EDIT)
+                return i;
+            if (d / at.r < on_d) {
+                on_d = d / at.r;
+                on = i;
+            }
+        }
         if (d > reach)
             continue;
         d /= reach;
@@ -316,7 +330,7 @@ static int hit(float x, float y, bool buttons_only)
             best = i;
         }
     }
-    return best;
+    return on >= 0 ? on : best;
 }
 
 static void set_stick(int i, float x, float y)
@@ -373,6 +387,183 @@ static void finger_off(int ctrl)
         s_dpad = 0;
 }
 
+static void drop_all(void)
+{
+    memset(s_finger, 0, sizeof s_finger);
+    memset(s_down, 0, sizeof s_down);
+    memset(s_stick, 0, sizeof s_stick);
+    s_dpad = 0;
+}
+
+/* ---- the editor ----
+ * Opened by the edit button: the game gets nothing from the touches (it is not paused). A finger on a control chooses
+ * it and drags it; two fingers anywhere resize the one chosen, as do Smaller and Larger. Reset puts every control in
+ * its usual place, and tapped again before anything else is changed, back where they were. Done, or the edit button
+ * tapped again, closes it. A tap is a finger that has not moved: a drag begun on one of the editor's own buttons
+ * takes the control under it, so none can be lost there. Each change is saved as the finger lifts. All under s_lock. */
+static bool s_edit;
+static int s_sel = -1;                            /* the control chosen */
+static struct { bool used, moved, pinched; SDL_FingerID id; int tool, ctrl; float x0, y0, x, y, dx, dy; } e1;
+static struct { bool used; SDL_FingerID id; float x, y, apart, r; } e2;   /* the pinch's other finger */
+static bool e_changed;
+static Own s_undo[NCTRL];                         /* the places before Reset */
+static bool s_can_undo;
+#define TAP 0.015f                                /* a finger moved less than this (screen heights) is a tap */
+
+/* false: there already (at the least or most size, or against the screen's edge), so nothing to save or undo */
+static bool own_put(int i, float x, float y, float r)
+{
+    r = clampf(r, R_LEAST, R_MOST);
+    x = clampf(x, r, fmaxf(r, s_aspect - r));
+    y = clampf(y, r, 1 - r);
+    Place at = place(&s_ctrl[i]);
+    if (fabsf(x - at.x) < 1e-4f && fabsf(y - at.y) < 1e-4f && fabsf(r - at.r) < 1e-4f)
+        return false;
+    int edge = x < s_aspect / 3 ? 0 : x > s_aspect * 2 / 3 ? 1 : 2;
+    s_own[i] = (Own){ true, edge, edge == 2 ? x - s_aspect / 2 : edge ? s_aspect - x : x, y, r };
+    s_can_undo = false;
+    e_changed = true;
+    return true;
+}
+
+static int edit_hit(float x, float y, int from, int to)
+{
+    int best = -1;
+    float best_d = 1;
+    for (int i = from; i < to; i++) {
+        if (!shown(i))
+            continue;
+        Place at = place(&s_ctrl[i]);
+        float d = hypotf(x - at.x, y - at.y) / fmaxf(at.r * 1.2f, 0.05f);
+        if (d < best_d) {
+            best_d = d;
+            best = i;
+        }
+    }
+    return best;
+}
+
+/* A finger lifted after a change: to be saved, and the untouched controls drawn again (they may not have been drawn at
+ * all while it was made: a long load) */
+static void edit_changed(void)
+{
+    if (e_changed) {
+        s_own_save = true;
+        s_own_gen++;
+    }
+    e_changed = false;
+}
+
+static void edit_open(bool open)
+{
+    drop_all();
+    memset(&e1, 0, sizeof e1);
+    memset(&e2, 0, sizeof e2);
+    s_edit = open;
+    s_sel = -1;
+    s_can_undo = false;
+    edit_changed();
+    s_serial++;
+}
+
+static void edit_tool(int tool)
+{
+    if (tool == DONE) {
+        edit_open(false);
+    } else if (tool == RESET) {
+        Own was[NCTRL];
+        memcpy(was, s_own, sizeof was);
+        if (s_can_undo)
+            memcpy(s_own, s_undo, sizeof s_own);
+        else
+            memset(s_own, 0, sizeof s_own);
+        memcpy(s_undo, was, sizeof s_undo);
+        s_can_undo = !s_can_undo;
+        s_own_gen++;
+        e_changed = true;
+    } else if (s_sel >= 0) {
+        Place at = place(&s_ctrl[s_sel]);
+        own_put(s_sel, at.x, at.y, tool == LARGER ? at.r * 1.1f : at.r / 1.1f);
+    }
+}
+
+static void edit_choose(int ctrl)
+{
+    Place at = place(&s_ctrl[ctrl]);
+    s_sel = ctrl;
+    e1.dx = at.x - e1.x0;
+    e1.dy = at.y - e1.y0;
+}
+
+static void edit_touch(uint32_t type, SDL_FingerID id, float x, float y)
+{
+    if (type == SDL_FINGERDOWN && !e1.used) {
+        memset(&e1, 0, sizeof e1);
+        e1.used = true;
+        e1.id = id;
+        e1.x = e1.x0 = x;
+        e1.y = e1.y0 = y;
+        e1.tool = edit_hit(x, y, NCTRL, NALL);
+        e1.ctrl = edit_hit(x, y, 0, NCTRL);
+        if (e1.tool < 0 && e1.ctrl >= 0)
+            edit_choose(e1.ctrl);
+    } else if (type == SDL_FINGERDOWN && !e2.used) {
+        if (s_sel < 0 || (e1.tool >= 0 && !e1.moved))
+            return;
+        e2.used = e1.pinched = true;
+        e2.id = id;
+        e2.x = x;
+        e2.y = y;
+        e2.apart = fmaxf(hypotf(x - e1.x, y - e1.y), 0.05f);
+        e2.r = place(&s_ctrl[s_sel]).r;
+    } else if (type == SDL_FINGERMOTION && ((e1.used && id == e1.id) || (e2.used && id == e2.id))) {
+        if (id == e1.id) {
+            e1.x = x;
+            e1.y = y;
+            if (!e1.moved && hypotf(x - e1.x0, y - e1.y0) > TAP) {
+                e1.moved = true;
+                if (e1.tool >= 0 && e1.ctrl >= 0)
+                    edit_choose(e1.ctrl);
+            }
+        } else {
+            e2.x = x;
+            e2.y = y;
+        }
+        if (e2.used) {   /* (in steps: a picture of the control is made for each size) */
+            Place at = place(&s_ctrl[s_sel]);
+            float r = roundf(e2.r * hypotf(e2.x - e1.x, e2.y - e1.y) / e2.apart * 400) / 400;
+            if (!own_put(s_sel, at.x, at.y, r))
+                return;
+        } else if (e1.moved && !e1.pinched && e1.ctrl >= 0) {
+            if (!own_put(s_sel, x + e1.dx, y + e1.dy, place(&s_ctrl[s_sel]).r))
+                return;
+        } else {
+            return;
+        }
+    } else if (type == SDL_FINGERUP && e2.used && (id == e2.id || id == e1.id)) {
+        if (id == e1.id) {   /* (the finger left does nothing more: it would drag the control from where it is) */
+            e1.id = e2.id;
+            e1.x = e2.x;
+            e1.y = e2.y;
+        }
+        e2.used = false;
+    } else if (type == SDL_FINGERUP && e1.used && id == e1.id) {
+        e1.used = false;
+        if (!e1.moved && !e1.pinched) {
+            if (e1.tool >= 0)
+                edit_tool(e1.tool);
+            else if (e1.ctrl == EDIT)
+                edit_tool(DONE);
+            else if (e1.ctrl < 0)
+                s_sel = -1;
+        }
+        edit_changed();
+    } else {
+        return;
+    }
+    s_serial++;
+}
+
 static int SDLCALL touch_watch(void *unused, SDL_Event *ev)
 {
     (void)unused;
@@ -393,6 +584,19 @@ static int SDLCALL touch_watch(void *unused, SDL_Event *ev)
             s_aspect = (float)ww / (float)wh;
     }
     float x = ev->tfinger.x * s_aspect, y = ev->tfinger.y;
+    if (s_edit && xbox_InputControllerPresent()) {   /* (a finger lifting, the controls hidden meanwhile: no tap; closed
+                                                       * here, as let_go would soon) */
+        edit_open(false);
+        pthread_mutex_unlock(&s_lock);
+        return 0;
+    }
+    if (s_edit) {
+        if (ev->type == SDL_FINGERDOWN)
+            xbox_InputTouchUsed();
+        edit_touch(ev->type, ev->tfinger.fingerId, x, y);
+        pthread_mutex_unlock(&s_lock);
+        return 0;
+    }
     int f;
     for (f = 0; f < MAX_FINGERS && !(s_finger[f].used && s_finger[f].id == ev->tfinger.fingerId); f++)
         ;
@@ -400,14 +604,10 @@ static int SDLCALL touch_watch(void *unused, SDL_Event *ev)
         int c = hit(x, y, false);
         for (f = 0; c >= 0 && f < MAX_FINGERS && s_finger[f].used; f++)
             ;
-        if (c == SWAP && f < MAX_FINGERS) {   /* the other layout: all let go, nothing held across it */
-            memset(s_finger, 0, sizeof s_finger);
-            memset(s_down, 0, sizeof s_down);
-            memset(s_stick, 0, sizeof s_stick);
-            s_dpad = 0;
-            s_layout = s_layout != 1;
-            s_layout_save = 1;
-            f = 0;
+        if (c == EDIT && f < MAX_FINGERS) {   /* (all let go: this finger too, whose lift the editor takes for nothing) */
+            xbox_InputTouchUsed();
+            edit_open(true);
+            c = -1;
         }
         if (c == OPACITY && f < MAX_FINGERS) {   /* a step less solid each tap, back to solid after the faintest */
             s_opacity = s_opacity <= 40 ? 100 : s_opacity - 20;
@@ -467,11 +667,7 @@ static void let_go(void)
     if (__atomic_exchange_n(&had, now, __ATOMIC_ACQ_REL) == now || !now)   /* (two readers: play, the quick menu) */
         return;
     pthread_mutex_lock(&s_lock);
-    memset(s_finger, 0, sizeof s_finger);
-    memset(s_down, 0, sizeof s_down);
-    memset(s_stick, 0, sizeof s_stick);
-    s_dpad = 0;
-    s_serial++;
+    edit_open(false);   /* (all let go, the editor closed) */
     pthread_mutex_unlock(&s_lock);
 }
 
@@ -491,18 +687,22 @@ void ngb_touch_map(XBOX_INPUT_STATE *st)
 {
     touch_init();
     let_go();
-    /* the layout and the opacity written here, on the game's side, not on Android's UI thread; one caller at a time
+    /* the places and the opacity written here, on the game's side, not on Android's UI thread; one caller at a time
      * (play and the quick menu both come here), each writing what is current, so a later tap is never overwritten
      * by an earlier one */
     static pthread_mutex_t save_lock = PTHREAD_MUTEX_INITIALIZER;
     pthread_mutex_lock(&save_lock);
     pthread_mutex_lock(&s_lock);
-    int save = s_layout_save ? s_layout : -1, opacity = s_opacity_save ? s_opacity : -1;
+    bool save = s_own_save;
+    Own own[NCTRL];
+    memcpy(own, s_own, sizeof own);
+    int opacity = s_opacity_save ? s_opacity : -1;
     int autohide = s_autohide_save ? s_autohide : -1;
-    s_layout_save = s_opacity_save = s_autohide_save = 0;
+    s_own_save = false;
+    s_opacity_save = s_autohide_save = 0;
     pthread_mutex_unlock(&s_lock);
-    if (save >= 0 && ngb_pc_set_setting)
-        ngb_pc_set_setting(48, save);
+    if (save)
+        own_write(own);
     if (opacity >= 0 && ngb_pc_set_setting)
         ngb_pc_set_setting(49, opacity);
     if (autohide >= 0 && ngb_pc_set_setting)
@@ -541,7 +741,10 @@ static uint32_t *s_px;   /* the picture being drawn (the presenter's buffer), an
 static int s_w, s_h;
 static bool d_down[NCTRL];
 static float d_stick[2][2], d_aspect;
-static int d_layout;
+static Own d_own[NCTRL];
+static unsigned d_own_gen;
+static bool d_edit;
+static int d_sel = -1;            /* the editor's chosen control (-1 none, or no editor) */
 static float d_opacity = 1;       /* Touch Opacity: every piece's opacity times this */
 static int d_autohide;            /* the hide button's state: its picture */
 static int d_dpad;
@@ -605,8 +808,8 @@ static enum Art art_now(void)
  * first time */
 static const Sprite *standin_button(int id)
 {
-    static Sprite made[NCTRL];
-    static bool tried[NCTRL];
+    static Sprite made[NALL];
+    static bool tried[NALL];
     const Ctrl *c = &s_ctrl[id];
     if (tried[id] || !c->label)
         return made[id].px ? &made[id] : NULL;
@@ -741,6 +944,8 @@ typedef struct { const uint8_t *src; int sw, sh, w, h; float bw, bh, ox, oy; uin
 #define SCALED_N 96
 static Scaled s_scaled[SCALED_N];
 static int s_nscaled;
+static size_t s_scaled_bytes;
+#define SCALED_BYTES (32u << 20)   /* (resizing a control makes one for each size on the way) */
 
 static const Scaled *scaled(const Sprite *sp, int w, int h, float bw, float bh, float ox, float oy)
 {
@@ -751,14 +956,18 @@ static const Scaled *scaled(const Sprite *sp, int w, int h, float bw, float bh, 
             fabsf(c->oy - oy) < 1e-3f)
             return c;
     }
-    if (s_nscaled == SCALED_N) {      /* (other sizes' left from a window since resized: all made again) */
-        for (int i = 0; i < SCALED_N; i++)
+    size_t bytes = sizeof(uint32_t) * (size_t)w * h;
+    if (s_nscaled == SCALED_N || (s_nscaled && s_scaled_bytes + bytes > SCALED_BYTES)) {   /* (other sizes' left from a
+                                       * window since resized, or a control: all made again) */
+        for (int i = 0; i < s_nscaled; i++)
             free(s_scaled[i].px);
         s_nscaled = 0;
+        s_scaled_bytes = 0;
     }
-    uint32_t *px = malloc(sizeof(uint32_t) * (size_t)w * h);
+    uint32_t *px = malloc(bytes);
     if (!px)
         return NULL;
+    s_scaled_bytes += bytes;
     float kx = sp->w / bw, ky = sp->h / bh;
     bool area = kx > 1.0f || ky > 1.0f;
     for (int y = 0; y < h; y++)
@@ -870,28 +1079,37 @@ static uint32_t *s_bg;
 static int s_bg_w, s_bg_h;
 static float s_bg_aspect;
 static enum Art s_bg_art;
-static int s_bg_layout = -1;
+static unsigned s_bg_own_gen;
+static int s_bg_edit = -2;        /* the editor's chosen control, NCTRL with none; -1 the editor closed */
 static float s_bg_opacity = -1;
 static int s_bg_autohide = -1;
 
+/* One of them; whole: moved to whole pixels, so its picture at each size is made once as it is dragged */
+static void draw_ctrl(int i, bool whole)
+{
+    const Ctrl *c = &s_ctrl[i];
+    Place at = place_at(c, d_aspect, d_own);
+    float u = (float)s_h, cx = at.x * u, cy = at.y * u, r = at.r * u;
+    float size = (c->kind == STICK ? 2 : c->kind == DPAD ? 2.2f : 2.5f) * r;
+    if (whole) {
+        cx = roundf(cx - size / 2) + size / 2;
+        cy = roundf(cy - size / 2) + size / 2;
+    }
+    if (c->kind == STICK)
+        draw_piece("pad", cx, cy, size, size, IDLE);
+    else if (c->kind == DPAD)
+        draw_piece("dpad", cx, cy, size, size, IDLE);
+    else   /* (the pieces fill about four fifths of their picture: drawn a little over the button's size) */
+        /* (the face buttons, and the two that press two, a little less see-through: X and A were faint) */
+        draw_button(c, false, cx, cy, r, IDLE + ((i >= BA && i <= BY) || i == NINPO || i == WINDJUMP ? 0.2f : 0.1f));
+}
+
 static void draw_idle(void)
 {
-    float u = (float)s_h;
     memset(s_px, 0, sizeof(uint32_t) * (size_t)s_w * s_h);
-    for (int i = 0; i < NCTRL; i++) {
-        if (!shown(i))
-            continue;
-        const Ctrl *c = &s_ctrl[i];
-        Place at = place_at(c, d_aspect, s_art == ART_STANDIN, d_layout);
-        float cx = at.x * u, cy = at.y * u, r = at.r * u;
-        if (c->kind == STICK)
-            draw_piece("pad", cx, cy, 2 * r, 2 * r, IDLE);
-        else if (c->kind == DPAD)
-            draw_piece("dpad", cx, cy, 2.2f * r, 2.2f * r, IDLE);
-        else   /* (the pieces fill about four fifths of their picture: drawn a little over the button's size) */
-            /* (the face buttons, and the two that press two, a little less see-through: X and A were faint) */
-            draw_button(c, false, cx, cy, r, IDLE + ((i >= BA && i <= BY) || i == NINPO || i == WINDJUMP ? 0.2f : 0.1f));
-    }
+    for (int i = 0; i < NCTRL; i++)
+        if (shown(i) && i != d_sel)   /* (the editor's chosen one is drawn over them, as it moves) */
+            draw_ctrl(i, false);
 }
 
 /* The picture is drawn in memory of our own and its changed boxes copied into the presenter's buffer: blended
@@ -914,8 +1132,9 @@ static void draw_all(void)
     size_t px = (size_t)s_w * s_h;
     bool fresh = false;
     uint32_t *out = s_px;
+    int edit = !d_edit ? -1 : d_sel < 0 ? NCTRL : d_sel;
     if (!s_bg || !s_cv || s_bg_w != s_w || s_bg_h != s_h || s_bg_aspect != d_aspect || s_bg_art != s_art ||
-        s_bg_layout != d_layout || s_bg_opacity != d_opacity || s_bg_autohide != d_autohide) {
+        s_bg_own_gen != d_own_gen || s_bg_edit != edit || s_bg_opacity != d_opacity || s_bg_autohide != d_autohide) {
         free(s_bg);
         free(s_cv);
         s_bg = malloc(sizeof(uint32_t) * px);
@@ -936,7 +1155,8 @@ static void draw_all(void)
         s_bg_h = s_h;
         s_bg_aspect = d_aspect;
         s_bg_art = s_art;
-        s_bg_layout = d_layout;
+        s_bg_own_gen = d_own_gen;
+        s_bg_edit = edit;
         s_bg_opacity = d_opacity;
         s_bg_autohide = d_autohide;
         s_bg_gen++;
@@ -955,12 +1175,17 @@ static void draw_all(void)
         if (!shown(i))
             continue;
         const Ctrl *c = &s_ctrl[i];
-        Place at = place_at(c, d_aspect, s_art == ART_STANDIN, d_layout);
+        Place at = place_at(c, d_aspect, d_own);
         float cx = at.x * u, cy = at.y * u, r = at.r * u;
+        if (i == d_sel) {   /* the editor's chosen one, the sticks' lit ring round it (and under it: it would dim it) */
+            float size = (c->kind == BUTTON ? 2.7f : 2.3f) * r;
+            draw_piece("pad_lit", roundf(cx - size / 2) + size / 2, roundf(cy - size / 2) + size / 2, size, size, 1.0f);
+            draw_ctrl(i, true);
+        }
         bool on = d_down[i];
         if (c->kind == STICK) {
             int s = i == RSTICK;
-            float k = s && d_layout == 1 ? CLASSIC_KNOB * u : r;   /* (the knob's size) */
+            float k = s ? KNOB * r : r;   /* (the knob's size) */
             float go = k > r ? 0.4f : 0.55f;   /* (how far it moves: inside the smaller ring) */
             float nx = cx + d_stick[s][0] * r * go, ny = cy + d_stick[s][1] * r * go;
             nx = roundf(nx - k / 2) + k / 2;   /* (moved by whole pixels: its picture at this size made once) */
@@ -985,6 +1210,12 @@ static void draw_all(void)
                                size / 2, 0.95f);
         } else if (c->kind == BUTTON && on) {
             draw_button(c, true, cx, cy, r, 1.0f);   /* (the game's pieces: their own held picture) */
+        }
+    }
+    if (d_edit) {
+        for (int i = NCTRL; i < NALL; i++) {
+            Place at = place_at(&s_ctrl[i], d_aspect, d_own);
+            draw_button(&s_ctrl[i], false, at.x * u, at.y * u, at.r * u, 1.0f);
         }
     }
     s_rec = NULL;
@@ -1075,16 +1306,16 @@ bool nv2a_overlay_picture(uint32_t win_w, uint32_t win_h, uint32_t *px, size_t m
     pthread_mutex_lock(&s_lock);
     s_aspect = (float)win_w / (float)win_h;
     enum Art art = art_now();
-    s_standin_places = art == ART_STANDIN;   /* (the touches found where the picture shows them) */
+    if (!s_own_known) {           /* (not drawn before the game's side has read the places: the settings are its) */
+        __atomic_store_n(&s_art_shown, 0, __ATOMIC_RELEASE);
+        pthread_mutex_unlock(&s_lock);
+        return false;
+    }
     if (art != s_art)
         s_serial++;               /* (the game's pieces made meanwhile: all again, a picture the presenter takes) */
     __atomic_store_n(&s_art_shown, art != ART_NONE, __ATOMIC_RELEASE);
     if (art == ART_NONE) {        /* (none yet: nothing over the game) */
         s_art = art;
-        pthread_mutex_unlock(&s_lock);
-        return false;
-    }
-    if (s_layout < 0) {           /* (not drawn before the game's side has read the layout: the settings are its) */
         pthread_mutex_unlock(&s_lock);
         return false;
     }
@@ -1095,7 +1326,7 @@ bool nv2a_overlay_picture(uint32_t win_w, uint32_t win_h, uint32_t *px, size_t m
             held |= s_finger[f].used;
         if (!s_touch_ms || held)
             s_touch_ms = ms;   /* (the first picture: shown for the time, then hidden) */
-        if (s_autohide == 1 && ms - s_touch_ms > IDLE_HIDE_MS) {
+        if (s_autohide == 1 && !s_edit && ms - s_touch_ms > IDLE_HIDE_MS) {
             pthread_mutex_unlock(&s_lock);
             return false;
         }
@@ -1107,8 +1338,11 @@ bool nv2a_overlay_picture(uint32_t win_w, uint32_t win_h, uint32_t *px, size_t m
         memcpy(d_stick, s_stick, sizeof d_stick);
         d_dpad = s_dpad;
         d_aspect = s_aspect;
-        d_layout = s_layout == 1;   /* (known: layout_known above) */
-        d_opacity = (s_opacity < 0 ? 100 : s_opacity) / 100.0f;
+        memcpy(d_own, s_own, sizeof d_own);
+        d_own_gen = s_own_gen;
+        d_edit = s_edit;
+        d_sel = s_edit ? s_sel : -1;
+        d_opacity = (s_opacity < 0 || s_edit ? 100 : s_opacity) / 100.0f;   /* (all to be seen while edited) */
         d_autohide = s_autohide == 1;
     }
     pthread_mutex_unlock(&s_lock);

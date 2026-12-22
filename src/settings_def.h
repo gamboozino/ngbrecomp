@@ -56,7 +56,7 @@ typedef enum NgbSettingId {
     NGB_SET_INTERP          = 45,
     NGB_SET_CHEATS_UNLOCKED = 46,
     NGB_SET_SHURIKEN        = 47,
-    NGB_SET_TOUCH_LAYOUT    = 48,
+    /* 48 was the touch controls' layout (two of them, before their editor) */
     NGB_SET_TOUCH_OPACITY   = 49,
     NGB_SET_TOUCH_AUTOHIDE  = 50,
     NGB_SET_FOV             = 51,

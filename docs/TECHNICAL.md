@@ -124,7 +124,9 @@ from Linux x86-64:
   are still not read after 20 s of frames, stand-ins: Kenney's sticks and d-pad, `assets/touch`, and dark
   buttons lettered in Noto Sans), drawn by the
   presenter over the whole window (`layer_draw`, a premultiplied picture blended by one draw), read into
-  the keyboard's pad state while no controller is connected and taken through the pad's bindings. The
+  the keyboard's pad state while no controller is connected and taken through the pad's bindings. Their editor
+  (the edit button; `edit_touch`) moves and resizes them; those changed are kept in `touch.ini` beside
+  `settings.ini`, each from the screen edge it is nearest, in screen heights. The
   prompts are the pad's until a key is pressed.
 - **The first start:** the disc image is chosen with the system's file picker, which gives the app that
   one file and needs no storage permission (`NgbActivity.java`: its path where readable, else an open
