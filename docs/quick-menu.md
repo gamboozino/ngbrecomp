@@ -58,9 +58,10 @@ to it. Not every cutscene clears that flag: the event check stays. Some attacks 
 the recovery's idles: a menu waits through them. The world held for a moment (0xDB9AD5: a killing blow's
 freeze) does not close a menu waiting. With Quick Menu Pause on, the menu opens during it and pauses once it
 clears; with it off, the menu opens only with it clear, and the waiting and the blocks above are left out (the
-menu follows the game's own gate, as before). A menu the game allows no pause for closes after 3 seconds with the
-pause on, 1 second with it off: states the blocks do not cover (Ryu knocked down or grabbed) would otherwise leave
-the cards on screen with nothing working (#76).
+menu follows the game's own gate, as before). With the pause off, a menu the game allows no pause for closes after
+1 second, or it would leave the cards on screen with nothing working (#76). With it on, the menu waits with no limit,
+as NG2's: through a long grab (Alma's) or a knock-down, pausing the moment it ends, so a restorative can be used
+before the next blow (#360).
 Host confirmation stays pending until the guest rechecks the gate; a stale
 live-mode request leaves the menu open. Audio keeps its existing service.
 

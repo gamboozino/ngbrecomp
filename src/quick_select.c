@@ -1028,14 +1028,15 @@ static void quick_step(void)
         ngb_quick_close();
         return;
     }
-    /* A menu the game keeps allowing no pause closes: open there, it showed the cards with nothing working (#76).
-     * Off, after a second as before; on, the menu waits through what is under way, as NG2's, but not for good: the
-     * blocks above do not cover every state that holds the game's menus closed (Ryu knocked down or grabbed). */
-    if (category && !ready && !s_pause)
+    /* Quick Menu Pause off: a menu the game keeps allowing no pause closes after a second, as before: open there, it
+     * showed the cards with nothing working (#76). On, the menu waits through what is under way however long it
+     * lasts, as NG2's: a long grab (Alma's) or a knock-down, the pause taken the moment it ends so a restorative can
+     * be used before the next blow (#360); a limit closed it just before. */
+    if (category && !ready && !s_pause && !freeze)
     {
         if (!s_closed_since)
             s_closed_since = SDL_GetTicks64();
-        else if (SDL_GetTicks64() - s_closed_since > (freeze ? 3000u : 1000u))
+        else if (SDL_GetTicks64() - s_closed_since > 1000u)
         {
             fprintf(stderr, "[QUICK] closed: the game allows no menu now\n");
             ngb_quick_close();
