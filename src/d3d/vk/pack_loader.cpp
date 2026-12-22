@@ -1,15 +1,31 @@
 // Texture pack picture decoding helpers (split from backend.cpp).
 #include "vk/pack_loader.h"
 
+#include "bc7.h"
+
 namespace gpu::vk_internal {
 
-// DXT1-5 blocks (w x h texels, rows of 4x4 blocks) to BGRA8, for a texture whose mipmaps are made here
+// DXT1-5 or BC7 blocks (w x h texels, rows of 4x4 blocks) to BGRA8, for a texture whose mipmaps are made here
 void DecodeBC(Host h, const uint8_t* src, uint32_t w, uint32_t h_, std::vector<uint8_t>& out) {
     out.assign(size_t(w) * h_ * 4, 0);
     uint32_t bw = (w + 3) / 4, bh = (h_ + 3) / 4, bsize = h == Host::BC1 ? 8 : 16;
     for (uint32_t by = 0; by < bh; by++)
         for (uint32_t bx = 0; bx < bw; bx++) {
             const uint8_t* b = src + (size_t(by) * bw + bx) * bsize;
+            if (h == Host::BC7) {
+                uint8_t px[64];
+                ngb_bc7_block(b, px);
+                for (int i = 0; i < 16; i++) {
+                    uint32_t x = bx * 4 + uint32_t(i & 3), y = by * 4 + uint32_t(i >> 2);
+                    if (x >= w || y >= h_) continue;
+                    uint8_t* o = &out[(size_t(y) * w + x) * 4];
+                    o[0] = px[4 * i + 2];
+                    o[1] = px[4 * i + 1];
+                    o[2] = px[4 * i];
+                    o[3] = px[4 * i + 3];
+                }
+                continue;
+            }
             const uint8_t* c = h == Host::BC1 ? b : b + 8;
             uint16_t c0 = uint16_t(c[0] | c[1] << 8), c1 = uint16_t(c[2] | c[3] << 8);
             uint8_t pal[4][4];   // B G R A
@@ -51,7 +67,7 @@ void DecodeBC(Host h, const uint8_t* src, uint32_t w, uint32_t h_, std::vector<u
         }
 }
 
-// A .dds: DXT1/3/5 (or the DX10 header's BC1-3), or plain 32-bit with alpha. False: not one of those.
+// A .dds: DXT1/3/5 (or the DX10 header's BC1-3 and BC7), or plain 32-bit with alpha. False: not one of those.
 bool ParseDds(const uint8_t* f, size_t n, PackPic& p) {
     auto u32 = [&](size_t at) { uint32_t v; std::memcpy(&v, f + at, 4); return v; };
     if (n < 128 || std::memcmp(f, "DDS ", 4) || u32(4) != 124) return false;
@@ -67,11 +83,14 @@ bool ParseDds(const uint8_t* f, size_t n, PackPic& p) {
     else if ((pf_flags & 4) && fourcc == 0x35545844) p.host = Host::BC3;
     else if ((pf_flags & 4) && fourcc == 0x30315844) {   // DX10: the format after the header
         if (n < 148) return false;
-        const uint32_t dxgi = u32(128);
+        const uint32_t dxgi = u32(128), dim = u32(132);
+        // (a cube map, an array, 1D or 3D: none of them a 2D picture)
+        if (dim == 2 || dim == 4 || (u32(136) & 4) || u32(140) > 1) return false;
         at = 148;
         if (dxgi == 71 || dxgi == 72) p.host = Host::BC1;
         else if (dxgi == 74 || dxgi == 75) p.host = Host::BC2;
         else if (dxgi == 77 || dxgi == 78) p.host = Host::BC3;
+        else if (dxgi == 98 || dxgi == 99) p.host = Host::BC7;   // (99, sRGB: its texels as they are, like the others)
         else if (dxgi == 87 || dxgi == 91 || dxgi == 28 || dxgi == 29) p.host = Host::BGRA8;
         else return false;
         rgba = dxgi == 28 || dxgi == 29;

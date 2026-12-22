@@ -172,6 +172,7 @@ set(NGB_HAND_GEN_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/menu_mouse.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/menu_font.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fps_text.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/bc7.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/hud.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/intercept.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/auto_guard.c

@@ -7,7 +7,7 @@
 namespace gpu {
 
 // What the renderer uploads a console texture format as
-enum class Host : uint8_t { BGRA8, BC1, BC2, BC3, R32F, R16Unorm, None };
+enum class Host : uint8_t { BGRA8, BC1, BC2, BC3, R32F, R16Unorm, None, BC7 };   // (BC7: a texture pack's only)
 
 struct FormatInfo {
     const char* name;

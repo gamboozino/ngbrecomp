@@ -326,7 +326,7 @@ lists five (0 and 4-7, the table at 0x3E9D10), the locked ones as white shapes, 
 own, with the game's unused first two shapes of cos_menu.spr (0x755-0x756); unlocked, the default costume's
 picture as a silhouette with the name across it (made at run time from the player's copy, `src/pause_tab.c`), or
 the player's own picture, without the name, from the texture packs' folder: `costume_shinobi` and
-`costume_future`, `.png` or `.dds` (DXT1/3/5, 32-bit, or 8-bit with a palette), drawn at the game's pictures' size
+`costume_future`, `.png` or `.dds` (DXT1/3/5, BC7, 32-bit, or 8-bit with a palette), drawn at the game's pictures' size
 (256x512; larger ones halved until they fit 512x1024).
 What unlocks them follows Ninja Gaiden (2004) (#316, #264), read from the system data the game keeps its records in:
 SHINOBI with any clear of the story (flag 7, Hard unlocked, 0xDB9472), FUTURE with a Master Ninja clear
@@ -706,7 +706,10 @@ Texture packs (#249): a PNG named by a texture's id in the `textures` folder bes
 aspect ratio, at most 8192 a side), with mipmaps made for it when it is opaque or the game's texture had its own. `NV2A_TEX_DUMP=dir` writes each texture the game uses, once,
 as `<id>.png`: the names to keep when editing or upscaling them. The id is a hash of the texture's
 bytes, palette, format and size, so a texture the game changes as it plays is a new one. Plain 2D
-textures only: not cube maps, the water's bump maps, nor linear (screen-sized) ones. The two
+textures only: not cube maps, the water's bump maps, nor linear (screen-sized) ones. A `<id>.dds` is taken the same
+way, over a PNG of the same id, with the mipmaps it has: DXT1/3/5, BC7 (a DX10 header's, format 98 or 99) or plain
+32-bit. The compressed ones stay so on the GPU; one without BC formats gets them decoded (`src/d3d/vk/pack_loader.cpp`,
+`src/bc7.c`). The two
 renderers name textures differently; xemu's has its own packs.
 
 ## Bring-up tools

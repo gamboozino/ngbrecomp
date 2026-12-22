@@ -21,8 +21,8 @@ namespace gpu::vk_internal {
 
 void DecodeBC(Host h, const uint8_t* src, uint32_t w, uint32_t h_, std::vector<uint8_t>& out);
 
-// A texture pack's picture (#258), as the GPU takes it: BGRA, or DXT blocks as a .dds has them (decoded to BGRA
-// on a GPU without DXT). levels: the chain given (a .dds's), or 1 (a .png: its chain made on upload).
+// A texture pack's picture (#258), as the GPU takes it: BGRA, or DXT or BC7 blocks as a .dds has them (decoded to
+// BGRA on a GPU without BC formats). levels: the chain given (a .dds's), or 1 (a .png: its chain made on upload).
 struct PackPic {
     bool ok = false;
     Host host = Host::BGRA8;
@@ -104,9 +104,9 @@ private:
         if (pgraph_vk_texpack_kind(id) == 2) {
             size_t n = 0;
             uint8_t* f = pgraph_vk_texpack_read(id, &n);
-            if (f && !ParseDds(f, n, *p)) std::fprintf(stderr, "[D3D] texture pack: %016llx.dds is not DXT1/3/5 nor 32-bit\n", (unsigned long long)id);
+            if (f && !ParseDds(f, n, *p)) std::fprintf(stderr, "[D3D] texture pack: %016llx.dds is not DXT1/3/5, BC7 nor 32-bit\n", (unsigned long long)id);
             if (f) pgraph_vk_texpack_free_read(f);
-            if (p->ok && p->host != Host::BGRA8 && !bc_) {   // no DXT on this GPU: each level to BGRA
+            if (p->ok && p->host != Host::BGRA8 && !bc_) {   // no BC formats on this GPU: each level to BGRA
                 PackPic b;
                 b.ok = true;
                 b.w = p->w;

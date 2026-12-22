@@ -369,7 +369,7 @@ VkImageView VulkanBackend::BindTexture(const State& s, int stage, TexInfo& info,
             if (told < 16 && ++told)
                 std::fprintf(stderr, "[D3D] texture pack: %016llx (%ux%u fmt %X) drawn from %ux%u%s%s\n",
                              (unsigned long long)pack_id, d.width, d.height, d.format, tw, th,
-                             pic->host == Host::BGRA8 ? "" : pic->host == Host::BC1 ? " DXT1" : pic->host == Host::BC2 ? " DXT3" : " DXT5",
+                             pic->host == Host::BGRA8 ? "" : pic->host == Host::BC1 ? " DXT1" : pic->host == Host::BC2 ? " DXT3" : pic->host == Host::BC7 ? " BC7" : " DXT5",
                              painted_on ? ", the map's doors painted on" : "");
         } else {
             pack_failed.insert(pack_id);

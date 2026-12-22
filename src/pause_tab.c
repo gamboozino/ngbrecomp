@@ -36,6 +36,7 @@
 #define STBTT_iceil(x) ngb_iceil(x)
 #define STBTT_STATIC
 #define STB_TRUETYPE_IMPLEMENTATION
+#include "bc7.h"
 #include "pause_tab_internal.h"
 #include "texpack.h"
 /* xboxrecomp nv2a_window.h (not on this target's include path): the displays, for the Monitor row (#197) */
@@ -4122,7 +4123,7 @@ static uint32_t rgb565(unsigned c)
     return (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
 }
 
-/* A .dds's top level as ARGB: DXT1/3/5, plain 32-bit (BGRA or RGBA by its masks), or 8-bit with a palette (as the
+/* A .dds's top level as ARGB: DXT1/3/5, BC7 (a DX10 header's), plain 32-bit (BGRA or RGBA by its masks), or 8-bit with a palette (as the
  * game's own pictures are). NULL: not one of those. */
 static uint32_t *cp_dds(const uint8_t *f, size_t n, int *w, int *h)
 {
@@ -4134,13 +4135,19 @@ static uint32_t *cp_dds(const uint8_t *f, size_t n, int *w, int *h)
     uint32_t pf = U32(80), cc = U32(84);
     int kind = (pf & 4) && cc == 0x31545844 ? 1 : (pf & 4) && cc == 0x33545844 ? 3 : (pf & 4) && cc == 0x35545844 ? 5
              : (pf & 0x40) && U32(88) == 32 ? 32 : (pf & 0x20) && U32(88) == 8 ? 8 : 0;
+    size_t at = 128;                                   /* (a DX10 header has 20 bytes more, its format the first) */
+    if ((pf & 4) && cc == 0x30315844 && n >= 148 && (U32(128) == 98 || U32(128) == 99) &&
+        U32(132) != 2 && U32(132) != 4 && !(U32(136) & 4) && U32(140) <= 1) {   /* (2D: no cube map, array or volume) */
+        kind = 7;
+        at = 148;
+    }
     if (!kind || *w <= 0 || *h <= 0 || *w > 8192 || *h > 8192)
         return NULL;
     size_t bw = (size_t)(*w + 3) / 4, bh = (size_t)(*h + 3) / 4, bs = kind == 1 ? 8 : 16;
-    if (n - 128 < (kind == 32 ? (size_t)*w * *h * 4 : kind == 8 ? 1024 + (size_t)*w * *h : bw * bh * bs))
+    if (n - at < (kind == 32 ? (size_t)*w * *h * 4 : kind == 8 ? 1024 + (size_t)*w * *h : bw * bh * bs))
         return NULL;
     uint32_t *px = calloc((size_t)*w * *h, sizeof *px);
-    const uint8_t *d = f + 128;
+    const uint8_t *d = f + at;
     if (!px)
         return NULL;
     if (kind == 8) {                                   /* 256 entries of R, G, B, A, then an index a pixel */
@@ -4160,6 +4167,17 @@ static uint32_t *cp_dds(const uint8_t *f, size_t n, int *w, int *h)
     }
     for (size_t by = 0; by < bh; by++)
         for (size_t bx = 0; bx < bw; bx++, d += bs) {
+            if (kind == 7) {
+                uint8_t t[64];
+                ngb_bc7_block(d, t);
+                for (int i = 0; i < 16; i++) {
+                    size_t x = bx * 4 + i % 4, y = by * 4 + i / 4;
+                    if ((int)x < *w && (int)y < *h)
+                        px[y * *w + x] = (uint32_t)t[4 * i + 3] << 24 | (uint32_t)t[4 * i] << 16 |
+                                         (uint32_t)t[4 * i + 1] << 8 | t[4 * i + 2];
+                }
+                continue;
+            }
             const uint8_t *c = kind == 1 ? d : d + 8;
             unsigned c0 = c[0] | c[1] << 8, c1 = c[2] | c[3] << 8;
             uint32_t pal[4] = { rgb565(c0), rgb565(c1) }, al[16];
@@ -4210,7 +4228,7 @@ static uint32_t *cp_custom(int i, int *w, int *h)
     if ((b = cp_file_bytes(path, &n))) {
         px = cp_dds(b, n, w, h);
         if (!px)
-            fprintf(stderr, "[COSTUME] %s: not DXT1/3/5, 32-bit nor 8-bit with a palette\n", path);
+            fprintf(stderr, "[COSTUME] %s: not DXT1/3/5, BC7, 32-bit nor 8-bit with a palette\n", path);
         free(b);
     }
     snprintf(path, sizeof path, "%s/%s.png", dir, s_cp_file[i]);

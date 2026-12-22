@@ -170,6 +170,7 @@ inline VkFormat TextureFormat(Host h) {
     case Host::BC1: return VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
     case Host::BC2: return VK_FORMAT_BC2_UNORM_BLOCK;
     case Host::BC3: return VK_FORMAT_BC3_UNORM_BLOCK;
+    case Host::BC7: return VK_FORMAT_BC7_UNORM_BLOCK;
     case Host::R32F: return VK_FORMAT_R32_SFLOAT;
     case Host::R16Unorm: return VK_FORMAT_R16_UNORM;
     default: return VK_FORMAT_B8G8R8A8_UNORM;
