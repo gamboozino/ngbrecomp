@@ -583,6 +583,23 @@ static inline void compat_host_enter(void) {}
 static inline void compat_host_leave(void) {}
 #endif
 
+/* This thread's time in the GPU's registers so far, their locks included (a log's, #369): counted once asked for */
+static int s_mmio_timed;
+static __thread int64_t t_mmio_us;
+static int64_t mmio_now_us(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+}
+
+int64_t nv2a_vk_mmio_us(int on)
+{
+    if (on)
+        s_mmio_timed = 1;
+    return t_mmio_us;
+}
+
 uint64_t nv2a_vk_mmio_read(uint32_t off, unsigned size)
 {
     uint32_t rel;
@@ -596,10 +613,13 @@ uint64_t nv2a_vk_mmio_read(uint32_t off, unsigned size)
     b = block_for(off, &rel);
     if (!b)
         return 0;
+    const int64_t from = s_mmio_timed ? mmio_now_us() : 0;
     compat_host_enter();
     bql_lock();
     v = b->ops.read(&s_nv2a, rel, size);
     bql_unlock();
+    if (from)
+        t_mmio_us += mmio_now_us() - from;
     compat_host_leave();
     return v;
 }
@@ -619,10 +639,13 @@ void nv2a_vk_mmio_write(uint32_t off, uint64_t val, unsigned size)
     b = block_for(off, &rel);
     if (!b)
         return;
+    const int64_t from = s_mmio_timed ? mmio_now_us() : 0;
     compat_host_enter();
     bql_lock();
     b->ops.write(&s_nv2a, rel, val, size);
     bql_unlock();
+    if (from)
+        t_mmio_us += mmio_now_us() - from;
     compat_host_leave();
 }
 

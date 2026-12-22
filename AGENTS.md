@@ -82,7 +82,9 @@ Driving and watching a headless run:
   slower CPU.
 - `NGB_TEST_PICTURE_BURN_US=<us>[:<spike us>:<n>]`: with Display > Frame Rate on, each picture takes that much longer
   to make (one in n the spike instead), for how its rate falls on a slower PC (#369); `NGB_TEST_RENDER_BURN_US=<us>` the same on the
-  Multithreaded Renderer's thread.
+  Multithreaded Renderer's thread, at a picture's end; `NGB_TEST_RENDER_BURN_FIRST_US=<us>` before its first batch. `NGB_TEST_PUSH_KB=<n>`: a push buffer of n KB
+  (a power of two up to 4096, four kick-offs at least; 2048 with the Multithreaded Renderer, else the title's 1024), a small one filled by a
+  light scene as a heavy one fills the usual one.
 - `NV2A_PACE_LOG=1`: every 2 s, how the frames are paced (`[PACE]`): the vblank's lateness, the flip releases
   and stalls, the guest's naps polling the GPU, the software-method interrupts, why the PFIFO thread was idle
   (no commands, a flip, held at the Multithreaded Renderer's gate...), and with that renderer its hand-overs

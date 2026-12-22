@@ -88,6 +88,7 @@ static unsigned long s_seq;
 static int64_t s_holder_since_ms;
 static int s_enabled = -1;
 static __thread vcpu_thread *t_self;
+static __thread int64_t t_away_us;   /* vcpu_away_us */
 static __thread volatile int t_yield_anywhere;   /* vcpu_yield_anywhere_begin's count */
 
 
@@ -118,6 +119,58 @@ static int64_t now_ms(void)
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+#endif
+}
+
+static int64_t now_us(void)
+{
+#if defined(_WIN32)
+    static LARGE_INTEGER hz;
+    LARGE_INTEGER c;
+    if (!hz.QuadPart)
+        QueryPerformanceFrequency(&hz);
+    QueryPerformanceCounter(&c);
+    return (int64_t)(c.QuadPart * 1e6 / hz.QuadPart);
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+#endif
+}
+
+int64_t vcpu_away_us(void)
+{
+    return t_away_us;
+}
+
+int64_t vcpu_run_us(void)
+{
+#if defined(_WIN32) && defined(__x86_64__)
+    /* (the thread's cycles are the time stamp counter's: its rate from the clock since the first call.
+     * GetThreadTimes only steps every 15 ms) */
+    static int64_t us0;
+    static unsigned long long tsc0;
+    ULONG64 cycles = 0;
+    const int64_t us = now_us();
+    const unsigned long long tsc = __builtin_ia32_rdtsc();
+    if (!us0) {
+        us0 = us;
+        tsc0 = tsc;
+    }
+    if (us - us0 < 100000 || !QueryThreadCycleTime(GetCurrentThread(), &cycles))
+        return 0;
+    static double rate;          /* cycles a us: settled once, as two readings are subtracted */
+    if (rate <= 0)
+        rate = (double)(tsc - tsc0) / (double)(us - us0);
+    if (rate <= 0)
+        return 0;
+    return (int64_t)((double)cycles / rate);
+#elif defined(_WIN32)
+    return 0;
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+    return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
 #endif
 }
 
@@ -242,8 +295,13 @@ static void acquire_locked_ex(vcpu_thread *t, int polite)
     } else if (!polite && t->priority > s_holder->priority) {
         request_preempt(s_holder);
     }
-    while (s_holder != t)
-        pthread_cond_wait(&t->cv, &s_lock);
+    if (s_holder != t) {
+        const int64_t from = now_us();
+        while (s_holder != t)
+            pthread_cond_wait(&t->cv, &s_lock);
+        if (t == t_self)
+            t_away_us += now_us() - from;
+    }
     t->preempt = 0;
     t->deferred = 0;
 }

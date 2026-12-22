@@ -33,6 +33,7 @@ uint64_t nv2a_vk_mmio_read(uint32_t off, unsigned size);
 void nv2a_vk_wait_progress(const uint32_t *word, uint32_t put, uint32_t ahead);
 void nv2a_vk_wait_dma_get(uint32_t put, uint32_t ahead);
 void nv2a_vk_mmio_write(uint32_t off, uint64_t val, unsigned size);
+int64_t nv2a_vk_mmio_us(int on);
 
 /* What the kernel's AvSetDisplayMode would have programmed. */
 void nv2a_vk_set_display_mode(uint32_t mode, uint32_t format, uint32_t pitch,

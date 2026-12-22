@@ -10449,6 +10449,10 @@ void d3d_orig_003CAA10(void)
     RECOMP_ENTRY(0x003CAA10u);
     uint32_t ebp = 0;
     ebp = g_ebp;  /* frameless: caller's frame */
+    extern int ngb_native_log_active(void);            /* src/native_fps.c: how long the title waited here (#369) */
+    extern void ngb_native_d3d_wait(int64_t us);
+    extern int64_t nv2a_present_now_us(void);
+    int64_t wait_from = 0;
     int _flags = 0; /* fallback flag var */
     uint32_t _fa = 0, _fb = 0;
     int32_t _fas = 0, _fbs = 0;
@@ -10647,6 +10651,7 @@ loc_003CAB35: ;
      * yielded each millisecond, and the thread that took the CPU kept it for its quantum, so frames ran
      * 30 ms now and then (#107, #69). Windows polls as the title does. NGB_GPU_WAIT=1 or 0: the sleep,
      * or the polling loop, on either. */
+    wait_from = ngb_native_log_active() && esi - MEM32(edx) > eax ? nv2a_present_now_us() : 0;
     {
         extern void nv2a_vk_wait_progress(const uint32_t *word, uint32_t put, uint32_t ahead);
         extern void nv2a_vk_wait_dma_get(uint32_t put, uint32_t ahead);
@@ -10676,6 +10681,7 @@ loc_003CAB40: ;
     if (CMP_B(_fa, _fb)) { RECOMP_SPIN(0x003CAB40u); goto loc_003CAB40; } /* jb: below (unsigned <) */
 
 loc_003CAB4A: ;
+    if (wait_from) ngb_native_d3d_wait(nv2a_present_now_us() - wait_from);
     POP32(esp, ebx);
 
 loc_003CAB4B: ;
@@ -10686,7 +10692,8 @@ loc_003CAB4C: ;
     POP32(esp, esi);
     esp += 12; return; /* ret 8 */
 
-loc_003CAB51: ;
+loc_003CAB51: ;   /* (8 KB or more to go: asleep on the GPU's interrupt) */
+    wait_from = ngb_native_log_active() ? nv2a_present_now_us() : 0;
     edi = MEM32(0x3E14D0);
     _fb = (uint32_t)(0x1DCC) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
     esi = esi + 0x1DCC;
@@ -10709,6 +10716,7 @@ loc_003CAB6B: ;
     if (CMP_NE(_fa, _fb)) goto loc_003CAB60; /* jne: not equal / not zero */
 
 loc_003CAB6F: ;
+    if (wait_from) ngb_native_d3d_wait(nv2a_present_now_us() - wait_from);
     POP32(esp, ebx);
     POP32(esp, ebp);
     POP32(esp, edi);

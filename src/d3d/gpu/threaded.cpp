@@ -609,7 +609,13 @@ private:
             uint64_t t0 = g_pace_on ? PaceNowUs() : 0;
             const int64_t drawn_from = interp_ ? nv2a_present_now_us() : 0;
             const int64_t native_from = nv2a_present_now_us();
+            // NGB_TEST_RENDER_BURN_FIRST_US=<us> (a test): each picture's first batch that much later (#369)
+            static const int burn_first = [] { const char* e = std::getenv("NGB_TEST_RENDER_BURN_FIRST_US"); return e ? std::atoi(e) : 0; }();
+            static bool first_batch = true;
+            if (burn_first > 0 && first_batch)
+                for (const int64_t until = nv2a_present_now_us() + burn_first; nv2a_present_now_us() < until;) {}
             ExecuteBatch(*b);
+            first_batch = presented_;
             if (presented_) {   // NGB_TEST_RENDER_BURN_US=<us> (a test): each picture that much longer on this thread
                 static const int burn = [] { const char* e = std::getenv("NGB_TEST_RENDER_BURN_US"); return e ? std::atoi(e) : 0; }();
                 for (const int64_t until = nv2a_present_now_us() + burn; burn > 0 && nv2a_present_now_us() < until;) {}

@@ -943,7 +943,9 @@ extern "C" void ngb_native_cost(int extra, int64_t us) {
     const double most = std::max(usual * 2, 1000.0);
     usual += (std::min(double(us), 16667.0) - usual) * 0.05;
     us = std::min<int64_t>(us, int64_t(most));
-    if (extra) g_native_rec += (std::min<double>(double(us), 16667) - g_native_rec) * (double(us) > g_native_rec ? 0.1 : 0.05);
+    // (with none between, by the tick's own walk, as the pacer's cost is: left as it was when they stopped, the first
+    // ones after it would be begun far too early)
+    if (extra || !g_native_pace.divide()) g_native_rec += (std::min<double>(double(us), 16667) - g_native_rec) * (double(us) > g_native_rec ? 0.1 : 0.05);
     extra ? g_native_pace.Cost(double(us)) : g_native_pace.Draw(double(us));
     // (the render thread's part of the last extra picture: only as one is made, or an old one would count again and again)
     if (extra) g_native_pace.Render(g_backend ? double(g_backend->NativeCost()) : 0);

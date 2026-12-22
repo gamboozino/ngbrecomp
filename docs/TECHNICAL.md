@@ -670,7 +670,8 @@ grid never follows the time measured between presents. Pictures there is no time
 
 Each extra picture has render targets of its own, so motion blur steps once a tick in each; what the game draws once
 (the shadow's picture, the screen copied as an item's box opens) is read from whichever picture drew it last.
-`NGB_NATIVE_LOG=1` logs the pairing and the times every 300 ticks, `NGB_NATIVE_T=<t>` fixes t at 120 FPS (a test),
+`NGB_NATIVE_LOG=1` logs the pairing and the times every 300 ticks, with how much of each walk of the scene the thread ran
+and how much it waited for the game's other threads ("own/extra walks", #369; the slow ones again on a line of their own, with where in the tick they were), `NGB_NATIVE_T=<t>` fixes t at 120 FPS (a test),
 `NGB_FRAME_RATE_REPLAY=1` makes the pictures as 1.2.0 did, by Frame Interpolation's replay (`NGB_INTERP=4` is its
 Variable); `tests/vfr_pace_test.cpp` runs the pacing alone.
 

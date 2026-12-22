@@ -22,6 +22,8 @@
 #ifndef VCPU_H
 #define VCPU_H
 
+#include <stdint.h>
+
 /* Built on POSIX, and on Windows when the build asks for it (XBOX_WIN_VCPU,
  * the CMake option XBOXRECOMP_WIN_VCPU): there the waits of the Win32 API go
  * through win32_vcpu.h's wrappers and preemption redirects the running thread
@@ -70,6 +72,8 @@ void vcpu_yield_anywhere_end(void);
 void vcpu_set_priority(vcpu_thread *t, int priority);
 int  vcpu_get_priority(vcpu_thread *t);
 int  vcpu_holds_cpu(void);   /* diagnostics */
+int64_t vcpu_away_us(void);  /* diagnostics: how long this thread has waited for the virtual CPU so far, us */
+int64_t vcpu_run_us(void);   /* ... and has run on a real one, us (0 not known) */
 
 /* Called by compat_host_leave: honour a preemption deferred while the thread
  * was in host code. */

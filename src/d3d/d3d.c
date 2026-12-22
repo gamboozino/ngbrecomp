@@ -319,7 +319,20 @@ int d3d_hook(int fn)
         const char *interp = getenv("NGB_INTERP");   /* Frame Interpolation starts the recording too (as src/d3d/hle.cpp; */
         int interp_on = interp ? strcmp(interp, "0") != 0 : ngb_pc_setting(45) != 0 || ngb_pc_setting(65) != 0;   /* turned on later, 32 KB) */
         int threaded = thread ? strcmp(thread, "0") != 0 : ngb_pc_setting(30) != 0 || interp_on;
+        /* 2 MB of push buffer for the title's 1 (#369). With Frame Rate on the scene is walked two or more times a
+         * tick with no wait for the drawing between: a heavy one writes about 0.5 MB each time, and the second walk
+         * slept in D3D_BlockOnTime until the render thread was through the first (5 ms and more on a 6-core PC, taken
+         * for what a picture costs: down to 60). The buffer is allocated once, in memory with 25 MB to spare.
+         * NGB_TEST_PUSH_KB=<n>: n KB, a power of two and four kick-offs at least (a small one a light scene fills). */
+        const char *ring = getenv("NGB_TEST_PUSH_KB");
+        const unsigned ring_kb = ring ? (unsigned)atoi(ring) : threaded && s_hle > 0 ? 2048 : 0;
+        if (ring_kb <= 4096 && !(ring_kb & (ring_kb - 1)) && ring_kb * 1024u >= 4 * MEM32(0x3D9588)) {
+            fprintf(stderr, "[D3D] push buffer of %u KB (the title's %u)\n", ring_kb, MEM32(0x3D958C) / 1024);
+            MEM32(0x3D958C) = ring_kb * 1024u;
+        }
         unsigned kb = k ? (unsigned)atoi(k) : threaded && s_hle > 0 ? 256 : 0;   /* (only with the port's renderer) */
+        if (!k && kb * 4096u > MEM32(0x3D958C))              /* (a smaller buffer asked for) */
+            kb = MEM32(0x3D958C) / 4096u;
         if (kb >= 4 && kb <= 512 && kb * 1024u > MEM32(0x3D9588) && kb * 1024u * 4 <= MEM32(0x3D958C)) {
             fprintf(stderr, "[D3D] kick-off every %u KB (the title's %u)\n", kb, MEM32(0x3D9588) / 1024);
             MEM32(0x3D9588) = kb * 1024u;

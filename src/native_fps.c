@@ -68,7 +68,78 @@ typedef struct { uint8_t cam[CAM_SIZE]; float m[MTX_MAX][16]; uint32_t n, tick; 
 static Tick s_was, s_now;
 static int64_t s_last_from;           /* the tick's last picture: when its drawing began, 0 not one of these */
 static int s_last_extra;
+/* (NGB_NATIVE_LOG, #369) where the walks' time went, the tick's own and the extra ones apart, and of each the slow
+ * ones again (half as long again as the tick's own usually take): they come in short bursts, which the averages hide */
+int64_t vcpu_away_us(void), vcpu_run_us(void);   /* xboxrecomp platform/vcpu.c */
+int64_t nv2a_present_now_us(void);
+int64_t nv2a_vk_mmio_us(int on);      /* xboxrecomp nv2a_host.c: this thread's time in the GPU's registers */
 static int s_log;                     /* NGB_NATIVE_LOG */
+/* the thread running; waiting for the title's other threads to give the virtual CPU back; in D3D_BlockOnTime
+ * (src/d3d/d3d_orig.c), for room in the push buffer; in the GPU's registers (the kick-offs, and what they wait on);
+ * what it wrote to the push buffer, bytes */
+enum { W_RUN, W_AWAY, W_ROOM, W_REGS, W_BYTES, W_N };
+static struct { int64_t v[W_N], wall, most, from; int n, held, rooms; } s_where[2][2];   /* [extra][slow] */
+static int64_t s_w0[W_N], s_room_us;
+static int s_rooms, s_rooms0;
+static double s_own_usual;
+static int64_t s_tick_vb;             /* the tick's vblank */
+int ngb_native_log_active(void) { return s_log; }
+void ngb_native_d3d_wait(int64_t us) { s_room_us += us; s_rooms++; }
+static void where_now(int64_t v[W_N])
+{
+    const uint32_t dev = MEM32(0x3D83C8);     /* (Direct3D's: +0 where it writes in its ring) */
+    v[W_RUN] = vcpu_run_us();
+    v[W_AWAY] = vcpu_away_us();
+    v[W_ROOM] = s_room_us;
+    v[W_REGS] = nv2a_vk_mmio_us(1);
+    v[W_BYTES] = dev ? MEM32(dev) : 0;
+}
+static void where_begin(void)
+{
+    if (!s_log) return;
+    s_rooms0 = s_rooms;
+    where_now(s_w0);
+}
+static void where_end(int extra, int64_t wall)
+{
+    if (!s_log) return;
+    int64_t v[W_N];
+    where_now(v);
+    for (int i = 0; i < W_N; i++) v[i] -= s_w0[i];
+    if (!s_w0[W_RUN]) v[W_RUN] = 0;           /* (not counted yet: Windows' first 100 ms) */
+    const uint32_t dev = MEM32(0x3D83C8);
+    if (v[W_BYTES] < 0 && dev) v[W_BYTES] += MEM32(dev + 0x44);   /* (round the ring's end, where it turned back) */
+    const int64_t from = nv2a_present_now_us() - s_tick_vb - wall;
+    const int slow = s_own_usual > 0 && wall > s_own_usual * 1.5;
+    for (int q = 0; q <= slow; q++) {
+        for (int i = 0; i < W_N; i++) s_where[extra][q].v[i] += v[i];
+        s_where[extra][q].wall += wall;
+        s_where[extra][q].from += from;
+        s_where[extra][q].rooms += s_rooms - s_rooms0;
+        s_where[extra][q].n++;
+        if (wall > s_where[extra][q].most) s_where[extra][q].most = wall;
+        if (v[W_RUN] > 0 && wall > v[W_RUN] * 3 / 2) s_where[extra][q].held++;
+    }
+    if (!extra) s_own_usual += ((double)(wall < 16667 ? wall : 16667) - s_own_usual) * (s_own_usual > 0 ? 0.05 : 1);
+}
+static void where_log(void)
+{
+    for (int e = 0; e < 2; e++)
+        for (int q = 0; q < 2; q++) {
+            if (q && !s_where[e][q].n) continue;
+            const double k = s_where[e][q].n ? 1000.0 * s_where[e][q].n : 1;
+            const int64_t *v = s_where[e][q].v;
+            char run[32] = "unknown";      /* (Wine does not count a thread's cycles) */
+            if (v[W_RUN] > 0) snprintf(run, sizeof run, "%.2f", v[W_RUN] / k);
+            fprintf(stderr, "[NATIVE] %s walks%s: %d, %.2f ms each: %s running, %.2f waiting for the game's other threads, "
+                    "%.2f for room in the push buffer (%d times), %.2f in the GPU's registers; %.0f KB written, begun %.1f ms "
+                    "after the tick; the longest %.2f, %d held up\n", e ? "extra" : "own", q ? ", the slow ones" : "",
+                    s_where[e][q].n, s_where[e][q].wall / k, run, v[W_AWAY] / k, v[W_ROOM] / k, s_where[e][q].rooms,
+                    v[W_REGS] / k, v[W_BYTES] / k / 1.024, s_where[e][q].from / k, s_where[e][q].most / 1000.0,
+                    s_where[e][q].held);
+        }
+    memset(s_where, 0, sizeof s_where);
+}
 static int walking;                   /* the meshes' walk is on, ended after the tick's last */
 static int s_put_back;                /* the last walk is of a picture ahead: the tick's camera put back after it */
 static uint16_t s_pair[MTX_MAX];      /* of each of this tick's, the last one's + 1, or 0 */
@@ -602,6 +673,7 @@ static void native_between(void)
     static int64_t logic; int64_t at[4], tick_us = 16667, t0 = nv2a_present_now_us(), vb = __atomic_load_n(&nv2a_vblank_us, __ATOMIC_ACQUIRE);
     float t[4];
     if (t0 - vb > 100000 || t0 < vb) vb = t0;
+    s_tick_vb = vb;
     int n = ngb_native_plan(!cut, t0 - vb, at, t, &tick_us);
     logic += t0 - vb;   /* (the tick's own work before its drawing, from its vblank) */
     if (!cut) got += match(), all += s_now.n; else cuts++;
@@ -631,10 +703,12 @@ static void native_between(void)
                 if (idle) ngb_wait_us(idle);
                 idle_all += idle;
                 from = nv2a_present_now_us();   /* (after the wait: getting the CPU back is no part of a picture) */
+                where_begin();                  /* (from here too: all that is counted as the picture's) */
                 ngb_native_extra_begin(at[i]);
                 MEM32(MTX_N) = s_now.n;
                 pass_begin();
             }
+            else where_begin();
             if (t[i] > 1) look_live();
             if (t[i] != 1 || i) place(t[i]);
             if (i) ngb_native_meshes(1, 0, t[i]);
@@ -644,7 +718,9 @@ static void native_between(void)
             if (i == n - 1) { s_last_from = from; s_last_extra = i > 0; break; }   /* (its walk is the game's, its picture the Swap's) */
             pass_walk();
             ngb_native_show(at[i]);
-            ngb_native_cost(i > 0, nv2a_present_now_us() - from);
+            const int64_t cost = nv2a_present_now_us() - from;
+            ngb_native_cost(i > 0, cost);
+            where_end(i > 0, cost);
         }
         s_more = 0;
         ngb_load_span(0);
@@ -665,7 +741,7 @@ static void native_between(void)
           fprintf(stderr, "[NATIVE] an extra one: walked %.2f ms, drawn %.2f; the pacer: one %.2f, the tick's own %.2f, every %.0f slot(s); tick logic %.2f ms; "
                   "the game's load %.0f%% CPU, %.0f%% GPU, its detail %u\n",
                   v[0] / 1000, v[1] / 1000, v[2] / 1000, v[3] / 1000, v[4], logic / 300000.0, MEMF(0xD21698), MEMF(0xD2169C),
-                  MEM32(0x8CDA5C)); logic = 0; }
+                  MEM32(0x8CDA5C)); logic = 0; where_log(); }
         cuts = all = got = shown = skipped = 0; took = first = waited = 0;
     }
 }
@@ -723,7 +799,7 @@ loc_001CA7D2: ;
     PUSH32(esp, 0x001CA7D9u); RECOMP_ABI_CALL(0x00308CE0u, sub_00308CE0); /* call 0x00308CE0 */
 
 loc_001CA7D9: ;
-    if (s_last_from) ngb_native_cost(s_last_extra, nv2a_present_now_us() - s_last_from), s_last_from = 0;
+    if (s_last_from) { const int64_t cost = nv2a_present_now_us() - s_last_from; ngb_native_cost(s_last_extra, cost); where_end(s_last_extra, cost); s_last_from = 0; }
     if (walking) { static uint32_t n; walking = 0; uint32_t k = ngb_native_meshes(0, 0, 1); if (++n % 600 == 0 && s_log) fprintf(stderr, "[NATIVE] %u draws of meshes moved\n", k); }
     if (s_put_back) { uint32_t si = esi, di = edi, bx = ebx; s_put_back = 0; place(1); esi = si; edi = di; ebx = bx; }
     PUSH32(esp, 0x001CA7DEu); RECOMP_ABI_CALL(0x00308AA0u, sub_00308AA0); /* call 0x00308AA0 */
