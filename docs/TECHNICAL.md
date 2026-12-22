@@ -714,6 +714,15 @@ way, over a PNG of the same id, with the mipmaps it has: DXT1/3/5, BC7 (a DX10 h
 `src/bc7.c`). The two
 renderers name textures differently; xemu's has its own packs.
 
+Graphics > Menu Resolution (setting 67, `menu_resolution` in settings.ini: original or high; #356). The pause menu's
+Settings and Exit pages are drawn by `src/pause_tab.c` into 256x128 tiles in the game's memory, which has no room for
+larger ones. With High the pages are drawn at twice the size: the plates from the texture pack's pictures when it has
+them, else the game's enlarged. The letters
+are the game's font or the pack's in both. The tile keeps a smaller copy with a mark in its first texel, and
+`ngb_texture_hd` (`src/d3d/vk/backend_textures.cpp`) draws the large picture for as long as the mark is there. RECOMP
+SETTINGS' Controls panel and the "Settings" tab's own plate stay as they were. `NGB_PAGE_LOG=1` logs how long each drawing
+of a page took.
+
 ## Bring-up tools
 
 - `kill -USR1 <pid>` prints the guest thread's host backtrace (every lifted function

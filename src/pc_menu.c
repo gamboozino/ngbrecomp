@@ -89,6 +89,8 @@ enum { ROW_SCREEN, ROW_MOVIE, ROW_PC, ROW_DEFAULT, ROW_EXIT,
        ROW_SAVE_IMPORT, ROW_SAVE_EXPORT,        /* Android Saves: Import, Export (#352) */
        ROW_MONITOR,                             /* Display's Monitor (setting 64, #197) */
        ROW_FRAMERATE, ROW_VFRLIMIT,             /* Display's Frame Rate, VFR FPS Limit (settings 65, 66) */
+       ROW_BUTTONRES,                           /* Graphics' Button Resolution (setting 68): the Controls page's, here too */
+       ROW_MENURES,                             /* Graphics' Menu Resolution (setting 67, #356) */
 };
 #define IS_VOL_ROW(k) ((k) >= ROW_MUSICVOL && (k) <= ROW_VOICEVOL)
 
@@ -104,10 +106,10 @@ static const uint8_t s_rows_std[] = { ROW_SCREEN, ROW_EXIT };
 /* (each page ends in Default Settings and Exit, as the game's own: they scroll) */
 #ifdef __ANDROID__   /* (GPU Driver taken out where not offered: pc_menu_init) */
 static uint8_t s_rows_gfx[] = { ROW_RENDER, ROW_TEXTURE, ROW_MSAA, ROW_SHADOW, ROW_GLOW, ROW_LOADDETAIL,
-                                ROW_RTHREAD, ROW_GPUDRV, ROW_TEXPACK, ROW_PCDEF, ROW_EXIT };
+                                ROW_RTHREAD, ROW_GPUDRV, ROW_TEXPACK, ROW_MENURES, ROW_BUTTONRES, ROW_PCDEF, ROW_EXIT };
 #else
 static const uint8_t s_rows_gfx[] = { ROW_RENDER, ROW_TEXTURE, ROW_MSAA, ROW_SHADOW, ROW_GLOW, ROW_LOADDETAIL,
-                                      ROW_RTHREAD, ROW_TEXPACK, ROW_PCDEF, ROW_EXIT };
+                                      ROW_RTHREAD, ROW_TEXPACK, ROW_MENURES, ROW_BUTTONRES, ROW_PCDEF, ROW_EXIT };
 #endif
 static const uint8_t s_rows_disp[] = { ROW_ASPECT, ROW_WINDOW, ROW_DISPLAY,
 #ifndef __ANDROID__   /* (the phone's one screen) */
@@ -205,6 +207,11 @@ static void pc_page_defaults(int page);
 #define D_FRAMERATE 0x20383
 #define T_VFRLIMIT 0x20384
 #define D_VFRLIMIT 0x20385
+#define T_MENURES 0x20386             /* Menu Resolution (setting 67, #356): 0x20300 + 2 * its setting */
+#define D_MENURES 0x20387
+#define T_BUTTONRES 0x20388           /* Button Resolution (setting 68, the Controls page's too) */
+#define D_BUTTONRES 0x20389
+#define T_HIGH     0x20274            /* its High (Original: HUD Style's) */
 #define T_FRAMERATE0 0x2026F          /* + 0..2: 60 FPS, 120 FPS, Variable */
 #define T_VFRLIMIT0 0x20272           /* + 0..1: Match Refresh, 120 FPS */
 #define T_MON0     0x20266            /* + 0..8: Auto, then the displays (their names written in: mon_text) */
@@ -427,6 +434,9 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { D_AUTOGUARD, "Ryu blocks every hit he could block, as if Block were pressed. For this session only." },
     { T_INSTANT, "Instant Charge" },
     { D_INSTANT, "Ultimate Techniques charge at once, to the strongest the weapon has. For this session only." },
+    { T_BUTTONRES, "Button Resolution" }, { D_BUTTONRES, "Original: the button prompts as sharp as the game's own. High: drawn sharper, the Xbox buttons too." },
+    { T_MENURES, "Menu Resolution" }, { T_HIGH, "High" },
+    { D_MENURES, "The plates and bars of the pause menu's Settings and Exit pages. High: sharper, or your texture pack's." },
     { T_FRAMERATE, "Frame Rate" },
     { D_FRAMERATE, "Experimental. Above the game's 60. 120 FPS: on 120 Hz and up. Variable: the display's rate, from 70 Hz." },
     { T_FRAMERATE0 + 0, "60 FPS" }, { T_FRAMERATE0 + 1, "120 FPS" }, { T_FRAMERATE0 + 2, "Variable" },   /* (the pause tab's "(Fixed)" and "(VFR)" ran into the row's edge here) */
@@ -592,7 +602,7 @@ static uint32_t make_labels(const uint8_t *kinds, int n)
                                    T_CROSSHAIR, T_INTERP, T_SHURIKEN, T_MUSICVOL, T_MUSICVOL + 1, T_MUSICVOL + 2,
                                    0x20004 /* (the game's Default Settings) */, T_LOCK, T_FOV, T_BOSS, T_MENUASPECT,
                                    T_SKIPDEATH, T_AUTOCHAPTER, T_AUTOGUARD, T_KEEP60, T_GPUDRV, T_INSTANT, T_TEXPACK,
-                                   T_SAVE_IMPORT, T_SAVE_EXPORT, T_MONITOR, T_FRAMERATE, T_VFRLIMIT };
+                                   T_SAVE_IMPORT, T_SAVE_EXPORT, T_MONITOR, T_FRAMERATE, T_VFRLIMIT, T_BUTTONRES, T_MENURES };
     uint32_t va = xbox_HeapAlloc(4 * n, 4);
     for (int i = 0; i < n; i++)
         MEM32(va + 4 * i) = id[kinds[i]];
@@ -1157,6 +1167,8 @@ static uint32_t pc_value_id(int row, uint32_t movie_id)
     case ROW_INSTANT: return ngb_pc_setting(40) ? T_ON : T_OFF;
     case ROW_TEXPACK: return ngb_pc_setting(63) ? T_ON : T_OFF;
     case ROW_FRAMERATE: return T_FRAMERATE0 + (uint32_t)ngb_pc_setting(NGB_SET_FRAMERATE);
+    case ROW_BUTTONRES: return ngb_pc_setting(NGB_SET_BUTTONRES) ? T_HIGH : T_ORIGINAL;
+    case ROW_MENURES: return ngb_pc_setting(NGB_SET_MENURES) ? T_HIGH : T_ORIGINAL;
     case ROW_VFRLIMIT: return T_VFRLIMIT0 + (uint32_t)!!ngb_pc_setting(NGB_SET_VFRLIMIT);
     case ROW_MONITOR: return mon_text(ngb_pc_setting(NGB_SET_MONITOR));
     case ROW_MISSIONS:
@@ -1218,6 +1230,8 @@ static int pc_value_change(int row, int delta)
     }
     case ROW_INTERP: ngb_pc_set_setting(45, (ngb_pc_setting(45) + (step > 0 ? 1 : 3)) % 4); break;
     case ROW_FRAMERATE: ngb_pc_set_setting(NGB_SET_FRAMERATE, (ngb_pc_setting(NGB_SET_FRAMERATE) + (step > 0 ? 1 : 2)) % 3); break;
+    case ROW_BUTTONRES: ngb_pc_set_setting(NGB_SET_BUTTONRES, !ngb_pc_setting(NGB_SET_BUTTONRES)); break;
+    case ROW_MENURES: ngb_pc_set_setting(NGB_SET_MENURES, !ngb_pc_setting(NGB_SET_MENURES)); break;
     case ROW_VFRLIMIT: ngb_pc_set_setting(NGB_SET_VFRLIMIT, !ngb_pc_setting(NGB_SET_VFRLIMIT)); break;
     case ROW_AUDIOOUT: ngb_pc_set_setting(25, (ngb_pc_setting(25) + (step > 0 ? 1 : 2)) % 3); break;
     case ROW_QUICKSCALE: ngb_pc_set_setting(20, ngb_quick_scale_step(ngb_pc_setting(20), step)); break;
@@ -1894,6 +1908,8 @@ static const uint8_t s_kind_setting[] = {
     [ROW_MONITOR]     = NGB_SET_MONITOR + 1,
     [ROW_FRAMERATE]   = NGB_SET_FRAMERATE + 1,
     [ROW_VFRLIMIT]    = NGB_SET_VFRLIMIT + 1,
+    [ROW_BUTTONRES]   = NGB_SET_BUTTONRES + 1,
+    [ROW_MENURES]     = NGB_SET_MENURES + 1,
 };
 /* Default Settings on one of our pages: its settings as at the first start */
 static void pc_page_defaults(int page)
@@ -2573,7 +2589,8 @@ void sub_00220870(void)
                                            D_SKIPDEATH & 0xFFFF, D_AUTOCHAPTER & 0xFFFF, D_AUTOGUARD & 0xFFFF,
                                            D_KEEP60 & 0xFFFF, D_GPUDRV & 0xFFFF, D_INSTANT & 0xFFFF, D_TEXPACK & 0xFFFF,
                                            D_SAVE_IMPORT & 0xFFFF, D_SAVE_EXPORT & 0xFFFF, D_MONITOR & 0xFFFF,
-                                           D_FRAMERATE & 0xFFFF, D_VFRLIMIT & 0xFFFF };
+                                           D_FRAMERATE & 0xFFFF, D_VFRLIMIT & 0xFFFF, D_BUTTONRES & 0xFFFF,
+                                           D_MENURES & 0xFFFF };
     RECOMP_ENTRY(0x00220870u);
     uint32_t out = ecx;
     uint32_t level = MEM16(0x8DE430), tab = MEM16(0x8DE4CC), row = MEM16(0x8DE468);

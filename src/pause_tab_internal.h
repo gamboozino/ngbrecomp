@@ -53,6 +53,16 @@ void ngb_menu_mark(void);
 #define PAGE_Y 118
 #define PAGE_TW 1024
 #define PAGE_TH 1024
+/* Menu Resolution (setting 67, #356): High draws the pause menu's Settings and Exit pages with s_hd times the texels
+ * each way. The guest's textures keep their size (its contiguous memory is short) and hold the page made smaller; the
+ * renderer draws the large one in their place (ngb_texture_hd). Laid out in the page's own texels (PAGE_TW) as before,
+ * drawn in these: PX_TW wide, and only as far down as the screen's foot (row 558 of 1024) and a little more. */
+#define HD_MAX 2
+extern int s_hd;                      /* 1 Original, HD_MAX High */
+#define PX_TW (PAGE_TW * s_hd)
+#define PX_TH (s_hd > 1 ? 640 * s_hd : PAGE_TH)
+#define PX_MAX_W (PAGE_TW * HD_MAX)
+#define PX_MAX_H (640 * HD_MAX)
 
 #define SL_SPRITE (PT_SPRITE + 0x40)
 #define SL_N 384

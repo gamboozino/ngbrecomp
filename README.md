@@ -219,7 +219,8 @@ of the pause menu. Changes apply at once and are saved.
   resolution; Off), Lower Detail Under Load, Multithreaded Renderer (drawing on a
   thread of its own, for slower CPUs; on by default on Android, off unless chosen on a PC), Frame
   Interpolation (experimental: pictures made between the game's 60 frames a second, for displays of 120 Hz
-  and up; Full Rate, Half Rate or 2x); on Android, GPU Driver (Phone or Turnip) on an Adreno where both work
+  and up; Full Rate, Half Rate or 2x), Menu Resolution (High: the plates of the pause
+  menu's Settings and Exit pages drawn sharper, or the texture pack's when it has them), Button Resolution (as on Controls); on Android, GPU Driver (Phone or Turnip) on an Adreno where both work
 - **Display**: aspect ratio (4:3, 16:9, 16:10, 21:9 which also fits phones from 18:9, 32:9), window size,
   windowed / fullscreen / borderless, V-Sync (Off, Mailbox, FIFO, Adaptive), Frame Rate and VFR FPS Limit
   ([below](#frame-rate-experimental)), frame-rate counter (with extra pictures on, the game's own rate after it:

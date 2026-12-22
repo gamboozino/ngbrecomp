@@ -116,6 +116,8 @@ enum {
     S_MONITOR     = NGB_SET_MONITOR,
     S_FRAMERATE   = NGB_SET_FRAMERATE,
     S_VFRLIMIT    = NGB_SET_VFRLIMIT,
+    S_MENURES     = NGB_SET_MENURES,
+    S_BUTTONRES   = NGB_SET_BUTTONRES,
     S_DEFAULTS    = NGB_SET_COUNT,
     S_LOCKCHEATS,            /* not settings: a page's Default Settings, Cheats' Lock Cheats (A only) */
     S_COUNT
@@ -148,9 +150,9 @@ static const char *const s_help[S_COUNT] = {
 static const char *const s_cat_name[CATS] = { "Graphics", "Display", "Sound", "Gameplay", "Cheats", "Controls" };
 static signed char s_cat_rows[CATS][CAT_ROWS] = {   /* (GPU Driver taken out where not offered: ngb_pause_tab_init) */
 #ifdef __ANDROID__
-    { S_RENDER, S_TEXTURE, S_MSAA, S_SHADOW, S_GLOW, S_LOADDETAIL, S_RTHREAD, S_GPUDRV, S_TEXPACK, S_DEFAULTS, -1 },
+    { S_RENDER, S_TEXTURE, S_MSAA, S_SHADOW, S_GLOW, S_LOADDETAIL, S_RTHREAD, S_GPUDRV, S_TEXPACK, S_MENURES, S_BUTTONRES, S_DEFAULTS, -1 },
 #else
-    { S_RENDER, S_TEXTURE, S_MSAA, S_SHADOW, S_GLOW, S_LOADDETAIL, S_RTHREAD, S_TEXPACK, S_DEFAULTS, -1 },   /* -1 ends a page shorter than CAT_ROWS */
+    { S_RENDER, S_TEXTURE, S_MSAA, S_SHADOW, S_GLOW, S_LOADDETAIL, S_RTHREAD, S_TEXPACK, S_MENURES, S_BUTTONRES, S_DEFAULTS, -1 },   /* -1 ends a page shorter than CAT_ROWS */
 #endif
 #ifdef __ANDROID__   /* (no Monitor: the phone's one screen) */
     { S_ASPECT, S_WINDOW, S_DISPLAY, S_VSYNC, S_FRAMERATE, S_VFRLIMIT, S_INTERP, S_KEEP60, S_FOV, S_FPS, S_HUD, S_HUDSTYLE, S_HUDASPECT, S_MENUASPECT,
@@ -280,6 +282,8 @@ static void value_text(int row, char *out, size_t n)
     case S_HUDSTYLE: snprintf(out, n, "%s", v ? "Compact" : "Original"); break;
     case S_GPUDRV: snprintf(out, n, "%s", v == 1 ? "Turnip" : "Phone"); break;
     case S_GLOW: snprintf(out, n, "%s", v == 3 ? "Off" : "On"); break;
+    case S_BUTTONRES:
+    case S_MENURES: snprintf(out, n, "%s", v ? "High" : "Original"); break;
     case S_FRAMERATE: snprintf(out, n, "%s", v == 2 ? "Variable (VFR)" : v ? "120 FPS (Fixed)" : "60 FPS"); break;
     case S_VFRLIMIT: snprintf(out, n, "%s", v ? "120 FPS" : "Match Refresh"); break;
     case S_INTERP: snprintf(out, n, "%s", v == 3 ? "2x" : v == 2 ? "Half Rate" : v ? "Full Rate" : "Off"); break;
@@ -509,6 +513,191 @@ void upload(const GuestTex *t, const uint32_t *px)
     }
 }
 
+/* A page's texture at High: px is s_hd times its size each way. The guest's holds it made smaller, for a renderer that
+ * does not know the large one, with a number in its first texel's colour that is new each time: the renderer draws
+ * the large one while the guest's has that number, so a page is never one half new and one half old. */
+int s_hd = 1;
+void ngb_texture_hd(uint32_t data, uint32_t mark, const uint32_t *px, int w, int h);   /* src/d3d/vk/backend_textures.cpp */
+static void upload_page(const GuestTex *t, const uint32_t *px)
+{
+    if (s_hd == 1) {
+        ngb_texture_hd(t->data, 0, NULL, 0, 0);
+        upload(t, px);
+        return;
+    }
+    static uint32_t small[PAGE_TW * 256];
+    static uint32_t mark;
+    const int n = s_hd, W = t->w * n;
+    if (t->w * t->h > (int)(sizeof small / sizeof small[0]))
+        return;
+    for (int y = 0; y < t->h; y++)
+        for (int x = 0; x < t->w; x++) {
+            uint32_t a = 0, r = 0, g = 0, b = 0;
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++) {
+                    const uint32_t c = px[(size_t)(y * n + j) * W + x * n + i], ca = c >> 24;
+                    a += ca;
+                    r += (c >> 16 & 255) * ca;
+                    g += (c >> 8 & 255) * ca;
+                    b += (c & 255) * ca;
+                }
+            small[y * t->w + x] = a ? (a / (n * n)) << 24 | (r / a) << 16 | (g / a) << 8 | b / a : 0;
+        }
+    mark = (mark + 1) & 0xFFFFFF;
+    mark += !mark;
+    small[0] = (small[0] & 0xFF000000u) | mark;
+    ngb_texture_hd(t->data, mark, px, W, t->h * n);
+    upload(t, small);
+}
+
+/* A picture HD_UP times as large each way, for High without a texture pack: a cubic curve through its texels, made
+ * steeper where they change and kept within what the texels around it are, so edges come out sharp and without a rim.
+ * n channels a texel, 0 to 1 (colours times their alpha). malloc'd. */
+#define HD_UP 4
+void box_blur(float *v, int w, int h, int r);
+static float *enlarge(const float *s, int w, int h, int n, float steep)
+{
+    float *o = malloc(sizeof *o * n * w * HD_UP * h * HD_UP);
+    if (!o)
+        return NULL;
+    #define AT(X, Y) s[((size_t)((Y) < 0 ? 0 : (Y) >= h ? h - 1 : (Y)) * w + ((X) < 0 ? 0 : (X) >= w ? w - 1 : (X))) * n + c]
+    float wt[HD_UP][4];
+    int at[HD_UP];
+    for (int i = 0; i < HD_UP; i++) {                  /* (Catmull-Rom) */
+        float p = (i + 0.5f) / HD_UP - 0.5f;
+        at[i] = p < 0 ? -1 : 0;
+        const float t = p - at[i], t2 = t * t, t3 = t2 * t;
+        wt[i][0] = -0.5f * t + t2 - 0.5f * t3;
+        wt[i][1] = 1 - 2.5f * t2 + 1.5f * t3;
+        wt[i][2] = 0.5f * t + 2 * t2 - 1.5f * t3;
+        wt[i][3] = -0.5f * t2 + 0.5f * t3;
+    }
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+            for (int c = 0; c < n; c++) {
+                float lo = 1e9f, hi = -1e9f, mean = 0, v[5][5];
+                for (int j = 0; j < 5; j++)
+                    for (int i = 0; i < 5; i++) {
+                        const float q = v[j][i] = AT(x + i - 2, y + j - 2);
+                        if (i >= 1 && i <= 3 && j >= 1 && j <= 3) {
+                            lo = fminf(lo, q);
+                            hi = fmaxf(hi, q);
+                            mean += q * (i == 2 ? 2 : 1) * (j == 2 ? 2 : 1) / 16;
+                        }
+                    }
+                for (int j = 0; j < HD_UP; j++)
+                    for (int i = 0; i < HD_UP; i++) {
+                        float q = 0;
+                        if (hi - lo < 1 / 512.0f)
+                            q = v[2][2];
+                        else {
+                            for (int l = 0; l < 4; l++)
+                                for (int k = 0; k < 4; k++)
+                                    q += v[at[j] + 1 + l][at[i] + 1 + k] * wt[j][l] * wt[i][k];
+                            q += (q - mean) * steep;
+                            q = q < lo ? lo : q > hi ? hi : q;
+                        }
+                        o[((size_t)(y * HD_UP + j) * w * HD_UP + x * HD_UP + i) * n + c] = q;
+                    }
+            }
+    #undef AT
+    return o;
+}
+
+/* The steps the game's slanting edges have, made larger with everything else, smoothed out: each texel averaged with
+ * those along the edge it is on, whose direction is taken from a little round it (the structure tensor), wide enough to
+ * see past a step. Across the edge nothing is averaged, so thin lines stay. In place. */
+static void unstep(float *s, int w, int h, int n)
+{
+    const size_t k = (size_t)w * h;
+    float *g = malloc(sizeof *g * 3 * k), *o = malloc(sizeof *o * n * k);
+    for (int pass = 0; g && o && pass < 2; pass++) {
+        float *gx = g, *gy = g + k, *gc = g + 2 * k;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                const size_t i = (size_t)y * w + x;
+                const size_t l = x ? i - 1 : i, r = x < w - 1 ? i + 1 : i, u = y ? i - w : i, d = y < h - 1 ? i + w : i;
+                float xx = 0, yy = 0, xy = 0;
+                for (int c = 0; c < n; c++) {
+                    const float a = s[r * n + c] - s[l * n + c], b = s[d * n + c] - s[u * n + c];
+                    xx += a * a;
+                    yy += b * b;
+                    xy += a * b;
+                }
+                gx[i] = xx;
+                gy[i] = yy;
+                gc[i] = xy;
+            }
+        for (int c = 0; c < 3; c++)
+            box_blur(g + c * k, w, h, HD_UP - 1);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                const size_t i = (size_t)y * w + x;
+                const float dif = gx[i] - gy[i], len = sqrtf(dif * dif + 4 * gc[i] * gc[i]), all = gx[i] + gy[i];
+                /* (how much one direction: at a corner, or where nothing changes, left as it is) */
+                float amount = all > 1e-5f ? (len / all - 0.35f) / 0.35f : 0;
+                amount = amount < 0 ? 0 : amount > 1 ? 1 : amount;
+                if (amount <= 0) {
+                    memcpy(o + i * n, s + i * n, sizeof *o * n);
+                    continue;
+                }
+                const float th = 0.5f * atan2f(2 * gc[i], dif) + 1.5707963f, dx = cosf(th), dy = sinf(th);
+                float sum[4] = { 0, 0, 0, 0 }, ws = 0;
+                for (int q = -2 * HD_UP; q <= 2 * HD_UP; q++) {
+                    float px = x + dx * q, py = y + dy * q;
+                    px = px < 0 ? 0 : px > w - 1.001f ? w - 1.001f : px;
+                    py = py < 0 ? 0 : py > h - 1.001f ? h - 1.001f : py;
+                    const int X = (int)px, Y = (int)py;
+                    const float fx = px - X, fy = py - Y, v = q / (float)HD_UP, wt = expf(-0.5f * v * v);
+                    const float *a = s + ((size_t)Y * w + X) * n, *b = a + (size_t)w * n;
+                    for (int c = 0; c < n; c++)
+                        sum[c] += wt * ((a[c] * (1 - fx) + a[n + c] * fx) * (1 - fy) + (b[c] * (1 - fx) + b[n + c] * fx) * fy);
+                    ws += wt;
+                }
+                for (int c = 0; c < n; c++)
+                    o[i * n + c] = s[i * n + c] * (1 - amount) + sum[c] / ws * amount;
+            }
+        memcpy(s, o, sizeof *s * n * k);
+    }
+    free(g);
+    free(o);
+}
+
+/* ... and of 0xAARRGGBB texels: px freed, the large one returned (px itself if there is no memory for it) */
+static uint32_t *enlarge_px(uint32_t *px, int *w, int *h)
+{
+    const int k = *w * *h;
+    float *f = malloc(sizeof *f * 4 * k), *o = NULL;
+    uint32_t *r = NULL;
+    if (f) {
+        for (int i = 0; i < k; i++) {
+            const float a = (px[i] >> 24) / 255.0f;
+            f[4 * i] = a;
+            for (int c = 0; c < 3; c++)
+                f[4 * i + 1 + c] = (px[i] >> (16 - 8 * c) & 255) / 255.0f * a;
+        }
+        o = enlarge(f, *w, *h, 4, 0.9f);
+    }
+    if (o && *w > 1 && *h > 1)
+        unstep(o, *w * HD_UP, *h * HD_UP, 4);
+    if (o)
+        r = malloc(sizeof *r * k * HD_UP * HD_UP);
+    if (r) {
+        for (int i = 0; i < k * HD_UP * HD_UP; i++) {
+            const float a = o[4 * i];
+            r[i] = a > 0 ? (uint32_t)lroundf(a * 255) << 24 : 0;
+            for (int c = 0; c < 3 && a > 0; c++)
+                r[i] |= (uint32_t)lroundf(fminf(o[4 * i + 1 + c] / a, 1.0f) * 255) << (16 - 8 * c);
+        }
+        free(px);
+        *w *= HD_UP;
+        *h *= HD_UP;
+    }
+    free(f);
+    free(o);
+    return r ? r : px;
+}
+
 /* ---------- lettering ---------- */
 
 static stbtt_fontinfo s_font_tab, s_font_body;
@@ -520,9 +709,10 @@ static stbtt_fontinfo s_font_tab, s_font_body;
  * letter as wide as its cell (the game spaces its text by them). */
 #define GLYPH_MAP 0x430C48
 int s_game_font;
+static unsigned s_ink_gen;             /* counted as the font is read again */
 /* w, h: the game's texture; iw, ih: the ink's (a texture pack's picture of it can be larger, read at the same
  * places: cells and the capital's measures stay in the game's texels, so the text keeps its size) */
-static struct { uint32_t tex; int w, h, iw, ih; float *ink; } s_gf[4];
+static struct { uint32_t tex; int w, h, iw, ih; float *ink; } s_gf[4];   /* (Menu Resolution leaves them: the game's font, or the pack's) */
 static int s_ngf;
 float s_cap_top, s_cap_h;   /* the capital H, in texels from its cell's top */
 
@@ -582,9 +772,11 @@ int glyph(int c, float cell[4])
         const int first = pack_was < 0;
         pack_was = pack_now;
         if (!first) {
-            for (int i = 0; i < s_ngf; i++)
+            for (int i = 0; i < s_ngf; i++) {
                 free(s_gf[i].ink);
+            }
             s_ngf = 0;
+            s_ink_gen++;
             game_font_ready();
         }
     }
@@ -609,11 +801,13 @@ int game_font_ready(void)
     int t = glyph('H', c);
     if (t < 0)
         return 0;
-    const float sx = (float)s_gf[t].iw / s_gf[t].w, sy = (float)s_gf[t].ih / s_gf[t].h;   /* the ink's texels a game's */
+    const float *ink = s_gf[t].ink;
+    const int iw = s_gf[t].iw, ih = s_gf[t].ih;
+    const float sx = (float)iw / s_gf[t].w, sy = (float)ih / s_gf[t].h;   /* the ink's texels a game's */
     int x0 = (int)(c[0] * sx), x1 = (int)(c[2] * sx), y0 = (int)(c[1] * sy), y1 = (int)(c[3] * sy), top = -1, bot = -1;
     for (int y = y0; y < y1; y++)
         for (int x = x0; x < x1; x++)
-            if (s_gf[t].ink[y * s_gf[t].iw + x] > 0.5f) {
+            if (ink[y * iw + x] > 0.5f) {
                 if (top < 0) top = y;
                 bot = y + 1;
             }
@@ -956,31 +1150,97 @@ static struct {
 #define AN_STRIP_Y0 ((int)(MY(STRIP_YM - 2) * ((float)PAGE_TW / PAGE_W)))
 #define AN_STRIP_Y1 ((int)(MY(STRIP_YM + 41) * ((float)PAGE_TW / PAGE_W)))
 #define AN_STRIP_MAX_H 96
-static uint32_t s_strip_bare[PAGE_TW * AN_STRIP_MAX_H];
+static uint32_t s_strip_bare[PX_MAX_W * AN_STRIP_MAX_H * HD_MAX];
 static unsigned s_strip_bare_gen;      /* (counted at each copy: the slide's texture of it made again) */
+
+/* rgb at a (over nothing, or whole, the most of them: no mixing) over the texel c. (Rounded without lroundf: a call for
+ * each of a page's million texels, on a plain x86-64.) */
+static inline uint32_t over(uint32_t c, uint32_t rgb, float a)
+{
+    if (a >= 1)
+        return 0xFF000000u | (rgb & 0xFFFFFF);
+    if (!(c >> 24))
+        return (uint32_t)(a * 255 + 0.5f) << 24 | (rgb & 0xFFFFFF);
+    const float ca = (c >> 24) * (1 / 255.0f), oa = a + ca * (1 - a), t = oa > 0 ? a / oa : 0;
+    uint32_t o = (uint32_t)(oa * 255 + 0.5f) << 24;
+    for (int sh = 0; sh < 24; sh += 8) {
+        const float p = (float)(c >> sh & 255), q = (float)(rgb >> sh & 255);
+        o |= (uint32_t)(p + (q - p) * t + 0.5f) << sh;
+    }
+    return o;
+}
 
 static void page_fill(uint32_t *px, float x, float y, float w, float h,
                       uint32_t rgb, float a0, float a1)
 {
-    const float k = (float)PAGE_TW / PAGE_W;
+    const float k = (float)PX_TW / PAGE_W;
     int X0 = (int)(x * k), Y0 = (int)(y * k), X1 = (int)((x + w) * k), Y1 = (int)((y + h) * k);
-    for (int Y = Y0; Y < Y1 && Y < PAGE_TH; Y++)
-        for (int X = X0; X < X1 && X < PAGE_TW; X++) {
+    for (int Y = Y0; Y < Y1 && Y < PX_TH; Y++)
+        for (int X = X0; X < X1 && X < PX_TW; X++) {
             float t = (float)(X - X0) / (X1 - X0), a = a0 + (a1 - a0) * t;
-            uint32_t c = px[Y * PAGE_TW + X];
-            float ca = (c >> 24) / 255.0f, oa = a + ca * (1 - a);
-            uint32_t rgbmix = oa > 0 ? mix(c, rgb, a / oa) : rgb;
-            px[Y * PAGE_TW + X] = (uint32_t)lroundf(oa * 255) << 24 | (rgbmix & 0xFFFFFF);
+            px[Y * PX_TW + X] = over(px[Y * PX_TW + X], rgb, a);
         }
 }
 
 /* Text on the page; squeezed sideways down to min_sx before it is made smaller to fit (1: only smaller) */
 static float s_text_wide = 1.0f;       /* letters wider than the font's (the pause pages': as wide as the game's) */
+/* A line's letters as drawn, kept: at a move of the cursor most of a page's lines are drawn just where they were, and
+ * drawing the letters was half of the page's time. m's box (x0, y0)-(x1, y1), which is clear; false: not kept, to be
+ * drawn and then given to line_keep. The least recently used go. */
+#define LINES 192
+static struct { uint64_t key; uint32_t used; int w, h; uint8_t *px; char text[96]; } s_line[LINES];
+static uint32_t s_line_clock;
+static uint64_t line_key(const char *s, float size, float sx, float x, float base, int w, int h)
+{
+    const float f[4] = { size, sx, x, base };
+    const int i[5] = { w, h, s_hd, s_game_font, (int)s_ink_gen };
+    uint64_t k = 0xcbf29ce484222325ull;
+    for (const char *c = s; *c; c++)
+        k = (k ^ (uint8_t)*c) * 0x100000001b3ull;
+    for (size_t b = 0; b < sizeof f; b++)
+        k = (k ^ ((const uint8_t *)f)[b]) * 0x100000001b3ull;
+    for (size_t b = 0; b < sizeof i; b++)
+        k = (k ^ ((const uint8_t *)i)[b]) * 0x100000001b3ull;
+    return k ? k : 1;
+}
+static int line_kept(uint64_t key, const char *s, uint8_t *m, int x0, int y0, int x1, int y1)
+{
+    for (int i = 0; i < LINES; i++)
+        if (s_line[i].key == key && s_line[i].w == x1 - x0 && s_line[i].h == y1 - y0 && !strcmp(s_line[i].text, s)) {
+            for (int y = y0; y < y1; y++)
+                memcpy(m + (size_t)y * PX_TW + x0, s_line[i].px + (size_t)(y - y0) * (x1 - x0), (size_t)(x1 - x0));
+            s_line[i].used = ++s_line_clock;
+            return 1;
+        }
+    return 0;
+}
+static void line_keep(uint64_t key, const char *s, const uint8_t *m, int x0, int y0, int x1, int y1)
+{
+    int at = 0;
+    if (strlen(s) >= sizeof s_line[0].text)
+        return;
+    for (int i = 1; i < LINES; i++)
+        if (s_line[i].used < s_line[at].used)
+            at = i;
+    free(s_line[at].px);
+    s_line[at].key = 0;
+    s_line[at].used = 0;
+    if (!(s_line[at].px = malloc((size_t)(x1 - x0) * (y1 - y0))))
+        return;
+    for (int y = y0; y < y1; y++)
+        memcpy(s_line[at].px + (size_t)(y - y0) * (x1 - x0), m + (size_t)y * PX_TW + x0, (size_t)(x1 - x0));
+    s_line[at].key = key;
+    s_line[at].used = ++s_line_clock;
+    s_line[at].w = x1 - x0;
+    s_line[at].h = y1 - y0;
+    strcpy(s_line[at].text, s);
+}
+
 static int s_text_shadow;              /* texels: a black copy of the letters that far down and right, under them */
 static void page_text_sx(uint32_t *px, uint8_t *m, const char *s, float x, float base,
                          float size, uint32_t rgb, int align, float min_sx)
 {
-    const float k = (float)PAGE_TW / PAGE_W;
+    const float k = (float)PX_TW / PAGE_W;
     float sx = min_sx >= 1.0f ? s_text_wide : 1.0f, w = text_width(&s_font_body, s, size * k, 1.0f) * sx;
     float room = (align == 2 ? x : align == 1 ? 2 * fminf(x, PAGE_W - x) : PAGE_W - x) - 4;
     if (w > room * k && min_sx < 1.0f) {       /* narrower first */
@@ -997,53 +1257,44 @@ static void page_text_sx(uint32_t *px, uint8_t *m, const char *s, float x, float
      * frame late at every move of the cursor. */
     int R0 = (int)floorf((base - 1.5f * size) * k) - 2, R1 = (int)ceilf((base + 0.75f * size) * k) + 4;
     int C0 = (int)floorf(X) - 8, C1 = (int)ceilf(X + w) + 12;
-    R0 = R0 < 1 ? 1 : R0;
-    R1 = R1 > PAGE_TH ? PAGE_TH : R1;
-    C0 = C0 < 1 ? 1 : C0;
-    C1 = C1 > PAGE_TW ? PAGE_TW : C1;
+    const int e = s_hd;                         /* (one of the page's texels) */
+    R0 = R0 < e ? e : R0;
+    R1 = R1 > PX_TH ? PX_TH : R1;
+    C0 = C0 < e ? e : C0;
+    C1 = C1 > PX_TW ? PX_TW : C1;
     if (R0 >= R1 || C0 >= C1)
         return;
-    for (int Y = R0 - 1; Y < R1; Y++)
-        memset(m + Y * PAGE_TW + C0 - 1, 0, (size_t)(C1 - C0 + 1));
-    draw_text(m, PAGE_TW, PAGE_TH, &s_font_body, s, size * k, sx, X, base * k);
+    const uint64_t key = line_key(s, size * k, sx, X, base * k, C1 - C0 + e, R1 - R0 + e);
+    if (!line_kept(key, s, m, C0 - e, R0 - e, C1, R1)) {
+        for (int Y = R0 - e; Y < R1; Y++)
+            memset(m + Y * PX_TW + C0 - e, 0, (size_t)(C1 - C0 + e));
+        draw_text(m, PX_TW, PX_TH, &s_font_body, s, size * k, sx, X, base * k);
+        line_keep(key, s, m, C0 - e, R0 - e, C1, R1);
+    }
     if (s_text_shadow > 0) {                   /* (page_text_sh: its black copy from the same letters, moved) */
         const int sd = s_text_shadow;
         for (int pass = 0; pass < 2; pass++) { /* its soft edge, then its letters */
-            const int o = sd + (pass ? 0 : 1);
+            const int o = sd + (pass ? 0 : s_hd);
             const float f = pass ? 1.0f : 0.6f;
-            for (int Y = R0 - 1 + o; Y < R1 + o && Y < PAGE_TH; Y++)
-                for (int Xp = C0 - 1 + o; Xp < C1 + o && Xp < PAGE_TW; Xp++) {
-                    uint8_t v = m[(Y - o) * PAGE_TW + Xp - o];
-                    if (v) {
-                        uint32_t c = px[Y * PAGE_TW + Xp];
-                        float ca = (c >> 24) / 255.0f, a = v / 255.0f * f;
-                        float oa = a + ca * (1 - a);
-                        uint32_t mm = oa > 0 ? mix(c, 0x000000, a / oa) : 0;
-                        px[Y * PAGE_TW + Xp] = (uint32_t)lroundf(oa * 255) << 24 | (mm & 0xFFFFFF);
-                    }
+            for (int Y = R0 - e + o; Y < R1 + o && Y < PX_TH; Y++)
+                for (int Xp = C0 - e + o; Xp < C1 + o && Xp < PX_TW; Xp++) {
+                    uint8_t v = m[(Y - o) * PX_TW + Xp - o];
+                    if (v)
+                        px[Y * PX_TW + Xp] = over(px[Y * PX_TW + Xp], 0, v / 255.0f * f);
                 }
         }
     }
     /* A soft dark edge under the letters, as the game's text has. */
     for (int Y = R0; Y < R1; Y++)
         for (int Xp = C0; Xp < C1; Xp++) {
-            uint8_t v = m[(Y - 1) * PAGE_TW + Xp - 1];
-            if (v) {
-                uint32_t c = px[Y * PAGE_TW + Xp];
-                float ca = (c >> 24) / 255.0f, a = v / 255.0f * 0.6f;
-                float oa = a + ca * (1 - a);
-                uint32_t mm = oa > 0 ? mix(c, 0x000000, a / oa) : 0;
-                px[Y * PAGE_TW + Xp] = (uint32_t)lroundf(oa * 255) << 24 | (mm & 0xFFFFFF);
-            }
+            uint8_t v = m[(Y - e) * PX_TW + Xp - e];
+            if (v)
+                px[Y * PX_TW + Xp] = over(px[Y * PX_TW + Xp], 0, v / 255.0f * 0.6f);
         }
-    for (int Y = R0 - 1; Y < R1; Y++)
-        for (int i = Y * PAGE_TW + C0 - 1; i < Y * PAGE_TW + C1; i++)
-            if (m[i]) {
-                uint32_t c = px[i];
-                float ca = (c >> 24) / 255.0f, a = m[i] / 255.0f, oa = a + ca * (1 - a);
-                uint32_t mm = mix(c, rgb, a / oa);
-                px[i] = (uint32_t)lroundf(oa * 255) << 24 | (mm & 0xFFFFFF);
-            }
+    for (int Y = R0 - e; Y < R1; Y++)
+        for (int i = Y * PX_TW + C0 - e; i < Y * PX_TW + C1; i++)
+            if (m[i])
+                px[i] = over(px[i], rgb, m[i] / 255.0f);
 }
 
 static void page_text(uint32_t *px, uint8_t *m, const char *s, float x, float base,
@@ -1106,7 +1357,7 @@ static void ctl_scroll(int row)
 static void page_text_fit(uint32_t *px, uint8_t *m, const char *t, float x, float base, float size,
                           uint32_t rgb, int align, float maxw)
 {
-    const float k = (float)PAGE_TW / PAGE_W;
+    const float k = (float)PX_TW / PAGE_W;
     float w = text_width(&s_font_body, t, size * k, 1.0f) / k;
     if (w > maxw)
         size *= maxw / w;
@@ -1126,7 +1377,7 @@ static float s_head[2], s_head_cx, s_head_tw;
 static int s_head_on, s_head_w, s_head_h;
 #define GH_TW 512                     /* the haze in its top half, the letters in its bottom one */
 #define GH_TH 256
-static uint32_t s_gh_px[GH_TW * GH_TH];
+static uint32_t s_gh_px[GH_TW * GH_TH * HD_MAX * HD_MAX];
 static int gh_ready(void);
 static void gh_upload(void);
 
@@ -1143,10 +1394,69 @@ typedef struct { uint32_t id; uint32_t *px; int w, h; float u0, v0, u1, v1; } Pi
 int ngb_spr_sprite(const char *name, uint32_t **px, int *w, int *h, float uv[4]);   /* src/quick_ui.c */
 #define FILE_PIECE 0x10000                /* | n: option.spr's sprite n, read from the player's spr.afs */
 
+/* At High: the part of the texture the piece is (and two texels round it, for the filter), from the texture pack's
+ * picture of it when it has a larger one, else enlarged here */
+static Piece piece_large(Piece p, uint32_t hdr, uint32_t pal)
+{
+    extern uint32_t *ngb_texpack_picture(uint32_t hdr, uint32_t pal_hdr, int *w, int *h);
+    int pw = 0, ph = 0, n = 1;
+    uint32_t *pack = hdr ? ngb_texpack_picture(hdr, pal, &pw, &ph) : NULL;
+    if (pack && (pw < 2 * p.w || pw % p.w || ph / p.h != pw / p.w || ph % p.h)) {   /* (no larger, or another shape) */
+        free(pack);
+        pack = NULL;
+    }
+    if (pack)
+        n = pw / p.w;
+    int x0 = (int)floorf(fminf(p.u0, p.u1) * p.w) - 2, x1 = (int)ceilf(fmaxf(p.u0, p.u1) * p.w) + 2;
+    int y0 = (int)floorf(fminf(p.v0, p.v1) * p.h) - 2, y1 = (int)ceilf(fmaxf(p.v0, p.v1) * p.h) + 2;
+    x0 = x0 < 0 ? 0 : x0, y0 = y0 < 0 ? 0 : y0;
+    x1 = x1 > p.w ? p.w : x1, y1 = y1 > p.h ? p.h : y1;
+    const int down = n > HD_UP ? n / HD_UP : 1;        /* (a much larger one: averaged, not skipped through) */
+    int w = (x1 - x0) * n / down, h = (y1 - y0) * n / down;
+    uint32_t *o = w > 0 && h > 0 ? malloc(sizeof *o * w * h) : NULL;
+    if (!o) {
+        free(pack);
+        return p;
+    }
+    const uint32_t *src = pack ? pack : p.px;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            uint32_t a = 0, r = 0, g = 0, b = 0;
+            for (int j = 0; j < down; j++)
+                for (int i = 0; i < down; i++) {
+                    const uint32_t c = src[(size_t)(y0 * n + y * down + j) * (p.w * n) + x0 * n + x * down + i], ca = c >> 24;
+                    a += ca;
+                    r += (c >> 16 & 255) * ca;
+                    g += (c >> 8 & 255) * ca;
+                    b += (c & 255) * ca;
+                }
+            o[(size_t)y * w + x] = down == 1 ? src[(size_t)(y0 * n + y) * (p.w * n) + x0 * n + x]
+                                 : a ? (a / (down * down)) << 24 | (r / a) << 16 | (g / a) << 8 | b / a : 0;
+        }
+    if (!pack)
+        o = enlarge_px(o, &w, &h);
+    free(pack);
+    const float fw = (float)(x1 - x0), fh = (float)(y1 - y0);
+    p.u0 = (p.u0 * p.w - x0) / fw, p.u1 = (p.u1 * p.w - x0) / fw;
+    p.v0 = (p.v0 * p.h - y0) / fh, p.v1 = (p.v1 * p.h - y0) / fh;
+    free(p.px);
+    p.px = o, p.w = w, p.h = h;
+    return p;
+}
+
+static unsigned s_piece_gen;           /* counted as the pieces are read again (page_plate's kept ones) */
 static const Piece *piece_read(uint32_t id)
 {
     static Piece cache[16];
-    static int file_failed;
+    static int file_failed, was = -1;
+    const int now = s_hd > 1 ? s_hd << 1 | pgraph_vk_texpack_enabled() : 0;
+    if (was != now) {                                  /* (Menu Resolution, or at High the pack: read again) */
+        was = now;
+        for (int i = 0; i < 16; i++)
+            free(cache[i].px);
+        memset(cache, 0, sizeof cache);
+        s_piece_gen++;
+    }
     for (int i = 0; i < 16; i++)
         if (cache[i].id == id && cache[i].px)
             return &cache[i];
@@ -1163,6 +1473,8 @@ static const Piece *piece_read(uint32_t id)
         for (int i = 0; i < 16; i++)
             if (!cache[i].px) {
                 cache[i] = (Piece){ id, fp, fw, fh, uv[0], uv[1], uv[2], uv[3] };
+                if (s_hd > 1)
+                    cache[i] = piece_large(cache[i], 0, 0);
                 return &cache[i];
             }
         free(fp);
@@ -1186,6 +1498,8 @@ static const Piece *piece_read(uint32_t id)
     for (int i = 0; i < 16; i++)
         if (!cache[i].px) {
             cache[i] = (Piece){ id, px, w, h, MEMF(d), MEMF(d + 4), MEMF(d + 8), MEMF(d + 12) };
+            if (s_hd > 1)
+                cache[i] = piece_large(cache[i], hdr, MEM32(0x8DBB2C + ti * 8));
             return &cache[i];
         }
     free(px);
@@ -1213,18 +1527,18 @@ static void page_piece(uint32_t *px, uint32_t id, float x, float y, float w, flo
     const Piece *g = piece(id);
     if (!g || w <= 0 || h <= 0)
         return;
-    const float k = (float)PAGE_TW / PAGE_W;
+    const float k = (float)PX_TW / PAGE_W;
     const float u0 = g->u0 + (g->u1 - g->u0) * fu0, u1 = g->u0 + (g->u1 - g->u0) * fu1;
     const float v0 = g->v0 + (g->v1 - g->v0) * fv0, v1 = g->v0 + (g->v1 - g->v0) * fv1;
     int X0 = (int)floorf(x * k), X1 = (int)ceilf((x + w) * k), Y0 = (int)floorf(y * k), Y1 = (int)ceilf((y + h) * k);
     if (X0 < 0) X0 = 0;
     if (Y0 < 0) Y0 = 0;
-    if (X1 > PAGE_TW) X1 = PAGE_TW;
-    if (Y1 > PAGE_TH) Y1 = PAGE_TH;
+    if (X1 > PX_TW) X1 = PX_TW;
+    if (Y1 > PX_TH) Y1 = PX_TH;
     /* (each column's texels and weight worked out once, not for every texel) */
-    static int cx0[PAGE_TW], cx1[PAGE_TW];
-    static float cax[PAGE_TW];
-    static uint8_t cin[PAGE_TW];
+    static int cx0[PX_MAX_W], cx1[PX_MAX_W];
+    static float cax[PX_MAX_W];
+    static uint8_t cin[PX_MAX_W];
     for (int X = X0; X < X1; X++) {
         float fx = ((X + 0.5f) / k - x) / w;
         cin[X] = fx >= 0 && fx <= 1;
@@ -1246,12 +1560,23 @@ static void page_piece(uint32_t *px, uint32_t id, float x, float y, float w, flo
         const float ay = ty - iy;
         const int sy0 = iy < 0 ? 0 : iy >= g->h ? g->h - 1 : iy, sy1 = iy + 1 < 0 ? 0 : iy + 1 >= g->h ? g->h - 1 : iy + 1;
         const uint32_t *r0 = g->px + (size_t)sy0 * g->w, *r1 = g->px + (size_t)sy1 * g->w;
-        uint32_t *dst = px + (size_t)Y * PAGE_TW;
+        uint32_t *dst = px + (size_t)Y * PX_TW;
         for (int X = X0; X < X1; X++) {
             if (!cin[X])
                 continue;
             const float ax = cax[X];
             const uint32_t c4[4] = { r0[cx0[X]], r0[cx1[X]], r1[cx0[X]], r1[cx1[X]] };
+            if (c4[0] == c4[1] && c4[0] == c4[2] && c4[0] == c4[3]) {   /* (its flat parts, most of a plate) */
+                if (c4[0] >> 24) {
+                    uint32_t rgb = 0;
+                    for (int c = 0; c < 3; c++) {
+                        const float v = (c4[0] >> (16 - 8 * c) & 255) * tint[c];
+                        rgb = rgb << 8 | (uint32_t)(v > 255 ? 255 : v + 0.001f);
+                    }
+                    dst[X] = over(dst[X], rgb, (c4[0] >> 24) * (1 / 255.0f));
+                }
+                continue;
+            }
             const float wg[4] = { (1 - ax) * (1 - ay), ax * (1 - ay), (1 - ax) * ay, ax * ay };
             float acc[4] = { 0, 0, 0, 0 };
             for (int q = 0; q < 4; q++) {
@@ -1270,14 +1595,7 @@ static void page_piece(uint32_t *px, uint32_t id, float x, float y, float w, flo
                 float v = acc[1 + c] * inv * tint[c];
                 rgb = rgb << 8 | (uint32_t)(v > 255 ? 255 : v);
             }
-            const uint32_t d = dst[X];
-            if (!(d >> 24)) {                          /* (onto nothing: as it is) */
-                dst[X] = (uint32_t)lroundf(a * 255) << 24 | rgb;
-                continue;
-            }
-            float da = (d >> 24) / 255.0f, oa = a + da * (1 - a);
-            uint32_t mm = mix(d, rgb, a / oa);
-            dst[X] = (uint32_t)lroundf(oa * 255) << 24 | (mm & 0xFFFFFF);
+            dst[X] = over(dst[X], rgb, a);
         }
     }
 }
@@ -1366,9 +1684,112 @@ static float row_dy(int i, int chosen)
 #define SEL_DX (s_plates_options ? MU(63) * 0.15f * 0.8f + MU(2) : -MU(1.4f))
 
 /* The chosen plate, drawn alone (its inside found without its neighbours' frames in it), then laid over the page */
-static uint32_t s_plate_px[PAGE_TW * PAGE_TH];
+static uint32_t s_plate_px[PX_MAX_W * PX_MAX_H];
+static uint8_t s_plate_in[PX_MAX_W * PX_MAX_H];   /* (High) its inside, and the texels by it */
+#define PLATE_W 2048
+#define PLATE_H 200
+/* At High a plate is put on whole texels (a sixth of a menu unit off at most), so a list's rows are all the same picture:
+ * drawn once and kept -- the last few widths of them, the chosen one apart with its inside (by box) and its glow's shape */
+typedef struct { float x0, x1; int sel, w, h; unsigned gen, used; uint32_t *px; uint8_t *in, mask[GLM_W * GLM_H]; } KeptPlate;
+static KeptPlate s_plate[6];
+static KeptPlate *plate_kept(float x0, float x1, int sel, int w, int h, int *have)
+{
+    static unsigned clock;
+    KeptPlate *p = &s_plate[0];
+    *have = 0;
+    for (int i = 0; i < 6; i++) {
+        KeptPlate *q = &s_plate[i];
+        if (q->px && q->x0 == x0 && q->x1 == x1 && q->sel == sel && q->w == w && q->h == h && q->gen == s_piece_gen) {
+            q->used = ++clock;
+            *have = 1;
+            return q;
+        }
+        if (q->used < p->used)
+            p = q;
+    }
+    free(p->px);
+    free(p->in);
+    p->px = malloc(sizeof *p->px * (size_t)w * h);
+    p->in = sel ? malloc((size_t)w * h) : NULL;
+    if (!p->px || (sel && !p->in)) {
+        free(p->px);
+        free(p->in);
+        p->px = NULL;
+        p->in = NULL;
+        return NULL;
+    }
+    p->x0 = x0, p->x1 = x1, p->sel = sel, p->w = w, p->h = h, p->gen = s_piece_gen, p->used = ++clock;
+    return p;
+}
 
+/* c over u, each part see-through */
+static inline uint32_t plate_over(uint32_t c, uint32_t u)
+{
+    if (!(u >> 24) || (c >> 24) == 255)
+        return c;
+    return over(u, c, (c >> 24) * (1 / 255.0f));
+}
+
+static void page_plate_at(uint32_t *px, float x0, float x1, float y, float bright);
 static void page_plate(uint32_t *px, float x0, float x1, float y, float bright)
+{
+    if (s_hd == 1 || plate_kind() != 1) {
+        page_plate_at(px, x0, x1, y, bright);
+        return;
+    }
+    const float k = (float)PX_TW / PAGE_W;
+    const int sel = bright > 1.0f;
+    const float h = MU(32) * PL_SY * (sel ? PL_SEL : 1), at = y + (MU(32) - h) / 2 + MU(0.8f);
+    const float top = roundf(at * k);                  /* (its top, whole texels) */
+    y += top / k - at;
+    int X0 = (int)(x0 * k) - 1, X1 = (int)ceilf(x1 * k) + 1, Y0 = (int)top - 2, H = (int)ceilf(h * k) + 4;
+    X0 = X0 < 0 ? 0 : X0;
+    X1 = X1 > PX_TW ? PX_TW : X1;
+    int have;
+    KeptPlate *p = Y0 >= 0 && Y0 + H <= PX_TH && X1 > X0 ? plate_kept(x0, x1, sel, X1 - X0, H, &have) : NULL;
+    if (!p) {
+        page_plate_at(px, x0, x1, y, bright);
+        return;
+    }
+    const int W = p->w;
+    if (!have) {                                       /* drawn alone, over nothing, and kept */
+        static uint32_t alone[PX_MAX_W * PX_MAX_H];
+        for (int Y = Y0; Y < Y0 + H; Y++) {
+            memset(alone + (size_t)Y * PX_TW + X0, 0, sizeof *px * W);
+            memset(s_plate_in + (size_t)Y * PX_TW + X0, 0, W);
+        }
+        page_plate_at(alone, x0, x1, y, bright);
+        for (int Y = 0; Y < H; Y++)
+            memcpy(p->px + (size_t)Y * W, alone + (size_t)(Y0 + Y) * PX_TW + X0, sizeof *px * W);
+        if (sel) {
+            memcpy(p->mask, s_glow_mask, sizeof p->mask);
+            for (int Y = 0; Y < H; Y++)
+                memcpy(p->in + (size_t)Y * W, s_plate_in + (size_t)(Y0 + Y) * PX_TW + X0, W);
+        }
+    }
+    if (sel) {
+        const float r = MU(64) * PL_SX * PL_SEL, l = MU(63) * PL_SX * PL_SEL;
+        s_glow[0] = x0 + l * 0.04f;                    /* (as page_plate_at has it) */
+        s_glow[1] = top / k + h * 0.03f;
+        s_glow[2] = x1 - r * 0.04f;
+        s_glow[3] = top / k + h * 0.97f;
+        memcpy(s_glow_mask, p->mask, sizeof s_glow_mask);
+        s_glow_on = 1;
+        s_glow_dirty = 1;
+    }
+    for (int Y = 0; Y < H; Y++) {
+        uint32_t *d = px + (size_t)(Y0 + Y) * PX_TW + X0;
+        const uint32_t *c = p->px + (size_t)Y * W;
+        const uint8_t *in = p->in ? p->in + (size_t)Y * W : NULL;
+        for (int X = 0; X < W; X++)
+            if (in && in[X])                           /* (the chosen one's inside: nothing under it shows) */
+                d[X] = c[X];
+            else if (c[X] >> 24)
+                d[X] = plate_over(c[X], d[X]);
+    }
+}
+
+static void page_plate_at(uint32_t *px, float x0, float x1, float y, float bright)
 {
     if (plate_kind() == 2) {                           /* (the Options bar: rows 0-35 of 64, its end 18 texels) */
         const float s = 0.75f, end = 18 * s;
@@ -1384,14 +1805,14 @@ static void page_plate(uint32_t *px, float x0, float x1, float y, float bright)
     uint32_t *const page = px;
     int BX0 = 0, BY0 = 0, BX1 = 0, BY1 = 0;            /* (the chosen plate's box, texels) */
     if (sel) {                                         /* drawn alone first: larger than a row, it goes over its */
-        const float k = (float)PAGE_TW / PAGE_W;       /* neighbours, and their frames are not its inside's walls */
+        const float k = (float)PX_TW / PAGE_W;       /* neighbours, and their frames are not its inside's walls */
         BX0 = (int)(x0 * k) - 1, BX1 = (int)ceilf(x1 * k) + 1, BY0 = (int)(y * k) - 1, BY1 = (int)ceilf((y + h) * k) + 1;
         BX0 = BX0 < 0 ? 0 : BX0;
         BY0 = BY0 < 0 ? 0 : BY0;
-        BX1 = BX1 > PAGE_TW ? PAGE_TW : BX1;
-        BY1 = BY1 > PAGE_TH ? PAGE_TH : BY1;
+        BX1 = BX1 > PX_TW ? PX_TW : BX1;
+        BY1 = BY1 > PX_TH ? PX_TH : BY1;
         for (int Y = BY0; Y < BY1; Y++)
-            memset(s_plate_px + (size_t)Y * PAGE_TW + BX0, 0, sizeof *px * (size_t)(BX1 > BX0 ? BX1 - BX0 : 0));
+            memset(s_plate_px + (size_t)Y * PX_TW + BX0, 0, sizeof *px * (size_t)(BX1 > BX0 ? BX1 - BX0 : 0));
         px = s_plate_px;
         s_glow[0] = x0 + l * 0.04f;                    /* (the plate's whole box: the fill below stops at its frame) */
         s_glow[1] = y + h * 0.03f;
@@ -1411,31 +1832,33 @@ static void page_plate(uint32_t *px, float x0, float x1, float y, float bright)
     if (sel) {                                         /* its inside let through, for the blue under it: the blue's shape */
         /* (the inside: within the plate's outline -- along each line and each column, between its first and last
          * texel of the plate -- and not its silver frame; the plate's middle is see-through, so not by its alpha) */
-        const float k = (float)PAGE_TW / PAGE_W;
+        const float k = (float)PX_TW / PAGE_W;
         const float gx0 = s_glow[0], gy0 = s_glow[1], gx1 = s_glow[2], gy1 = s_glow[3];
         int X0 = (int)(gx0 * k), X1 = (int)(gx1 * k), Y0 = (int)(gy0 * k), Y1 = (int)(gy1 * k);
         X0 = X0 < 0 ? 0 : X0; Y0 = Y0 < 0 ? 0 : Y0;
-        X1 = X1 > PAGE_TW ? PAGE_TW : X1; Y1 = Y1 > PAGE_TH ? PAGE_TH : Y1;
+        X1 = X1 > PX_TW ? PX_TW : X1; Y1 = Y1 > PX_TH ? PX_TH : Y1;
         memset(s_glow_mask, 0, sizeof s_glow_mask);
         s_glow_dirty = 1;
         static uint16_t hits[GLM_W * GLM_H], all[GLM_W * GLM_H];
         memset(hits, 0, sizeof hits);
         memset(all, 0, sizeof all);
-        if (X1 - X0 < 2 || Y1 - Y0 < 2 || X1 - X0 > 1100 || Y1 - Y0 > 200) {
+        if (X1 - X0 < 2 || Y1 - Y0 < 2 || X1 - X0 > PLATE_W || Y1 - Y0 > PLATE_H) {
+            for (int Y = BY0; Y < BY1 && s_hd > 1; Y++)
+                memset(s_plate_in + (size_t)Y * PX_TW + BX0, 0, (size_t)(BX1 - BX0));
             for (int Y = BY0; Y < BY1; Y++)            /* (no inside found: the plate over the page as it is) */
                 for (int X = BX0; X < BX1; X++)
-                    if (s_plate_px[(size_t)Y * PAGE_TW + X] >> 24)
-                        page[(size_t)Y * PAGE_TW + X] = s_plate_px[(size_t)Y * PAGE_TW + X];
+                    if (s_plate_px[(size_t)Y * PX_TW + X] >> 24)
+                        page[(size_t)Y * PX_TW + X] = s_plate_px[(size_t)Y * PX_TW + X];
             return;
         }
         /* (filled from the plate's middle outwards up to its frame: its ends' hooks and caps kept out) */
-        static int stack[1100 * 200];
-        static uint8_t seen[1100 * 200];
+        static int stack[PLATE_W * PLATE_H];
+        static uint8_t seen[PLATE_W * PLATE_H];
         const int W = X1 - X0, H = Y1 - Y0;
         memset(seen, 0, (size_t)W * H);
         /* (the plate's inside is a hole in it, closed all round: its own see-through texels, the gloss line in it
          *  half so; the plate is left as it is, its gloss over the blue as the game's) */
-        #define OPAQ(X, Y) ((X) >= X0 && (X) < X1 && (Y) >= Y0 && (Y) < Y1 && (px[(Y) * PAGE_TW + (X)] >> 24) > 150)
+        #define OPAQ(X, Y) ((X) >= X0 && (X) < X1 && (Y) >= Y0 && (Y) < Y1 && (px[(Y) * PX_TW + (X)] >> 24) > 150)
         /* (a texel next to the frame counts as frame: drawn larger, a thin line or a diagonal of it blends through) */
         #define WALL(X, Y) (OPAQ(X, Y) || OPAQ((X) - 1, Y) || OPAQ((X) + 1, Y) || OPAQ(X, (Y) - 1) || OPAQ(X, (Y) + 1) || \
                             OPAQ((X) - 1, (Y) - 1) || OPAQ((X) + 1, (Y) - 1) || OPAQ((X) - 1, (Y) + 1) || OPAQ((X) + 1, (Y) + 1))
@@ -1469,15 +1892,17 @@ static void page_plate(uint32_t *px, float x0, float x1, float y, float bright)
          * neighbours' frames under it do not show in the blue; elsewhere over what is there */
         for (int Y = BY0; Y < BY1; Y++)
             for (int X = BX0; X < BX1; X++) {
-                uint32_t c = s_plate_px[(size_t)Y * PAGE_TW + X], u = page[(size_t)Y * PAGE_TW + X];
-                int in = 0;
-                for (int dy = -2; dy <= 2 && !in; dy++)
-                    for (int dx = -2; dx <= 2 && !in; dx++) {
+                uint32_t c = s_plate_px[(size_t)Y * PX_TW + X], u = page[(size_t)Y * PX_TW + X];
+                int in = (c >> 24) == 255 || (X >= X0 && X < X1 && Y >= Y0 && Y < Y1 && seen[(Y - Y0) * W + X - X0]);
+                for (int dy = -2 * s_hd; dy <= 2 * s_hd && !in; dy++)
+                    for (int dx = -2 * s_hd; dx <= 2 * s_hd && !in; dx++) {
                         int qx = X + dx, qy = Y + dy;
                         in = qx >= X0 && qx < X1 && qy >= Y0 && qy < Y1 && seen[(qy - Y0) * W + qx - X0];
                     }
-                if (in || (c >> 24) == 255) {
-                    page[(size_t)Y * PAGE_TW + X] = c;
+                if (s_hd > 1)
+                    s_plate_in[(size_t)Y * PX_TW + X] = (uint8_t)in;
+                if (in) {
+                    page[(size_t)Y * PX_TW + X] = c;
                     continue;
                 }
                 float ta = (c >> 24) / 255.0f, ua = (u >> 24) / 255.0f, oa = ta + ua * (1 - ta);
@@ -1485,7 +1910,7 @@ static void page_plate(uint32_t *px, float x0, float x1, float y, float bright)
                 if (oa > 0)
                     for (int sh = 0; sh < 24; sh += 8)
                         o |= (uint32_t)lroundf((((c >> sh) & 255) * ta + ((u >> sh) & 255) * ua * (1 - ta)) / oa) << sh;
-                page[(size_t)Y * PAGE_TW + X] = (uint32_t)lroundf(oa * 255) << 24 | o;
+                page[(size_t)Y * PX_TW + X] = (uint32_t)lroundf(oa * 255) << 24 | o;
             }
         for (int Y = Y0; Y < Y1; Y++)                  /* (each mask texel: how much of it the inside is) */
             for (int X = X0; X < X1; X++) {
@@ -1515,15 +1940,15 @@ static void page_plate(uint32_t *px, float x0, float x1, float y, float bright)
 /* The strip's left end faded in from x0 to x1 (page units): it runs on under the ornament there, as the game's */
 static void page_fade_left(uint32_t *px, float x0, float x1, float y0, float y1)
 {
-    const float k = (float)PAGE_TW / PAGE_W;
+    const float k = (float)PX_TW / PAGE_W;
     int X0 = (int)(x0 * k), X1 = (int)(x1 * k), Y0 = (int)(y0 * k), Y1 = (int)(y1 * k);
     if (X0 < 0) X0 = 0;
     if (Y0 < 0) Y0 = 0;
-    for (int Y = Y0; Y < Y1 && Y < PAGE_TH; Y++)
-        for (int X = X0; X < X1 && X < PAGE_TW; X++) {
+    for (int Y = Y0; Y < Y1 && Y < PX_TH; Y++)
+        for (int X = X0; X < X1 && X < PX_TW; X++) {
             float t = (float)(X - X0) / (X1 - X0);
-            uint32_t c = px[Y * PAGE_TW + X];
-            px[Y * PAGE_TW + X] = (uint32_t)lroundf((c >> 24) * t * t) << 24 | (c & 0xFFFFFF);
+            uint32_t c = px[Y * PX_TW + X];
+            px[Y * PX_TW + X] = (uint32_t)lroundf((c >> 24) * t * t) << 24 | (c & 0xFFFFFF);
         }
 }
 
@@ -1570,7 +1995,7 @@ static void page_text_sh(uint32_t *px, uint8_t *m, const char *t, float x, float
         maxw = 4096;
     s_text_wide = s_sh_wide > 0 ? s_sh_wide : s_plates_options ? 1.0f : 1.06f;
     /* (the shadow from the letters' own mask, d to the nearest texel: the letters rasterized once, not twice) */
-    s_text_shadow = (int)lroundf(d * ((float)PAGE_TW / PAGE_W));
+    s_text_shadow = (int)lroundf(d * ((float)PX_TW / PAGE_W));
     page_text_fit(px, m, t, x, base, size, rgb, align, maxw / s_text_wide);
     s_text_shadow = 0;
     s_text_wide = 1.0f;
@@ -1580,7 +2005,7 @@ static void page_text_sh(uint32_t *px, uint8_t *m, const char *t, float x, float
 static int page_text_wrap(uint32_t *px, uint8_t *m, const char *t, float x, float y, float w, float size,
                            float line, int lines)
 {
-    const float k = (float)PAGE_TW / PAGE_W;
+    const float k = (float)PX_TW / PAGE_W;
     char buf[256];
     int n = 0;
     while (*t && n < lines) {
@@ -1737,7 +2162,7 @@ static void draw_controls(uint32_t *px, uint8_t *m, int focused, int row)
             const float nx = g->name_x + (sel ? SEL_DX : 0);
             float nw = 260;
             if (sel && v[0] && r != CTL_MOUSE) {       /* (made smaller before it runs into the value's "<") */
-                const float k = (float)PAGE_TW / PAGE_W, gap = s_plates_options ? 8 : MU(10);
+                const float k = (float)PX_TW / PAGE_W, gap = s_plates_options ? 8 : MU(10);
                 const float vw = text_width(&s_font_body, v, g->small * k, 1.0f) * 1.06f / k;
                 const float aw = text_width(&s_font_body, "<>", g->small * k, 1.0f) * 1.06f / k;
                 nw = vx - vw - aw - 3 * gap - (s_plates_options ? 14 : MU(14)) - nx;
@@ -1753,7 +2178,7 @@ static void draw_controls(uint32_t *px, uint8_t *m, int focused, int row)
             } else if (v[0] && !sel) {
                 page_text_sh(px, m, v, vx, base, g->small, 0xC8C8D0, 2, s_plates_options ? 0 : MU(150));
             } else if (v[0]) {                         /* (Left / Right change it: arrows clear of the value) */
-                const float k = (float)PAGE_TW / PAGE_W, gap = s_plates_options ? 8 : MU(10);
+                const float k = (float)PX_TW / PAGE_W, gap = s_plates_options ? 8 : MU(10);
                 const float vw = text_width(&s_font_body, v, g->small * k, 1.0f) * 1.06f / k;
                 const float aw = text_width(&s_font_body, ">", g->small * k, 1.0f) * 1.06f / k;
                 const float vc = vx - aw - gap - vw / 2;   /* the value's middle: its right arrow at vx */
@@ -1782,7 +2207,7 @@ static void draw_controls(uint32_t *px, uint8_t *m, int focused, int row)
                 page_fill(px, cx - w / 2, cy0, w, ch, on ? 0x8A7A52 : 0x14141C, on ? 0.9f : 0.7f, on ? 0.9f : 0.7f);
             else
                 page_fill(px, cx - w / 2, cy0, w, ch, on ? 0x6E64DC : 0x14141C, on ? 0.9f : 0.55f, on ? 0.9f : 0.55f);
-            const float k = (float)PAGE_TW / PAGE_W, iy0 = (cy0 + g->row_h * 0.07f) * k, iy1 = (cy0 + ch - g->row_h * 0.07f) * k;
+            const float k = (float)PX_TW / PAGE_W, iy0 = (cy0 + g->row_h * 0.07f) * k, iy1 = (cy0 + ch - g->row_h * 0.07f) * k;
             const float iw = (iy1 - iy0) / k * 0.5f;   /* a picture's half width, as tall as the cell's inside */
             int in = ngb_bind_get(r, c), set = ngb_pad_set_pad();
             float at[4];
@@ -1792,23 +2217,23 @@ static void draw_controls(uint32_t *px, uint8_t *m, int focused, int row)
                 int second = fixed ? -1 : BIND_PAD_SECOND(in);
                 int first = fixed ? (r >= A_CAM_UP ? P_COUNT + 1 : P_COUNT) : (in & 0xFF);
                 if (second >= 0) {                     /* two together */
-                    picture_icon(px, PAGE_TW, PAGE_TH, (cx - 2 * iw - 2) * k, iy0, (cx - 2) * k, iy1,
+                    picture_icon(px, PX_TW, PX_TH, (cx - 2 * iw - 2) * k, iy0, (cx - 2) * k, iy1,
                                  ngb_pad_picture_p(set, first), at);
-                    picture_icon(px, PAGE_TW, PAGE_TH, (cx + 2) * k, iy0, (cx + 2 * iw + 2) * k, iy1,
+                    picture_icon(px, PX_TW, PX_TH, (cx + 2) * k, iy0, (cx + 2 * iw + 2) * k, iy1,
                                  ngb_pad_picture_p(set, second), at);
                 } else {
-                    picture_icon(px, PAGE_TW, PAGE_TH, (cx - iw) * k, iy0, (cx + iw) * k, iy1,
+                    picture_icon(px, PX_TW, PX_TH, (cx - iw) * k, iy0, (cx + iw) * k, iy1,
                                  ngb_pad_picture_p(set, first), at);
                 }
                 continue;
             } else if (c < 2 && in) {                  /* a key or mouse button: its keycap, as play's prompts */
-                key_icon(px, PAGE_TW, PAGE_TH, (cx - w / 2 + 3) * k, iy0, (cx + w / 2 - 3) * k, iy1, in);
+                key_icon(px, PX_TW, PX_TH, (cx - w / 2 + 3) * k, iy0, (cx + w / 2 - 3) * k, iy1, in);
                 continue;
             } else if (combo) {                        /* the game's own two buttons, dimmer (none bound here) */
                 int wr = ngb_bind_pad_combo_slot(r) == 8;   /* Wind Run's X + A, else Ninpo's Y + B */
-                picture_icon(px, PAGE_TW, PAGE_TH, (cx - 2 * iw - 2) * k, iy0, (cx - 2) * k, iy1,
+                picture_icon(px, PX_TW, PX_TH, (cx - 2 * iw - 2) * k, iy0, (cx - 2) * k, iy1,
                              ngb_pad_picture_p(set, wr ? P_X : P_Y), at);
-                picture_icon(px, PAGE_TW, PAGE_TH, (cx + 2) * k, iy0, (cx + 2 * iw + 2) * k, iy1,
+                picture_icon(px, PX_TW, PX_TH, (cx + 2) * k, iy0, (cx + 2 * iw + 2) * k, iy1,
                              ngb_pad_picture_p(set, wr ? P_A : P_B), at);
                 continue;
             } else
@@ -1868,11 +2293,11 @@ static void page_vol_bar(uint32_t *px, uint8_t *m, float vc, float base, int v, 
  * the chosen row's description low on the right */
 static void draw_page(int focused, int cat, int row)
 {
-    static uint32_t px[PAGE_TW * PAGE_TH];
-    static uint8_t m[PAGE_TW * PAGE_TH];
-    const float k = (float)PAGE_TW / PAGE_W;
-    memset(px, 0, sizeof px);
-    memset(m, 0, sizeof m);   /* (page_text clears only each line's box) */
+    static uint32_t px[PX_MAX_W * PX_MAX_H];
+    static uint8_t m[PX_MAX_W * PX_MAX_H];
+    const float k = (float)PX_TW / PAGE_W;
+    memset(px, 0, sizeof *px * PX_TW * PX_TH);
+    memset(m, 0, (size_t)PX_TW * PX_TH);   /* (page_text clears only each line's box) */
 
     const int plates = piece_ok(0) && piece(0x187) && piece(0x186);
     s_glow_on = 0;
@@ -1882,16 +2307,17 @@ static void draw_page(int focused, int cat, int row)
     #define SC_ROWS 80                                 /* (its texel rows: above the rows' plates) */
     static struct {
         int valid, key[8];
-        uint32_t px[PAGE_TW * SC_ROWS];
+        uint32_t px[PX_MAX_W * SC_ROWS * HD_MAX];
         float cat_x[CATS][2], head[2], head_cx, head_tw;
         int head_on, head_w, head_h;
     } sc;
-    int sc_key[8] = { cat, focused, s_plates_options, plates, plate_kind(), s_game_font, 0, (int)(s_cap_h * 1000) };
+    int sc_key[8] = { cat, focused, s_plates_options, plates, plate_kind(), s_game_font,
+                      s_hd << 20 | pgraph_vk_texpack_enabled() << 24, (int)(s_cap_h * 1000) };
     for (int c = 0; c < CATS; c++)
         sc_key[6] |= cat_shown(c) << c;
     sc_key[6] |= (focused && gh_ready()) << 16;
     if (sc.valid && !memcmp(sc.key, sc_key, sizeof sc_key)) {
-        memcpy(px, sc.px, sizeof sc.px);
+        memcpy(px, sc.px, sizeof *px * PX_TW * SC_ROWS * s_hd);
         memcpy(s_cat_x, sc.cat_x, sizeof s_cat_x);
         s_head[0] = sc.head[0];
         s_head[1] = sc.head[1];
@@ -1927,7 +2353,7 @@ static void draw_page(int focused, int cat, int row)
      * cell: the cells run on past it.) */
     float ink = 0;
     {
-        static uint8_t im[1024 * 96];
+        static uint8_t im[1024 * 96];   /* (at High too: a name is some 500 texels) */
         int last = -1;
         for (int c = 0; c < CATS; c++)
             if (cat_shown(c))
@@ -1957,7 +2383,7 @@ static void draw_page(int focused, int cat, int row)
         page_fill(px, MX(STRIP_X0M), MY(STRIP_YM + 4), sx1 - MX(STRIP_X0M), MU(24), 0x14141C, 0.8f, 0.8f);
     const int strip_h = AN_STRIP_Y1 - AN_STRIP_Y0;
     if (strip_h > 0 && strip_h <= AN_STRIP_MAX_H)
-        memcpy(s_strip_bare, px + (size_t)AN_STRIP_Y0 * PAGE_TW, sizeof *px * PAGE_TW * (size_t)strip_h);
+        memcpy(s_strip_bare, px + (size_t)AN_STRIP_Y0 * s_hd * PX_TW, sizeof *px * PX_TW * (size_t)strip_h * s_hd);
     s_strip_bare_gen++;
     /* (the baseline: the game's letters' cells from 125.5 down, their capitals' foot that far in) */
     const float sbase = s_game_font && s_cap_h > 0 ? MY(125.5f + (s_cap_top + s_cap_h) * fs * 0.66f * PG_S / s_cap_h)
@@ -1973,30 +2399,31 @@ static void draw_page(int focused, int cat, int row)
         if (on && focused && gh_ready()) {             /* glowing, its own sprites (s_head) */
             /* (measured on the game's Weapon page: the haze about 20 of the menu's units past the letters, the
              *  strip's height; the letters squeezed as the others) */
-            const int pad = (int)(MU(22) * k), bh = (int)(MU(32) * k), ascent = (int)(MU(21) * k);
+            const float k1 = (float)PAGE_TW / PAGE_W;   /* (whole texels of the page's: as placed at Original) */
+            const int pad = (int)(MU(22) * k1) * s_hd, bh = (int)(MU(32) * k1) * s_hd, ascent = (int)(MU(21) * k1) * s_hd;
             const float tw = text_width(&s_font_body, s_cat_name[c], fs * k, STRIP_SX);
-            const int bw = (int)tw + 2 * pad < GH_TW ? (int)tw + 2 * pad : GH_TW;
-            static uint8_t gm[GH_TW * 128];
+            const int gw = GH_TW * s_hd, bw = (int)tw + 2 * pad < gw ? (int)tw + 2 * pad : gw;
+            static uint8_t gm[GH_TW * HD_MAX * 128 * HD_MAX];
             memset(gm, 0, sizeof gm);
-            draw_text(gm, GH_TW, 128, &s_font_body, s_cat_name[c], fs * k, STRIP_SX, (float)pad, (float)ascent);
+            draw_text(gm, gw, 128 * s_hd, &s_font_body, s_cat_name[c], fs * k, STRIP_SX, (float)pad, (float)ascent);
             memset(s_gh_px, 0, sizeof s_gh_px);
             for (int y = 0; y < bh; y++)
                 for (int X = 0; X < bw; X++) {
-                    const int i = y * GH_TW + X;
+                    const int i = y * gw + X, e = s_hd;
                     const float core = gm[i] / 255.0f;
                     if (core > 0) {                    /* (the letters, over a thin dark edge as the page's) */
                         const uint32_t col = 0xFFFFFF;
-                        s_gh_px[(128 + y) * GH_TW + X] = (uint32_t)lroundf(core * 255) << 24 | col;
-                    } else if (y > 0 && X > 0 && gm[i - GH_TW - 1]) {
-                        s_gh_px[(128 + y) * GH_TW + X] = (uint32_t)lroundf(gm[i - GH_TW - 1] * 0.6f) << 24;
+                        s_gh_px[(128 * e + y) * gw + X] = (uint32_t)lroundf(core * 255) << 24 | col;
+                    } else if (y >= e && X >= e && gm[i - e * gw - e]) {
+                        s_gh_px[(128 * e + y) * gw + X] = (uint32_t)lroundf(gm[i - e * gw - e] * 0.6f) << 24;
                     }
                 }
             s_head[0] = x - pad / k;
             s_head_cx = x + tw / k / 2;
             s_head_tw = tw / k;
             s_head[1] = sbase - ascent / k;
-            s_head_w = bw;
-            s_head_h = bh;
+            s_head_w = bw / s_hd;                      /* (its place and size: the page's texels) */
+            s_head_h = bh / s_hd;
             s_head_on = 1;
             gh_upload();
         } else {
@@ -2012,7 +2439,7 @@ static void draw_page(int focused, int cat, int row)
         x += w + gap;
     }
 
-    memcpy(sc.px, px, sizeof sc.px);
+    memcpy(sc.px, px, sizeof *px * PX_TW * SC_ROWS * s_hd);
     memcpy(sc.key, sc_key, sizeof sc_key);
     memcpy(sc.cat_x, s_cat_x, sizeof s_cat_x);
     sc.head[0] = s_head[0];
@@ -2057,7 +2484,7 @@ strip_done:
             page_fill(px, MX(L_X0), y + 2, MX(SET_X1M) - MX(L_X0), MU(L_PITCH) - 4, 0x6E64DC, 0.85f, 0.05f);
         value_text(set, val, sizeof val);
         if (set == S_MONITOR) {                        /* (a long name cut, "..." ending it, not made smaller) */
-            const float k = (float)PAGE_TW / PAGE_W;
+            const float k = (float)PX_TW / PAGE_W;
             size_t n = strlen(val);
             while (n > 3 && text_width(&s_font_body, val, L_TEXT * 0.92f * k, 1.0f) * 1.06f / k > MU(SET_VAL_W)) {
                 if (!strcmp(val + n - 3, "..."))
@@ -2075,7 +2502,7 @@ strip_done:
         const float nx = MX(L_TEXT_X) + (sel ? SEL_DX : 0);
         float ax = 0, nw = MX(SET_VAL_XM - SET_VAL_W / 2 - 14) + (sel ? MU(12) : 0) - nx;   /* (the name's room) */
         if (sel && !IS_ACTION(set) && !IS_VOL(set) && set != S_FOV) {   /* (out past a long value) */
-            const float k = (float)PAGE_TW / PAGE_W;
+            const float k = (float)PX_TW / PAGE_W;
             float vw = text_width(&s_font_body, val, L_TEXT * 0.92f * k, 1.0f) * 1.06f / k;
             vw = vw > MU(SET_VAL_W) ? MU(SET_VAL_W) : vw;
             ax = vw / 2 + MU(12) > MU(64) ? vw / 2 + MU(12) : MU(64);
@@ -3031,27 +3458,43 @@ static int pgt_ready(void)
 static void page_upload(const uint32_t *px)
 {
     if (!pgt_ready() || !sl_ready()) {
-        upload(&s_tex[2], px);
+        upload(&s_tex[2], px);                         /* (Original: hd_follow) */
         return;
     }
-    static uint32_t last[PGT_N][PGT_W * PGT_H];
+    static uint32_t *last[PGT_N], *tile;               /* (each s_hd times the tile's size) */
     static uint8_t made[PGT_N];
-    static uint32_t tile[PGT_W * PGT_H];
+    static int hd_was = 1;
+    const int n = s_hd, W = PGT_W * n, H = PGT_H * n;
+    const size_t bytes = sizeof *px * W * H;
+    if (hd_was != n) {                                 /* (Menu Resolution changed: all of them again) */
+        hd_was = n;
+        free(tile);
+        tile = NULL;
+        for (int t = 0; t < PGT_N; t++) {
+            free(last[t]);
+            last[t] = NULL;
+            made[t] = 0;
+        }
+    }
+    if (!tile && !(tile = malloc(bytes)))
+        return;
     for (int t = 0; t < PGT_N; t++) {
         const int tx = t % PGT_C * PGT_SW - 1, ty = t / PGT_C * PGT_SH - 1;   /* (its texture's first texel's place) */
         const int x0 = tx < 0 ? 0 : tx, x1 = tx + PGT_W > PAGE_TW ? PAGE_TW : tx + PGT_W;
-        memset(tile, 0, sizeof tile);
-        for (int y = 0; y < PGT_H; y++) {
-            const int Y = ty + y;
-            if (Y >= 0 && Y < PAGE_TH)
-                memcpy(tile + y * PGT_W + (x0 - tx), px + (size_t)Y * PAGE_TW + x0, sizeof *px * (size_t)(x1 - x0));
+        memset(tile, 0, bytes);
+        for (int y = 0; y < H; y++) {
+            const int Y = ty * n + y;
+            if (Y >= 0 && Y < PX_TH)
+                memcpy(tile + y * W + (x0 - tx) * n, px + (size_t)Y * PX_TW + x0 * n, sizeof *px * (size_t)(x1 - x0) * n);
         }
-        if (made[t] && !memcmp(tile, last[t], sizeof tile))
+        if (made[t] && !memcmp(tile, last[t], bytes))
+            continue;
+        if (!last[t] && !(last[t] = malloc(bytes)))
             continue;
         int empty = 1;
-        for (int i = 0; i < PGT_W * PGT_H && empty; i++)
+        for (int i = 0; i < W * H && empty; i++)
             empty = !(tile[i] >> 24);
-        memcpy(last[t], tile, sizeof tile);
+        memcpy(last[t], tile, bytes);
         made[t] = 1;
         s_pgt_empty[t] = 1;
         /* (a tile's texture made only once it has something: the page's lower part, under the screen's foot, never
@@ -3069,7 +3512,9 @@ static void page_upload(const uint32_t *px)
         }
         s_pgt_empty[t] = (uint8_t)empty;
         if (!empty)
-            upload(&s_pgt_tex[t], last[t]);
+            upload_page(&s_pgt_tex[t], last[t]);
+        else if (n == 1)                               /* (a large picture left from High: not drawn, its memory back) */
+            ngb_texture_hd(s_pgt_tex[t].data, 0, NULL, 0, 0);
     }
 }
 
@@ -3090,27 +3535,28 @@ static int sb_ready(int rows)
     if (s_sb_gen != s_strip_bare_gen) {
         /* the strip without its words at the top; under it, a row left empty (filtered, the two did not bleed
          * into each other), the rows its words are on alone (the page's texels where they differ from it) */
-        static uint32_t px[PAGE_TW * SB_TH];
-        memset(px, 0, sizeof px);
-        memcpy(px, s_strip_bare, sizeof *px * PAGE_TW * (size_t)rows);
+        static uint32_t px[PX_MAX_W * SB_TH * HD_MAX];
+        const int n = s_hd;
+        memset(px, 0, sizeof *px * PX_TW * SB_TH * n);
+        memcpy(px, s_strip_bare, sizeof *px * PX_TW * (size_t)rows * n);
         const int y0 = AN_STRIP_Y0 > 0 ? AN_STRIP_Y0 : 0;
         int w0 = rows, w1 = 0;
         for (int y = 0; y < rows && s_anim_src.px; y++)
-            if (memcmp(s_anim_src.px + (size_t)(y0 + y) * PAGE_TW, s_strip_bare + (size_t)y * PAGE_TW, sizeof *px * PAGE_TW)) {
+            if (memcmp(s_anim_src.px + (size_t)(y0 + y) * n * PX_TW, s_strip_bare + (size_t)y * n * PX_TW, sizeof *px * PX_TW * n)) {
                 w0 = y < w0 ? y : w0;
                 w1 = y + 1;
             }
         s_sb_w0 = w0;
         s_sb_wn = w1 > w0 ? w1 - w0 : 0;
         s_sb_ok = rows + 1 + s_sb_wn <= SB_TH;
-        for (int y = 0; y < s_sb_wn && s_sb_ok; y++)
-            for (int x = 0; x < PAGE_TW; x++) {
-                const uint32_t f = s_anim_src.px[(size_t)(y0 + w0 + y) * PAGE_TW + x];
-                const uint32_t b = s_strip_bare[(size_t)(w0 + y) * PAGE_TW + x];
-                px[(size_t)(rows + 1 + y) * PAGE_TW + x] = f != b ? f : 0;
+        for (int y = 0; y < s_sb_wn * n && s_sb_ok; y++)
+            for (int x = 0; x < PX_TW; x++) {
+                const uint32_t f = s_anim_src.px[(size_t)((y0 + w0) * n + y) * PX_TW + x];
+                const uint32_t b = s_strip_bare[(size_t)(w0 * n + y) * PX_TW + x];
+                px[(size_t)((rows + 1) * n + y) * PX_TW + x] = f != b ? f : 0;
             }
         if (s_sb_ok)
-            upload(&s_sb_tex, px);
+            upload_page(&s_sb_tex, px);
         s_sb_gen = s_strip_bare_gen;
     }
     return s_sb_ok;
@@ -3334,8 +3780,22 @@ static void page_sprite(void)
     s_sl_n = 0;
 }
 
+/* Menu Resolution (setting 67), as it is set: the page drawn again when it, or at High the texture pack, changes */
+static void hd_follow(void)
+{
+    static int was = -1;
+    const int hd = ngb_pc_setting(S_MENURES) && pgt_ready() && sl_ready() ? HD_MAX : 1;
+    const int now = hd << 1 | (hd > 1 && pgraph_vk_texpack_enabled());
+    if (now == was)
+        return;
+    was = now;
+    s_hd = hd;
+    s_drawn.page = -1;
+}
+
 void pt_draw(void)
 {
+    hd_follow();
     if (!cat_shown(s_cat)) {   /* (on Cheats, now locked: the next one) */
         s_cat = CAT_CHEAT + 1;
         s_row = -1;
@@ -3465,7 +3925,10 @@ void pt_draw(void)
     }
     if (s_drawn.page != 0 || s_focus != s_drawn.focused || shown != s_drawn.row ||
         memcmp(vals, s_drawn.vals, sizeof vals)) {
+        const Uint64 t0 = SDL_GetPerformanceCounter();
         draw_page(s_focus, s_cat, s_row);
+        if (getenv("NGB_PAGE_LOG"))                    /* NGB_PAGE_LOG=1: how long each drawing of the page took */
+            fprintf(stderr, "[PAGE] %dx, %.1f ms\n", s_hd, (SDL_GetPerformanceCounter() - t0) * 1000.0 / SDL_GetPerformanceFrequency());
         if (s_cat == CAT_CTL && getenv("NGB_CTL_LOG"))   /* NGB_CTL_LOG=1: the Controls list as drawn */
             fprintf(stderr, "[CTL] row %d col %d top %d\n", s_row, s_ctl_col, s_ctl_top);
         s_drawn.page = 0;
@@ -3699,8 +4162,10 @@ static void ov_draw(void)
 {
     static uint32_t px[PAGE_TW * PAGE_TH];
     static uint8_t m[PAGE_TW * PAGE_TH];
+    const int hd = s_hd;                               /* (the pause menu's own: this one as it was) */
+    s_hd = 1;                                          /* (before anything is sized by it) */
     memset(px, 0, sizeof px);
-    memset(m, 0, sizeof m);   /* (page_text clears only each line's box) */
+    memset(m, 0, sizeof m);                            /* (page_text clears only each line's box) */
     int game = s_game_font;
     s_game_font = game_font_ready();
     for (int y = 0; y < OV_H; y++) {                   /* the panel, as the Are you sure? box */
@@ -3717,6 +4182,7 @@ static void ov_draw(void)
     draw_controls(px, m, 1, s_ov_row);
     s_plates_options = 0;
     s_game_font = game;
+    s_hd = hd;
     upload(&s_ov_tex, px);
 }
 
@@ -3904,7 +4370,7 @@ static int gh_ready(void)
 /* The glowing name drawn (s_gh_px, s_head_w x s_head_h of each half): to its texture, its two sprites' shape */
 static void gh_upload(void)
 {
-    upload(&s_gh_tex, s_gh_px);
+    upload_page(&s_gh_tex, s_gh_px);
     for (int i = 0; i < 2; i++) {
         uint32_t d = s_gh_def + i * 0x18;
         MEMF(d) = 0;
@@ -4539,10 +5005,10 @@ static int s_exit_row, s_exit_armed = -1;   /* (no longer armed: the box asks) *
 
 static void draw_exit_page(int focused, int row, int armed)
 {
-    static uint32_t px[PAGE_TW * PAGE_TH];
-    static uint8_t m[PAGE_TW * PAGE_TH];
-    memset(px, 0, sizeof px);
-    memset(m, 0, sizeof m);   /* (page_text clears only each line's box) */
+    static uint32_t px[PX_MAX_W * PX_MAX_H];
+    static uint8_t m[PX_MAX_W * PX_MAX_H];
+    memset(px, 0, sizeof *px * PX_TW * PX_TH);
+    memset(m, 0, (size_t)PX_TW * PX_TH);   /* (page_text clears only each line's box) */
     const int plates = piece_ok(0);                    /* (as the Settings page's rows: the game's list) */
     const int chosen = focused && row >= 0 && row < EXIT_ROWS ? row : -1;
     s_glow_on = 0;
@@ -4576,6 +5042,7 @@ static void draw_exit_page(int focused, int row, int armed)
 
 void pt_exit_draw(void)
 {
+    hd_follow();
     if (ngb_confirm_is_open()) {                       /* Are you sure? (over the page, without its help line) */
         if (s_drawn.page != 1 || s_drawn.row != -2) {
             draw_exit_page(1, s_exit_row, 1);

@@ -53,6 +53,49 @@ static std::shared_ptr<const PackPic> PaintMapDoors(const std::shared_ptr<const 
     return p;
 }
 
+// The port's own pages at High (src/pause_tab.c, Menu Resolution, #356): a larger picture drawn in place of a texture
+// of theirs, by its address, while the texture's first texel has the mark given with it. 0xAARRGGBB; px null: none
+// any more. From the title's thread; the renderer's reads them as it binds the texture.
+struct LargePic {
+    uint32_t mark = 0;
+    std::shared_ptr<const PackPic> pic;
+};
+static std::mutex g_large_lock;
+static std::unordered_map<uint32_t, LargePic> g_large;
+static std::atomic<int> g_large_n{0};
+
+static std::shared_ptr<const PackPic> LargeFor(const TextureDesc& d, const uint8_t* guest) {
+    if (!g_large_n.load(std::memory_order_acquire) || d.format != 0x06 || d.cube) return nullptr;   // (A8R8G8B8, swizzled)
+    std::lock_guard l(g_large_lock);
+    auto it = g_large.find(d.data & 0x0FFFFFFF);
+    if (it == g_large.end()) return nullptr;
+    uint32_t first;
+    std::memcpy(&first, guest, 4);
+    return (first & 0xFFFFFF) == it->second.mark ? it->second.pic : nullptr;
+}
+
+extern "C" void ngb_texture_hd(uint32_t data, uint32_t mark, const uint32_t* px, int w, int h) {
+    const uint32_t at = data & 0x0FFFFFFF;
+    if (!px && !g_large_n.load(std::memory_order_acquire)) return;
+    LargePic n;
+    if (px) {
+        auto p = std::make_shared<PackPic>();
+        p->ok = true;
+        p->w = uint32_t(w);
+        p->h = uint32_t(h);
+        p->opaque = false;   // (one level: made larger or as it is, hardly ever smaller)
+        p->off.push_back(0);
+        p->bytes.resize(size_t(w) * size_t(h) * 4);
+        std::memcpy(p->bytes.data(), px, p->bytes.size());   // (BGRA in memory, as the image's)
+        n.mark = mark;
+        n.pic = std::move(p);
+    }
+    std::lock_guard l(g_large_lock);
+    if (px) g_large[at] = std::move(n);
+    else g_large.erase(at);
+    g_large_n.store(int(g_large.size()), std::memory_order_release);
+}
+
 // Textures not used for a while give their memory back (#81). Each texture the game puts at a new address made
 // an image that stayed for the rest of the session, so a long one -- the game streaming area after area into
 // different memory -- filled the card's memory until an image could no longer be made and that texture was drawn
@@ -312,7 +355,15 @@ VkImageView VulkanBackend::BindTexture(const State& s, int stage, TexInfo& info,
     }
     tx.pack_id = pack_id;
     tx.map_id = map_id;
-    if (pack_candidate && !pack_failed.count(pack_id) && pgraph_vk_texpack_has(pack_id)) {
+    if (auto large = LargeFor(d, guest); large && !pack_failed.count(pack_id) && large->w <= image_max_ && large->h <= image_max_) {
+        pic = std::move(large);
+        tw = pic->w;
+        th = pic->h;
+        tx.pack = true;
+        tx.gen = 2;
+        fmt = kColorFormat;
+        levels = 1;
+    } else if (pack_candidate && !pack_failed.count(pack_id) && pgraph_vk_texpack_has(pack_id)) {
         if (!pack_loader_) {
             const char* e = std::getenv("NGB_TEXPACK_CACHE_MB");
             const size_t mb = e && std::atoi(e) > 0 ? size_t(std::atoi(e)) : 1024;

@@ -53,6 +53,7 @@ typedef struct NgbSettings {
     int hud_aspect;         /* Display > HUD Aspect: 0 stretched as the game's widescreen mode draws it, 1 its own shape (the renderer narrows only the HUD's elements: src/d3d/vk/backend.cpp, #220 #219) */
     int audio_output;       /* 0 auto (5.1 on a 5.1 or 7.1 device), 1 stereo, 2 5.1 (src/audio/dsound_hle.cpp) */
     int smooth_glow;        /* Bloom: 2 On (#248, #270), 3 Off (src/d3d/vk/glow_options.h; 0 Original and 1 Reduced by NGB_BLOOM only) */
+    int menu_high;          /* Graphics > Menu Resolution: 1 High, 0 Original (the pause menu's Settings and Exit pages, #356) */
     int texture_packs;      /* Graphics > Texture Packs: 1 On, 0 Off (#344) */
     int monitor;            /* Display > Monitor: 0 Auto (where the desktop puts the window), n the n-th display (#197) */
     int detail_under_load;  /* the game's own detail lowering when the GPU looks busy (src/d3d/d3d.c, #50, #114) */

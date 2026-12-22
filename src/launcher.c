@@ -276,6 +276,8 @@ void ngb_settings_load(NgbSettings *s)
             s->smooth_glow = 2;
         } else if (!strcmp(key, "bloom")) {   /* 2 On, 3 Off; 0 Original and 1 Reduced are On now (#270) */
             s->smooth_glow = atoi(val) == 3 ? 3 : 2;
+        } else if (!strcmp(key, "menu_resolution")) {
+            s->menu_high = !strcmp(val, "high");
         } else if (!strcmp(key, "texture_packs")) {
             s->texture_packs = atoi(val) != 0;
         } else if (!strcmp(key, "monitor")) {
@@ -362,6 +364,7 @@ void ngb_settings_save(const NgbSettings *s)
     fprintf(f, "shadow_resolution = %d\n", s->shadow_scale);
     fprintf(f, "bloom = %d\n", s->smooth_glow);   /* 2 On, 3 Off */
     fprintf(f, "texture_packs = %d\n", s->texture_packs);
+    fprintf(f, "menu_resolution = %s\n", s->menu_high ? "high" : "original");
     fprintf(f, "monitor = %d\n", s->monitor);
     fprintf(f, "detail_under_load = %d\n", s->detail_under_load);
     fprintf(f, "render_thread = %d\n", s->render_thread);

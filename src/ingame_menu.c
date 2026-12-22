@@ -9,6 +9,7 @@
  * filtering, shadow resolution) and saves the settings.
  */
 #include <SDL.h>
+#include "bindings.h"
 #include "port.h"
 #include <SDL_vulkan.h>
 #include <math.h>
@@ -166,6 +167,7 @@ static int setting_of(const NgbSettings *s, int which)
     case NGB_SET_INTERP:         return s->frame_interp;
     case NGB_SET_FRAMERATE:      return s->frame_rate;
     case NGB_SET_VFRLIMIT:       return s->vfr_fps_limit;
+    case NGB_SET_MENURES:        return s->menu_high;
     case NGB_SET_CHEATS_UNLOCKED: return s->cheats_unlocked;
     case NGB_SET_SHURIKEN:       return s->shuriken_icon;
     case NGB_SET_FOV:            return s->fov;
@@ -204,6 +206,8 @@ int ngb_pc_setting(int which)
     if (which == NGB_SET_ALLWEAP || which == NGB_SET_ALLARM ||
         which == NGB_SET_ALLSCROLL || which == NGB_SET_ONEHIT)
         return ngb_cheat(which == NGB_SET_ALLWEAP ? 6 : which - NGB_SET_ALLARM + 7);
+    if (which == NGB_SET_BUTTONRES)        /* (the Controls page's own row, kept in controls.ini) */
+        return ngb_bind_prompt_high();
     if (which == NGB_SET_AUTOGUARD)
         return ngb_cheat(10);
     if (which == NGB_SET_INSTANT)
@@ -230,6 +234,8 @@ int ngb_pc_setting_default(int which)
 {
     if (which >= NGB_SET_MUSICVOL && which <= NGB_SET_VOICEVOL)
         return ngb_volume_default(which - NGB_SET_MUSICVOL);
+    if (which == NGB_SET_BUTTONRES)
+        return 0;
     if ((which >= NGB_SET_HEALTH && which <= NGB_SET_EXTRACOST) ||
         which == NGB_SET_INFITEMS || which == NGB_SET_INFAMMO ||
         (which >= NGB_SET_MISSIONS && which <= NGB_SET_MOVIES) ||
@@ -260,6 +266,11 @@ void ngb_pc_set_setting(int which, int value)
 {
     if (which >= NGB_SET_MUSICVOL && which <= NGB_SET_VOICEVOL) {
         ngb_volume_set(which - NGB_SET_MUSICVOL, value);
+        return;
+    }
+    if (which == NGB_SET_BUTTONRES) {
+        if (!value != !ngb_bind_prompt_high())
+            ngb_bind_step_prompt_high();
         return;
     }
     if ((which >= NGB_SET_HEALTH && which <= NGB_SET_ESSENCE) || which == NGB_SET_SCARABS ||
@@ -323,6 +334,7 @@ void ngb_pc_set_setting(int which, int value)
         if (s_running.frame_rate)
             s_running.frame_interp = 0;
         break;
+    case NGB_SET_MENURES: s_running.menu_high = !!value; break;
     case NGB_SET_VFRLIMIT: s_running.vfr_fps_limit = !!value; break;
     case NGB_SET_CHEATS_UNLOCKED: s_running.cheats_unlocked = !!value; break;
     case NGB_SET_SHURIKEN: s_running.shuriken_icon = !!value; break;
