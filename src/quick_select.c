@@ -899,24 +899,34 @@ static int bow_held(void)
     uint16_t motion = MEM16(0x4B4E50 + 0x2788);   /* Ryu's motion */
     return motion >= 1311 && motion <= 1313;
 }
-/* A Ninpo's charge, as NG2's: no menu during Ninpo cast animations. Ryu's motions (+0x2788, the Ninpo's own
- * set, 17500-17517, loaded with whichever is equipped), and where each charge ends:
- *   1500        Inferno Ninpo cast (99 frames), released in 1501
- *   1504        Ice Storm Ninpo cast (210 frames): the charge to frame 160
- *   1516        Inazuma Ninpo cast (260 frames): the charge to frame 176
- *   1502        Fire Wheels cast (56 frames), short enough to be any attack
- * Frames 160 and 176 are where the motions' records (ryu.mtn section 2) start the hands' effects (op 35), the release;
- * 1501's own is at 111, 11 frames into it. The game's frame of the motion is a u16 at +0x1E0 of Ryu's character data
- * (0x4968B0 + 0xDD0 per slot, his slot at +0x27F0), from 1 as the records'. */
+/* A Ninpo's charge, as NG2's: no menu during Ninpo cast animations. Ryu's motions (+0x2788; ryu.chr's actions 722-727
+ * at level 1, 728-732 at level 2, 733-737 at level 3; the Ninpo's own set, 17500-17517, loaded with whichever is
+ * equipped, levels 1 and 2 sharing its motions), and where each charge ends:
+ *                         level 1   level 2   level 3
+ *   Inferno               1500      1520      1510      the whole motion (99, 99, 163 frames), released in the next
+ *   Ice Storm             1504      1524      1514      the charge to frame 160, 160, 221
+ *   Inazuma               1506      1526      1516      the charge to frame 113, 114, 176
+ *   Fire Wheels           1502      -         -         (56 frames) short enough to be any attack
+ * The frames are where the motions' records (ryu.mtn section 2) start the hands' effects (op 35), the release;
+ * Inferno's own are 11 frames into the next motion (1501, 1521, 1511). The game's frame of the motion is a u16 at
+ * +0x1E0 of Ryu's character data (0x4968B0 + 0xDD0 per slot, his slot at +0x27F0), from 1 as the records'. */
 static int ninpo_cast(void)
 {
+    static const struct { uint16_t motion, release; } charges[] = {
+        { 1500, 0 }, { 1520, 0 }, { 1510, 0 },        /* Inferno: the whole motion */
+        { 1504, 160 }, { 1524, 160 }, { 1514, 221 },  /* Ice Storm */
+        { 1506, 113 }, { 1526, 114 }, { 1516, 176 },  /* Inazuma */
+    };
     uint16_t motion = MEM16(0x4B4E50 + 0x2788);   /* Ryu's motion */
-    if (motion == 1500)
-        return 1;
-    if (motion != 1504 && motion != 1516)
-        return 0;
-    uint16_t frame = MEM16(0x4968B0 + 0xDD0u * MEM8(0x4B4E50 + 0x27F0) + 0x1E0);
-    return frame < (motion == 1504 ? 160 : 176);
+    for (size_t i = 0; i < sizeof charges / sizeof charges[0]; i++)
+        if (charges[i].motion == motion)
+        {
+            if (!charges[i].release)
+                return 1;
+            uint16_t frame = MEM16(0x4968B0 + 0xDD0u * MEM8(0x4B4E50 + 0x27F0) + 0x1E0);
+            return frame < charges[i].release;
+        }
+    return 0;
 }
 /* Whether a scene has Ryu out of the player's hands. The game's flag for it is 0xD6A10A, 0 while he is not the
  * player's (the scripts' 82.10C takes him, 82.10A gives him back, src/warp.c), but some attacks clear it too
