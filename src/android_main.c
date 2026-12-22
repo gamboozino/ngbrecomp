@@ -23,7 +23,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
+#include <sys/system_properties.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -43,14 +45,30 @@ static int s_log_pipe[2];
  * (ngb_frame_tick) reports the time since the last; the threads are the process's, renamed every few seconds
  * as they come and go. Some phones refuse a session of them all (37 to 50 threads; the MediaTek and Xiaomi phones of
  * #155 #159, whose frame rate then sagged whenever the screen was not touched -- a touch raises the clocks for a
- * moment): then the eight busiest, by the CPU time each has used, picked again as they are renamed. NGB_PERF_HINT=0
- * leaves it out (comparing). */
+ * moment): then the eight busiest, by the CPU time each has used, picked again as they are renamed. On MediaTek's
+ * chips the eight from the start: their power service keeps the threads named in a list of fixed size, and 46 overran
+ * it, the service dying of it (#362, an MT6897). NGB_PERF_HINT=0 leaves it out (comparing). */
 typedef struct APerformanceHintManager APerformanceHintManager;
 typedef struct APerformanceHintSession APerformanceHintSession;
 static APerformanceHintSession *s_hint;
 static int s_hint_few;   /* the session holds the busiest threads only */
 static int (*s_hint_report)(APerformanceHintSession *, int64_t);
 static int (*s_hint_threads)(APerformanceHintSession *, const pid_t *, size_t);
+
+/* A MediaTek chip: the SoC's maker (Android 12 and later), or a board or hardware named for one (mt6897, mtk...;
+ * "mt" then a digit, so a device codename that merely starts with "mt" is not taken for one) */
+static int mediatek(void)
+{
+    static const char *const prop[] = { "ro.soc.manufacturer", "ro.board.platform", "ro.hardware" };
+    for (size_t i = 0; i < sizeof prop / sizeof *prop; i++) {
+        char v[PROP_VALUE_MAX] = "";
+        __system_property_get(prop[i], v);
+        if (!strncasecmp(v, "mediatek", 8) || !strncasecmp(v, "mtk", 3) ||
+            (!strncasecmp(v, "mt", 2) && v[2] >= '0' && v[2] <= '9'))
+            return 1;
+    }
+    return 0;
+}
 
 static size_t own_threads(pid_t *tids, size_t max)
 {
@@ -194,20 +212,25 @@ void ngb_android_frame(void)
         int64_t (*rate)(APerformanceHintManager *) = lib ? dlsym(lib, "APerformanceHint_getPreferredUpdateRateNanos") : NULL;
         APerformanceHintManager *m = get && !(off && *off == '0') ? get() : NULL;
         pid_t tids[256];
-        size_t n = own_threads(tids, 256);
-        s_hint = m && create && s_hint_report ? create(m, (const int32_t *)tids, n, 16666667) : NULL;
+        size_t n = 0;
+        int mtk = mediatek();
+        if (m && create && s_hint_report && !mtk) {
+            n = own_threads(tids, 256);
+            s_hint = create(m, (const int32_t *)tids, n, 16666667);
+        }
         if (!s_hint && m && create && s_hint_report) {
             n = busiest_threads(tids, 8);
             s_hint = create(m, (const int32_t *)tids, n, 16666667);
             s_hint_few = s_hint != NULL;
         }
         if (s_hint)
-            fprintf(stderr, "[ANDROID] performance hints: on (%zu %sthreads)\n", n, s_hint_few ? "busiest " : "");
+            fprintf(stderr, "[ANDROID] performance hints: on (%zu %sthreads%s)\n", n, s_hint_few ? "busiest " : "",
+                    mtk ? ", MediaTek: not all" : "");
         else
-            fprintf(stderr, "[ANDROID] performance hints: not available (%s; Android API %d)\n",
+            fprintf(stderr, "[ANDROID] performance hints: not available (%s; Android API %d%s)\n",
                     off && *off == '0' ? "NGB_PERF_HINT=0" : !get ? "no such call" : !m ? "no manager"
                     : rate && rate(m) < 0 ? "not supported by this phone" : "a session refused",
-                    android_get_device_api_level());
+                    android_get_device_api_level(), mtk ? ", MediaTek" : "");
         renamed = t;
     }
     if (s_hint && last)
