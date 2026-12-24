@@ -1191,6 +1191,12 @@ int main(int argc, char **argv)
         if (ngb_portable_base(dir, sizeof dir))
             env_file(dir);
     }
+    for (int i = 1; i < argc; i++)
+        if (!strcmp(argv[i], "--prepare")) {   /* the setup without a window (src/prepare.c), before the log takes its output */
+            char save[4096];
+            save_dir_path(save, sizeof save);
+            return ngb_prepare_main(argc, argv, save);
+        }
 #if !defined(_WIN32) && !defined(__ANDROID__)   /* (Android: src/android_main.c sends it to log.txt and logcat) */
     /* No terminal and no file of the player's own (the Mac's Finder, Steam on Linux -- a Steam Deck in Game
      * Mode): the output to log.txt in the save folder, as on Windows, or a start that fails there leaves
@@ -1255,6 +1261,14 @@ int main(int argc, char **argv)
             memmove(&argv[i], &argv[i + 1], (size_t)(argc - i) * sizeof *argv);
             argc--;
             i--;
+        }
+    /* --game <path> or --game=<path>: the same as the path alone */
+    for (int i = 1; i < argc; i++)
+        if (!strcmp(argv[i], "--game") && i + 1 < argc) {
+            memmove(&argv[i], &argv[i + 1], (size_t)(argc - i) * sizeof *argv);
+            argc--;
+        } else if (!strncmp(argv[i], "--game=", 7)) {
+            argv[i] += 7;
         }
 #if defined(NGB_NV2A_VK)
     {
