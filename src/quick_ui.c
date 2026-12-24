@@ -397,6 +397,19 @@ int ngb_quick_frozen(void)
     return freeze;
 }
 
+/* Whether the game's pad reads as let go: the menu frozen, but not through a weapon's load (ngb_quick_hold). The pad is
+ * read again there, less the menu's own buttons (ngb_quick_controls_active), so that a guard held all along is down
+ * when the pause ends (src/quick_select.c pause_menu, #124): read as let go until the menu closed, it dropped for a
+ * frame, and nearby essence flew to Ryu. */
+int ngb_quick_mutes_pad(void)
+{
+    if (!ngb_quick_frozen()) return 0;
+    SDL_AtomicLock(&s_lock);
+    int hold = s_hold;
+    SDL_AtomicUnlock(&s_lock);
+    return !hold;
+}
+
 int ngb_quick_take_command(uint16_t *item, int *category)
 {
     SDL_AtomicLock(&s_lock);

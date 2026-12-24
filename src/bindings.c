@@ -24,6 +24,7 @@
 
 int ngb_quick_controls_active(void);
 int ngb_quick_frozen(void);
+int ngb_quick_mutes_pad(void);
 int ngb_menu_up(void);   /* src/menu_mouse.c */
 int ngb_menu_up_controls(void);
 int ngb_ut_charging(void);       /* src/ut_charge.c: Ryu's charging action now */
@@ -961,7 +962,7 @@ int ngb_look_now(short *x, short *y)
 void ngb_bind_play_state(const Uint8 *k, Uint32 mouse, XBOX_INPUT_STATE *st, int look_x, int look_y)
 {
     ensure();
-    if (ngb_quick_frozen()) {
+    if (ngb_quick_mutes_pad()) {
         memset(&st->Gamepad, 0, sizeof st->Gamepad);
         return;
     }
@@ -1144,7 +1145,7 @@ static void bow_aim_entry(XBOX_INPUT_STATE *st)
 
 void xbox_pad_remap(XBOX_INPUT_STATE *st, DWORD port)
 {
-    if (ngb_quick_frozen()) {
+    if (ngb_quick_mutes_pad()) {
         memset(&st->Gamepad, 0, sizeof st->Gamepad);
         hold_back_reset(port);
         return;
