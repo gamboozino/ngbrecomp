@@ -255,7 +255,8 @@ void VulkanBackend::Present(const Surface& front) {
     }
     if (ngb_trace_request && !trace_) {   // F7: start recording
         ngb_trace_request = 0;
-        const char* home = ngb_home();
+        const char* home = std::getenv("NGB_CAPTURE_DIR");   // (under a launcher, src/main.c)
+        if (!home || !*home) home = ngb_home();
         for (int n = 1; n < 1000 && !trace_; n++) {
             trace_dir_ = std::string(home ? home : ".") + "/ngb-trace-" + std::to_string(n);
             if (ngb_mkdir(trace_dir_.c_str()) == 0) trace_ = std::fopen((trace_dir_ + "/draws.txt").c_str(), "w");

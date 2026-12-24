@@ -1081,6 +1081,34 @@ static DWORD WINAPI mem_trace_thread(LPVOID arg)
 }
 #endif
 
+/* Started by RecompLauncher, which names one folder for all a game writes (RECOMPLAUNCHER_DATA): as portable mode,
+ * in a "userdata" folder there, with the shader cache and the logs beside it, the F7 and F9 recordings there too,
+ * and no icon files in the desktop's folders. It wins over portable.txt; each location set explicitly still wins. */
+static bool launcher_init(void)
+{
+    const char *root = getenv("RECOMPLAUNCHER_DATA");
+    char dir[4200];
+
+    if (!root || !*root)
+        return false;
+    set_default("NGB_PORTABLE", "1");   /* (the setup does not offer portable mode: src/install.c) */
+    set_default("NGB_NO_ICON", "1");
+    set_default("NGB_CAPTURE_DIR", root);
+    snprintf(dir, sizeof dir, "%s/userdata", root);
+    ngb_mkdir(dir);
+    set_default("NGB_SAVE_DIR", dir);
+    set_default("NGB_CONFIG_DIR", dir);
+    snprintf(dir, sizeof dir, "%s/logs", root);
+    ngb_mkdir(dir);
+    set_default("NGB_LOG_DIR", dir);
+    snprintf(dir, sizeof dir, "%s/cache", root);
+    ngb_mkdir(dir);
+    snprintf(dir, sizeof dir, "%s/cache/shaders", root);
+    ngb_mkdir(dir);
+    set_default("NV2A_SHADER_CACHE", dir);
+    return true;
+}
+
 /* Portable mode (issue #4): a file named portable.txt beside the program -- beside the AppImage on
  * Linux -- keeps everything in a "userdata" folder there instead of the user's profile: the installed
  * game and the console's drive (about 11 GB), saves, settings, the shader cache and the log. Each
@@ -1153,7 +1181,8 @@ static void env_file(const char *dir)
 
 int main(int argc, char **argv)
 {
-    portable_init();   /* before anything picks a folder (the log's, first) */
+    if (!launcher_init())
+        portable_init();   /* before anything picks a folder (the log's, first) */
     { extern void ngb_app_id_setup(void); ngb_app_id_setup(); }   /* src/app_icon.c: before SDL's video starts */
     {   /* (before the log, so its options take: NGB_HANG_DUMP and the rest) */
         char dir[4096];
@@ -1169,10 +1198,10 @@ int main(int argc, char **argv)
     struct stat out_st;
     bool to_file = fstat(STDOUT_FILENO, &out_st) == 0 && S_ISREG(out_st.st_mode);
     if (!getenv("NGB_TEST_HIDDEN") && !isatty(STDOUT_FILENO) && !to_file) {
-        char log[4200];
-        save_dir_path(log, sizeof log - 16);
-        ngb_mkdir(log);
-        strcat(log, "/log.txt");
+        char log[4200], dir[4096];
+        save_dir_path(dir, sizeof dir);
+        ngb_mkdir(dir);
+        ngb_log_path(log, sizeof log, dir, "log.txt");
         if (freopen(log, "w", stdout)) {
             dup2(fileno(stdout), STDERR_FILENO);
             setvbuf(stdout, NULL, _IOLBF, 0);
@@ -1190,10 +1219,10 @@ int main(int argc, char **argv)
         freopen("CONOUT$", "w", stdout);
         freopen("CONOUT$", "w", stderr);
     } else {
-        char log[4096];
-        save_dir_path(log, sizeof log - 8);
-        ngb_mkdir(log);
-        strcat(log, "/log.txt");
+        char log[4200], dir[4096];
+        save_dir_path(dir, sizeof dir);
+        ngb_mkdir(dir);
+        ngb_log_path(log, sizeof log, dir, "log.txt");
         FILE *f = fopen(log, "w");      /* emptied, then both append */
         if (f) {
             fclose(f);

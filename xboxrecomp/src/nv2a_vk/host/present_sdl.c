@@ -2228,7 +2228,9 @@ static void capture_display(PGRAPHState *pg)
     static char f9_prefix[4096];
     if (__atomic_load_n(&s_f9_frames, __ATOMIC_ACQUIRE) > 0) {
         if (!f9_prefix[0]) {
-            const char *home = getenv("HOME");
+            const char *home = getenv("NGB_CAPTURE_DIR");   /* (under a launcher) */
+            if (!home || !*home)
+                home = getenv("HOME");
             snprintf(f9_prefix, sizeof f9_prefix, "%s/ngb-frames", home ? home : ".");
             g_mkdir_with_parents(f9_prefix, 0755);
             strncat(f9_prefix, "/f", sizeof f9_prefix - strlen(f9_prefix) - 1);
