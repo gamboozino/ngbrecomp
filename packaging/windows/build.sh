@@ -67,6 +67,7 @@ python3 "$here/dlldeps.py" "$bin/llvm-objdump" "$pkg/NinjaGaidenBlack.exe" \
     while read -r dll; do cp "$dll" "$pkg/"; done
 # SDL3.dll, which sdl2-compat's SDL2.dll loads at run time (LoadLibrary): not an import dlldeps sees.
 cp "$deps/sysroot/clang64/bin/SDL3.dll" "$pkg/"
+cp "$repo/recomplauncher.json" "$pkg/"   # how RecompLauncher sets the game up: beside the program
 cp "$repo/packaging/d3d-seed.bin" "$pkg/share/NinjaGaidenBlack/"
 cp "$repo/packaging/shader-seed/states.bin" "$repo/packaging/shader-seed/pipelines.bin" \
    "$pkg/share/NinjaGaidenBlack/shader-seed/"
