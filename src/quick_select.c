@@ -163,6 +163,9 @@ static int can_pause(void) { return regular_play() && (s_pause || (call(sub_0016
 static void pause_menu(int pause)
 {
     if (pause == s_pause) return;
+    int guard = 0;   /* (held, as the game has it: said below, #379) */
+    for (unsigned i = 0; i < 5; i++)
+        guard |= (MEM32(0xD219A0 + i * 0x78u) & guard_bits() << 8) != 0;
     /* The main game loop observes this counter and suspends its gameplay
      * task group. Rendering, input polling and music continue on their usual
      * schedule. Never wait inside the gameplay task to hold the picture. */
@@ -188,7 +191,7 @@ static void pause_menu(int pause)
         if (MEM8(0xDB5A68)) MEM8(0xDB5A68)--;
     }
     s_pause = pause;
-    fprintf(stderr, "[QUICK] pause=%d depth=%u\n", pause, MEM8(0xDB5A68));
+    fprintf(stderr, "[QUICK] pause=%d depth=%u guard=%d\n", pause, MEM8(0xDB5A68), guard);
 }
 static void picture(NgbQuickEntry *e)
 {

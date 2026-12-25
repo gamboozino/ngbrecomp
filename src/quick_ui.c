@@ -403,11 +403,11 @@ int ngb_quick_frozen(void)
  * frame, and nearby essence flew to Ryu. */
 int ngb_quick_mutes_pad(void)
 {
-    if (!ngb_quick_frozen()) return 0;
-    SDL_AtomicLock(&s_lock);
-    int hold = s_hold;
+    if (!ngb_pc_setting(20)) return 0;
+    SDL_AtomicLock(&s_lock);   /* (as ngb_quick_frozen, but in one go: the menu closing between two reads muted one more) */
+    int mute = s_open && !s_hold && s_menu.ready && s_menu.views[s_menu.category - 1].freeze;
     SDL_AtomicUnlock(&s_lock);
-    return !hold;
+    return mute;
 }
 
 int ngb_quick_take_command(uint16_t *item, int *category)
