@@ -11,8 +11,6 @@ Vulkan renderer, which takes over the game's Direct3D calls instead of emulating
 plays at a steady 60 fps on modest hardware (including the Steam Deck) and adds PC options: higher
 resolutions, widescreen and ultrawide, keyboard and mouse, rebindable controls and more.
 
-<a href="https://recomplauncher.com/game/ngbrecomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
-
 **You need your own copy of the game.** This project contains none of the game's data (graphics,
 sound, movies, text): on first start it asks for your disc image and installs the game from it. It is made for the **retail USA
 release** (NTSC-U, title ID `5443000D`) and checks for it.
@@ -203,7 +201,9 @@ is not the right one. A folder of extracted files is copied, not used where it i
 **RecompLauncher:** started by it, the game keeps everything in the one folder the launcher gives it
 (`RECOMPLAUNCHER_DATA`): the installed game, saves, settings and `mods` in `userdata`, the shader cache in `cache`,
 the logs in `logs`, and the F7 and F9 recordings (`ngb-trace-<n>`, `ngb-frames`) beside them. This wins over
-portable mode, and no icon files are written.
+portable mode, and no icon files are written. Nothing is moved there from where the game kept it before: to go on
+with older saves and settings, copy `UserData`, `TitleData`, `settings.ini` and `controls.ini` from the old folder (the
+table above; portable: the `userdata` folder beside the program) into that `userdata` before the first start.
 
 ### Mods
 
