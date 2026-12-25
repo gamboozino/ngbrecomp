@@ -1,13 +1,14 @@
 /*
  * intercept.c -- Intercept, the Hurricane Pack's guard counter, back (Gameplay > Intercept, #109).
  *
- * Hurricane Pack 1 gave Ryu the Intercept: guard tapped just as an attack lands, the attack is turned
+ * Hurricane Pack 1 gave Ryu the Intercept: guard raised just before an attack lands, the attack is turned
  * aside, and an instant charged attack can follow. Black kept its Technique scroll, Ryu's move for it and
  * the karma it pays on Very Hard and Master Ninja, and dropped one instruction: in sub_0001ACD0, which
- * turns the pad into Ryu's next action (bl), a guard press (5) with an attack about to land
- * (sub_0003E400) and guard pressed this frame (sub_0001B940, button 3, 1 frame) but not the 14 before it
- * (0x0E) -- a tap, not a held guard -- was followed by `bl = 0x0D`, the Intercept; Black's code still
- * branches around the place it was (a `jne` to the next instruction). Here it is put back. The guard press is
+ * picks Ryu's action when a hit reaches him (bl), a guard (5) with the button held for at least 1 frame
+ * (sub_0001B940, button 3, 1) but not yet 14 (0x0E), so 1 to 13 frames when the hit lands, was followed by
+ * `bl = 0x0D`, the Intercept; Black's code still branches around the place it was (a `jne` to the next
+ * instruction). Here it is put back. Letting go starts the count again, and nothing counts the presses: tapping
+ * guard over and over costs nothing. The guard is
  * only an Intercept while Ryu has its scroll (sub_0003E400 asks the inventory for item 0x26), which Black
  * gives but then never used: with the option on he needs none, and his inventory and saves are left alone.
  *
@@ -28,25 +29,34 @@
 #include "ingame_menu.h"   /* 31 Intercept, 0 off, 1 Black, 2 Hurricane Pack */
 int ngb_auto_guard(uint32_t block, int guarding);   /* src/auto_guard.c */
 
-/* Ryu's Intercept moves in chr_dat2: four 12-byte records 0x30 apart from 0xF120, their bytes 2-3 the move
- * and 6-7 its kind; and the kind again at five more places, each after a 0x17 */
+/* Ryu's Intercept moves in chr_dat2: the 12-byte records of actions 1504, 1508, 1512 and 1516, their bytes 2-3 the
+ * move and 6-7 its kind; and the kind again at five more places in the action scripts, each after a 0x17. A mod's
+ * chr_dat2 can have its tables in another order, so both are found by the file's own list of them (at +0x30, made
+ * addresses when it is loaded): the records are its table 0, the scripts its table 8 */
 static const uint16_t k_move[2][4] = { { 0x08EC, 0x08ED, 0x08EE, 0x08EF },    /* Black */
                                        { 0x0099, 0x0701, 0x0797, 0x0891 } };  /* Hurricane Pack */
 static const uint8_t k_kind[2][2] = { { 0xBF, 0xFF }, { 0xB8, 0x02 } };
-static const uint32_t k_kind_at[5] = { 0x10ED8, 0x1146D, 0x1179F, 0x11AB5, 0x11DE4 };
+static const uint32_t k_kind_at[5] = { 0x678, 0xC0D, 0xF3F, 0x1255, 0x1584 };   /* in the scripts */
+
+static uint32_t move_record(uint32_t d, int i) { return MEM32(MEM32(d + 0x30)) + 12 * (1504 + 4 * i); }
+static uint32_t kind_byte(uint32_t d, int i) { return MEM32(MEM32(d + 0x30) + 4 * 8) + k_kind_at[i]; }
 
 /* Which kind the data holds now: 0 Black, 1 Hurricane Pack, -1 neither (not Ryu's, or not loaded) */
 static int intercept_kind(uint32_t d)
 {
     if (MEM32(d) != 0x5F726863u || MEM32(d + 4) != 0x32746164u)   /* "chr_dat2" */
         return -1;
+    uint32_t end = d + MEM32(d + 0xC), list = MEM32(d + 0x30);
+    if (list < d || list + 4 * 9 > end || MEM32(list) < d || move_record(d, 3) + 12 > end ||
+        MEM32(list + 4 * 8) < d || kind_byte(d, 4) >= end)   /* its list not made addresses yet, or not as Ryu's */
+        return -1;
     for (int k = 0; k < 2; k++) {
         int ok = 1;
         for (int i = 0; i < 4 && ok; i++)
-            ok = MEM16(d + 0xF122 + 0x30 * i) == k_move[k][i] && MEM8(d + 0xF126 + 0x30 * i) == k_kind[k][0] &&
-                 MEM8(d + 0xF127 + 0x30 * i) == k_kind[k][1];
+            ok = MEM16(move_record(d, i) + 2) == k_move[k][i] && MEM8(move_record(d, i) + 6) == k_kind[k][0] &&
+                 MEM8(move_record(d, i) + 7) == k_kind[k][1];
         for (int i = 0; i < 5 && ok; i++)
-            ok = MEM8(d + k_kind_at[i]) == k_kind[k][0] && MEM8(d + k_kind_at[i] - 1) == 0x17;
+            ok = MEM8(kind_byte(d, i)) == k_kind[k][0] && MEM8(kind_byte(d, i) - 1) == 0x17;
         if (ok)
             return k;
     }
@@ -63,12 +73,12 @@ void ngb_intercept_frame(void)
     if (have < 0 || have == want)
         return;
     for (int i = 0; i < 4; i++) {
-        MEM16(d + 0xF122 + 0x30 * i) = k_move[want][i];
-        MEM8(d + 0xF126 + 0x30 * i) = k_kind[want][0];
-        MEM8(d + 0xF127 + 0x30 * i) = k_kind[want][1];
+        MEM16(move_record(d, i) + 2) = k_move[want][i];
+        MEM8(move_record(d, i) + 6) = k_kind[want][0];
+        MEM8(move_record(d, i) + 7) = k_kind[want][1];
     }
     for (int i = 0; i < 5; i++)
-        MEM8(d + k_kind_at[i]) = k_kind[want][0];
+        MEM8(kind_byte(d, i)) = k_kind[want][0];
 }
 
 /**
