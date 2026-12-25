@@ -33,6 +33,7 @@
  */
 #define RECOMP_GENERATED_CODE
 #include "recomp_funcs.h"
+#include "ngb_launch.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -59,6 +60,13 @@ void ngb_general_page_init(void)
 {
     if (getenv("NGB_KEEP_RANKING"))
         return;
+    /* Back from the arcade, a program of its own (src/launch.c): this one is started again, and the row it was chosen
+     * on is owed as from any other choice, or the game's place 4 left the cursor on MOVIE THEATER, the row there now
+     * (#380). From the cabinet in Han's Bar the game goes on in play, its cursor elsewhere: nothing comes of it. */
+    if (ngb_launch_page()) {
+        s_back_to = 3;
+        s_back_id = 4;
+    }
     /* The texts of places 3-5 while the main menu draws: ARCADE's, MOVIE THEATER's, OPTIONS' (main_texts) */
     for (int i = 0; i < 3; i++) {
         s_main_text[i][0] = MEM32(MENU_TEXT(4 + (i == 2 ? 3 : i)));
