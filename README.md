@@ -201,9 +201,10 @@ is not the right one. A folder of extracted files is copied, not used where it i
 **RecompLauncher:** started by it, the game keeps everything in the one folder the launcher gives it
 (`RECOMPLAUNCHER_DATA`): the installed game, saves, settings and `mods` in `userdata`, the shader cache in `cache`,
 the logs in `logs`, and the F7 and F9 recordings (`ngb-trace-<n>`, `ngb-frames`) beside them. This wins over
-portable mode, and no icon files are written. Nothing is moved there from where the game kept it before: to go on
-with older saves and settings, copy `UserData`, `TitleData`, `settings.ini` and `controls.ini` from the old folder (the
-table above; portable: the `userdata` folder beside the program) into that `userdata` before the first start.
+portable mode, and no icon files are written. On the first start there,
+saves, settings, mods and texture packs from before are brought over by themselves: from the `userdata` folder beside
+the program with `portable.txt` there, else from the folders in the table above. The old saves and settings stay where
+they were.
 
 ### Mods
 

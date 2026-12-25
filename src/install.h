@@ -41,7 +41,20 @@ int ngb_check_xbe(const char *dir);
  * 0 when all match, else the count of missing/damaged files (summary in msg). */
 int ngb_check_files(const char *dir, char *msg, size_t n);
 
-/* --prepare [--game=<path>] (src/prepare.c): the program's exit code. */
+/* A folder this program made, with all in it; a link in it goes, never what it points to. */
+void ngb_remove_tree(const char *path);
+
+/* The first start with a launcher's folder: older saves and settings brought into it (src/launcher_data.c). */
+enum {
+    NGB_BRING_PORTABLE = 1,       /* the old place is the program's own folder */
+    NGB_BRING_SAVE_NAMED = 2,     /* the save folder, the settings' folder: named in env.txt, so there unless its drive is not */
+    NGB_BRING_CONFIG_NAMED = 4,
+};
+int ngb_launcher_data_bring(const char *old_save, const char *old_config, const char *old_env, int flags,
+                            const char *data);
+const char *ngb_launcher_data_said(void);
+
+/* --prepare [--game=<path>] (src/prepare.c): the program's exit code. save_dir NULL: ngb_launcher_data_bring failed. */
 int ngb_prepare_main(int argc, char **argv, const char *save_dir);
 
 /* Portable mode (src/main.c): where the program is -- beside the AppImage on Linux -- and the file there

@@ -841,6 +841,8 @@ static void remove_tree(const char *path)
     rmdir(path);
 }
 
+void ngb_remove_tree(const char *path) { remove_tree(path); }
+
 /* The file an install leaves in its folder: what install_from may replace with a new one. */
 #define INSTALL_MARK ".ngb-install"
 

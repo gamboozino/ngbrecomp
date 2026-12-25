@@ -1081,6 +1081,54 @@ static DWORD WINAPI mem_trace_thread(LPVOID arg)
 }
 #endif
 
+/* What the game kept elsewhere before the launcher named a folder -- a copy it installed earlier, portable or not --
+ * brought into that folder, once (src/launcher_data.c). false when the saves could not be: the old place is used on. */
+static bool s_bring_failed;
+static void env_file(const char *dir, const char *only, char *found, size_t n_found);
+static bool launcher_bring(const char *root)
+{
+    char base[4096] = "", flag[4200], save[4200], config[4200], env[4200], data[4200];
+    bool own_save = getenv("NGB_SAVE_DIR") != NULL, own_config = getenv("NGB_CONFIG_DIR") != NULL;   /* (they stay) */
+    FILE *f = NULL;
+    int flags = 0;
+
+    if (own_save && own_config)
+        return true;
+    if (ngb_portable_base(base, sizeof base)) {
+        snprintf(flag, sizeof flag, "%s/portable.txt", base);
+        f = fopen(flag, "r");
+    } else
+        base[0] = 0;
+    if (f) {
+        fclose(f);
+        flags = NGB_BRING_PORTABLE;
+        snprintf(save, sizeof save, "%s/userdata", base);
+        snprintf(config, sizeof config, "%s", save);
+        snprintf(env, sizeof env, "%s", save);
+    } else {
+        char named[4096];
+        save_dir_path(save, sizeof save);
+        ngb_config_dir(config, sizeof config, 0);
+        snprintf(env, sizeof env, "%s", save);
+        /* other folders named in env.txt, in the save folder or beside the program: those were in use */
+        for (int i = 0; i < 2; i++) {
+            const char *name = i ? "NGB_CONFIG_DIR" : "NGB_SAVE_DIR";
+            named[0] = 0;
+            env_file(env, name, named, sizeof named);
+            if (base[0])
+                env_file(base, name, named, sizeof named);
+            if (named[0]) {
+                snprintf(i ? config : save, sizeof save, "%s", named);
+                flags |= i ? NGB_BRING_CONFIG_NAMED : NGB_BRING_SAVE_NAMED;
+            }
+        }
+    }
+    ngb_mkdir(root);
+    snprintf(data, sizeof data, "%s/userdata", root);
+    ngb_mkdir(data);
+    return ngb_launcher_data_bring(own_save ? NULL : save, own_config ? NULL : config, env, flags, data) == 0;
+}
+
 /* Started by RecompLauncher, which names one folder for all a game writes (RECOMPLAUNCHER_DATA): as portable mode,
  * in a "userdata" folder there, with the shader cache and the logs beside it, the F7 and F9 recordings there too,
  * and no icon files in the desktop's folders. It wins over portable.txt; each location set explicitly still wins. */
@@ -1091,6 +1139,11 @@ static bool launcher_init(void)
 
     if (!root || !*root)
         return false;
+    if (!launcher_bring(root)) {
+        s_bring_failed = true;
+        unsetenv("RECOMPLAUNCHER_DATA");   /* (the arcade, and this program after it, in the old place too) */
+        return false;
+    }
     set_default("NGB_PORTABLE", "1");   /* (the setup does not offer portable mode: src/install.c) */
     set_default("NGB_NO_ICON", "1");
     set_default("NGB_CAPTURE_DIR", root);
@@ -1141,7 +1194,7 @@ static void portable_init(void)
  * save folder (where log.txt is) or next to the program; what the environment itself sets wins. The issues' advice
  * ("NV2A_TEX_DUMP in env.txt") had nowhere to go on Windows. */
 static char s_env_read[8400];
-static void env_file(const char *dir)
+static void env_file(const char *dir, const char *only, char *found, size_t n_found)   /* only: that one's value, nothing set */
 {
     char path[4200], line[4096];
     snprintf(path, sizeof path, "%s/env.txt", dir);
@@ -1171,10 +1224,15 @@ static void env_file(const char *dir)
             val[n - 1] = 0;
             val++;
         }
-        if (*val && !getenv(name))                     /* (an empty value: as if not there) */
+        if (only) {
+            if (*val && !*found && !strcmp(name, only))
+                snprintf(found, n_found, "%s", val);
+        } else if (*val && !getenv(name))              /* (an empty value: as if not there) */
             setenv(name, val, 1);
     }
     fclose(f);
+    if (only)
+        return;
     size_t used = strlen(s_env_read);                  /* (said in the log once it is open; the first read wins) */
     snprintf(s_env_read + used, sizeof s_env_read - used, "%s%s", used ? ", then " : "", path);
 }
@@ -1187,15 +1245,15 @@ int main(int argc, char **argv)
     {   /* (before the log, so its options take: NGB_HANG_DUMP and the rest) */
         char dir[4096];
         save_dir_path(dir, sizeof dir);
-        env_file(dir);
+        env_file(dir, NULL, NULL, 0);
         if (ngb_portable_base(dir, sizeof dir))
-            env_file(dir);
+            env_file(dir, NULL, NULL, 0);
     }
     for (int i = 1; i < argc; i++)
         if (!strcmp(argv[i], "--prepare")) {   /* the setup without a window (src/prepare.c), before the log takes its output */
             char save[4096];
             save_dir_path(save, sizeof save);
-            return ngb_prepare_main(argc, argv, save);
+            return ngb_prepare_main(argc, argv, s_bring_failed ? NULL : save);
         }
 #if !defined(_WIN32) && !defined(__ANDROID__)   /* (Android: src/android_main.c sends it to log.txt and logcat) */
     /* No terminal and no file of the player's own (the Mac's Finder, Steam on Linux -- a Steam Deck in Game
@@ -1236,6 +1294,8 @@ int main(int argc, char **argv)
             freopen(log, "a", stderr);
         }
     }
+    if (ngb_launcher_data_said()[0])
+        fprintf(stderr, "[LAUNCHER] %s", ngb_launcher_data_said());
     if (s_env_read[0])
         fprintf(stderr, "env.txt read: %s\n", s_env_read);
     if (getenv("NGB_MEM_TRACE"))
@@ -1244,6 +1304,8 @@ int main(int argc, char **argv)
         CloseHandle(CreateThread(NULL, 0, hang_dump_thread,
                                  (LPVOID)(uintptr_t)atoi(getenv("NGB_HANG_DUMP")), 0, NULL));
 #else
+    if (ngb_launcher_data_said()[0])
+        fprintf(stderr, "[LAUNCHER] %s", ngb_launcher_data_said());
     if (s_env_read[0])
         fprintf(stderr, "env.txt read: %s\n", s_env_read);
     /* NGB_PTRACE_ANY=1: let any process of this user attach a debugger

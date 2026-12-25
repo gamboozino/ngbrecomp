@@ -78,6 +78,9 @@ int ngb_prepare_main(int argc, char **argv, const char *save_dir)
         else if (!strcmp(argv[i], "--game") && i + 1 < argc)
             game = argv[++i];
 
+    printf("%s", ngb_launcher_data_said());   /* (older saves brought over, or why not: src/launcher_data.c) */
+    if (!save_dir)
+        return 1;   /* (they could not be: tried again the next time) */
     ngb_mkdir(save_dir);
     if (!take_lock(save_dir)) {
         printf("Another setup of the game is still running.\n");
