@@ -42,6 +42,7 @@ void ngb_quick_hold(void);
 int ngb_quick_take_sound(void);   /* the menu's own sound to play, the game's id (0 none) */
 int ngb_quick_wanted(void);
 int ngb_quick_frozen(void);
+int ngb_quick_mutes_pad(void);
 #define NGB_QUICK_WIDTH 384
 #define NGB_QUICK_HEIGHT 312
 /* A small transparent, premultiplied BGRA layer; no game-frame readback. NULL: only whether it is drawn
