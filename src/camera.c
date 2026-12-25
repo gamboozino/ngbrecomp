@@ -71,19 +71,28 @@ int ngb_bow_aiming(void)
  * top speed, the game's own pitch limits after it (the routine's clamp follows), at Camera Sensitivity, and slower
  * as the view zooms in, as the game slows the stick. W A S D still turn it too. The vertical way follows the game's
  * 1st Person Camera Control (0xDB940B), the horizontal one Invert First-Person X, as the mouse looking around in
- * first person does. `view` is the routine's view block (its pitch at +0x20, 0x10000 a turn, negative up, limited
- * to -0x38E3..0x31C7; its yaw at +0x24, less to the right; its field of view in radians at +0x30). */
+ * first person does. With a controller in use too (#375): the button that holds the bow keeps it the device in use
+ * (xboxrecomp's pad_button_held) while the mouse, or a gyro mapped to it, turns the aim. `view` is the routine's view
+ * block (its pitch at +0x20, 0x10000 a turn, negative up, limited to -0x38E3..0x31C7; its yaw at +0x24, less to the
+ * right; its field of view in radians at +0x30). */
 #define MOUSE_AIM_DEG 0.05f   /* degrees a count at 100%: 40 an inch at 800 dpi */
 int ngb_menu_up_controls(void);   /* src/menu_mouse.c */
+static unsigned s_aim_frame = ~0u - 8;   /* the last frame that view was the aim's */
+
+/* That aim up, and the mouse to turn it: captured meanwhile with a controller in use too (src/keyboard.c) */
+int ngb_mouse_aims_now(void)
+{
+    return ngb_pc_setting(56) && s_frame - s_aim_frame <= 1;
+}
+
 static void mouse_aim(uint32_t view)
 {
-    static unsigned taken = ~0u - 8;
     static float rest_x, rest_y;   /* (what a count leaves below one unit, kept for the next) */
     int dx, dy;
     xbox_InputMouseTake(&dx, &dy);
-    int fresh = s_frame - taken <= 1;
-    taken = s_frame;
-    if (!fresh || !ngb_pc_setting(56) || !xbox_InputKeyboardActive() || ngb_menu_up_controls()) {
+    int fresh = s_frame - s_aim_frame <= 1;
+    s_aim_frame = s_frame;
+    if (!fresh || !ngb_pc_setting(56) || ngb_menu_up_controls()) {
         rest_x = rest_y = 0;   /* (motion from before the aim, or in a menu, turns nothing) */
         return;
     }

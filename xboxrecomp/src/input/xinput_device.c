@@ -577,7 +577,52 @@ static volatile int g_take_dx, g_take_dy;
 
 static void set_kbm(int on)
 {
+    if (on && __atomic_load_n(&g_kbm_active, __ATOMIC_ACQUIRE) != 1) {
+        /* the motion while a pad was in use (it may have aimed a bow, #375) is not the camera's */
+        __atomic_store_n(&g_mouse_dx, 0, __ATOMIC_RELAXED);
+        __atomic_store_n(&g_mouse_dy, 0, __ATOMIC_RELAXED);
+    }
     __atomic_store_n(&g_kbm_active, on, __ATOMIC_RELEASE);
+}
+
+/* What each pad holds down, by its joystick instance: a bit a button, two more for the triggers. Kept from the events
+ * themselves, by pad_event_watch alone: SDL calls it on whatever thread an event comes from, one at a time (on Windows
+ * a captured mouse's motion on a thread of SDL's own, on Android the Java one), and asking SDL for a pad's state there
+ * takes the joystick lock while the window's thread, holding it, waits to hand its pad's events to this same watch. */
+static struct { int id; unsigned held; } g_held[XBOX_MAX_CONTROLLERS] = { { -1, 0 }, { -1, 0 }, { -1, 0 }, { -1, 0 } };
+
+static void note_held(int id, unsigned bit, int down)
+{
+    int at = -1;
+    for (int i = 0; i < XBOX_MAX_CONTROLLERS && at < 0; i++)
+        if (g_held[i].id == id)
+            at = i;
+    if (at < 0) {
+        if (!down)
+            return;
+        for (int i = 0; i < XBOX_MAX_CONTROLLERS && at < 0; i++)
+            if (!g_held[i].held)
+                at = i;
+        if (at < 0)
+            at = 0;
+        g_held[at].id = id;
+        g_held[at].held = 0;
+    }
+    g_held[at].held = down ? g_held[at].held | bit : g_held[at].held & ~bit;
+}
+
+/* A button or a trigger held on the first port's pad while the pads are the device in use: the mouse moving takes
+ * nothing from it. Moved with a bow drawn (a hand on the mouse, or a gyro mapped to it), it made the keyboard and mouse
+ * the device in use, the pad's buttons read as let go and the arrow flew (#375). A key or a mouse button still does. */
+static int pad_button_held(void)
+{
+    if (__atomic_load_n(&g_kbm_active, __ATOMIC_ACQUIRE) != 0)
+        return 0;
+    int id = g_pad_id[0];
+    for (int i = 0; i < XBOX_MAX_CONTROLLERS; i++)
+        if (id >= 0 && g_held[i].id == id)
+            return g_held[i].held != 0;
+    return 0;
 }
 
 static int SDLCALL pad_event_watch(void *unused, SDL_Event *ev)
@@ -586,6 +631,8 @@ static int SDLCALL pad_event_watch(void *unused, SDL_Event *ev)
     switch (ev->type) {
     case SDL_CONTROLLERDEVICEADDED:
     case SDL_CONTROLLERDEVICEREMOVED:
+        if (ev->type == SDL_CONTROLLERDEVICEREMOVED)
+            note_held((int)ev->cdevice.which, ~0u, 0);
         /* Not here: a watcher runs inside SDL's event pump, which holds the
          * joystick lock, while the game's thread may hold g_pad_lock waiting
          * for that lock (xbox_InputGetState) -- taking g_pad_lock here hung
@@ -610,10 +657,14 @@ static int SDLCALL pad_event_watch(void *unused, SDL_Event *ev)
         __atomic_add_fetch(&g_mouse_dy, ev->motion.yrel, __ATOMIC_RELAXED);
         __atomic_add_fetch(&g_take_dx, ev->motion.xrel, __ATOMIC_RELAXED);
         __atomic_add_fetch(&g_take_dy, ev->motion.yrel, __ATOMIC_RELAXED);
-        if (abs(ev->motion.xrel) + abs(ev->motion.yrel) > 3)   /* not a nudge of the desk */
+        if (abs(ev->motion.xrel) + abs(ev->motion.yrel) > 3 && !pad_button_held())   /* not a nudge of the desk */
             set_kbm(1);
         break;
+    case SDL_CONTROLLERBUTTONUP:
+        note_held((int)ev->cbutton.which, 1u << (ev->cbutton.button & 31), 0);
+        break;
     case SDL_CONTROLLERBUTTONDOWN:
+        note_held((int)ev->cbutton.which, 1u << (ev->cbutton.button & 31), 1);
         set_kbm(0);
         __atomic_store_n(&g_pad_last, (int)ev->cbutton.which, __ATOMIC_RELEASE);
         if (g_pad_id[0] != (int)ev->cbutton.which) {
@@ -623,6 +674,9 @@ static int SDLCALL pad_event_watch(void *unused, SDL_Event *ev)
             __atomic_store_n(&g_pad0_down_ms, ev->cbutton.timestamp, __ATOMIC_RELEASE);
         break;
     case SDL_CONTROLLERAXISMOTION:
+        if (ev->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || ev->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT)
+            note_held((int)ev->caxis.which, ev->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? 1u << 30 : 1u << 31,
+                      ev->caxis.value > 30 << 7);   /* (30 of 255: about where the game takes it as pressed) */
         if (abs(ev->caxis.value) > 12000) {
             set_kbm(0);
             __atomic_store_n(&g_pad_last, (int)ev->caxis.which, __ATOMIC_RELEASE);

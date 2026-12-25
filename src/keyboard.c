@@ -190,7 +190,8 @@ void nv2a_window_tick(void)
     static int no_capture = -1;
     if (no_capture < 0)
         no_capture = getenv("NGB_NO_MOUSE_CAPTURE") != NULL;
-    int want = w && xbox_InputKeyboardActive() && !ngb_menu_up_controls() && !no_capture;
+    extern int ngb_mouse_aims_now(void);   /* src/camera.c: a bow aimed, on a controller too (#375) */
+    int want = w && (xbox_InputKeyboardActive() || ngb_mouse_aims_now()) && !ngb_menu_up_controls() && !no_capture;
     if (want != captured) {
         captured = want;
         s_capture_changed = SDL_GetTicks64();
