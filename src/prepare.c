@@ -12,10 +12,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#if !defined(_WIN32)
-#include <fcntl.h>
-#include <sys/file.h>
-#endif
 
 #include "install.h"
 #include "port.h"
@@ -34,21 +30,6 @@ static void on_progress(uint64_t done, uint64_t total, void *ud)
         printf("progress 0.%02d Installing the game, %llu of %llu MB\n", percent > 99 ? 99 : percent,
                (unsigned long long)(done >> 20), (unsigned long long)(total >> 20));
     fflush(stdout);
-}
-
-/* One setup at a time in a save folder, or the second would delete what the first is writing. The system holds the
- * lock and drops it however the program ends; the file staying behind means nothing. */
-static int take_lock(const char *save_dir)
-{
-    char path[4200];
-    snprintf(path, sizeof path, "%s/setup.lock", save_dir);
-#if defined(_WIN32)
-    HANDLE h = CreateFileA(path, GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    return h != INVALID_HANDLE_VALUE || GetLastError() != ERROR_SHARING_VIOLATION;
-#else
-    int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
-    return fd < 0 || flock(fd, LOCK_EX | LOCK_NB) == 0;
-#endif
 }
 
 /* The failure is this PC's (a full disk, a folder that cannot be written, nothing to unpack an archive with), or may
@@ -82,7 +63,7 @@ int ngb_prepare_main(int argc, char **argv, const char *save_dir)
     if (!save_dir)
         return 1;   /* (they could not be: tried again the next time) */
     ngb_mkdir(save_dir);
-    if (!take_lock(save_dir)) {
+    if (ngb_setup_lock(save_dir) < 0) {   /* (held to the end) */
         printf("Another setup of the game is still running.\n");
         return 1;
     }

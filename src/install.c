@@ -34,7 +34,9 @@
 #define ftello _ftelli64
 #define off_t int64_t
 #else
+#include <fcntl.h>
 #include <signal.h>
+#include <sys/file.h>
 #include <sys/wait.h>
 #endif
 
@@ -842,6 +844,40 @@ static void remove_tree(const char *path)
 }
 
 void ngb_remove_tree(const char *path) { remove_tree(path); }
+int ngb_is_link(const char *path) { return is_link(path); }
+
+/* The system holds the lock and drops it however the program ends; the file staying behind means nothing. */
+intptr_t ngb_setup_lock(const char *save_dir)
+{
+    char path[4200];
+    snprintf(path, sizeof path, "%s/setup.lock", save_dir);
+#if defined(_WIN32)
+    HANDLE h = CreateFileA(path, GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return GetLastError() == ERROR_SHARING_VIOLATION ? -1 : 0;
+    return (intptr_t)h;
+#else
+    int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (fd < 0)
+        return 0;
+    if (flock(fd, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK) {   /* (a file system without locks: as before) */
+        close(fd);
+        return -1;
+    }
+    return (intptr_t)fd + 1;
+#endif
+}
+
+void ngb_setup_unlock(intptr_t lock)
+{
+    if (lock <= 0)
+        return;
+#if defined(_WIN32)
+    CloseHandle((HANDLE)lock);
+#else
+    close((int)(lock - 1));
+#endif
+}
 
 /* The file an install leaves in its folder: what install_from may replace with a new one. */
 #define INSTALL_MARK ".ngb-install"
@@ -1230,13 +1266,25 @@ int ngb_install(const char *src, const char *installed, char *out, size_t n)
         snprintf(out, n, "%s", src);
         in_place = 1;
     } else {
+        char dir[4096];
+        intptr_t lock = 0;
+        snprintf(dir, sizeof dir, "%s", installed);
+        char *slash = strrchr(dir, '/');
+        if (slash && !strcmp(slash, "/game")) {   /* (a save folder's, which --prepare installs into too) */
+            *slash = 0;
+            if ((lock = ngb_setup_lock(dir)) < 0) {
+                fail("Another setup of the game is still running.");
+                return -1;
+            }
+        }
         int rc = install_from(src, installed);
+        ngb_setup_unlock(lock);
         if (rc < 0)
             return -1;
         if (rc == 1) {   /* a folder or default.xbe: use it in place */
             snprintf(out, n, "%s", src);
             if (!is_dir(src)) {
-                char *slash = strrchr(out, '/');
+                slash = strrchr(out, '/');
                 if (slash) *slash = 0;
             }
             in_place = 1;

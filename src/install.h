@@ -43,6 +43,12 @@ int ngb_check_files(const char *dir, char *msg, size_t n);
 
 /* A folder this program made, with all in it; a link in it goes, never what it points to. */
 void ngb_remove_tree(const char *path);
+int ngb_is_link(const char *path);   /* a link (Windows: a junction too), wherever it leads */
+
+/* One setup at a time in a save folder, or the second would delete what the first is writing: -1 when another is
+ * running, else what ngb_setup_unlock takes (the end of the program does too). */
+intptr_t ngb_setup_lock(const char *save_dir);
+void ngb_setup_unlock(intptr_t lock);
 
 /* The first start with a launcher's folder: older saves and settings brought into it (src/launcher_data.c). */
 enum {
