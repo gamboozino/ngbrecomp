@@ -1,0 +1,260 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Ninja Gaiden Black Recompiled",
+  "repo": "gamboozino/ngbrecomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Ninja Gaiden Black disc image (.iso) or extracted folder, retail USA release",
+      "help": "A full Redump dump, an xiso, or a folder of extracted files with default.xbe. It is installed once (about 6 GB).",
+      "formats": [
+        { "type": "file", "extensions": ["iso", "xiso"] },
+        { "type": "folder" }
+      ],
+      "check": { "file": "chr_e_ryu.afs", "xdvdfs": "chr_e_ryu.afs" }
+    }
+  ],
+  "start": {
+    "program": ["NinjaGaidenBlack.exe", "NinjaGaidenBlack-x86_64.AppImage"]
+  },
+  "prepare": {
+    "program": ["NinjaGaidenBlack.exe", "NinjaGaidenBlack-x86_64.AppImage"],
+    "args": ["--prepare", "--game={input:game}"],
+    "label": "Installing the game from your copy",
+    "done": ["{data}/userdata/game/default.xbe"],
+    "keeps_copy": true
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{ "path": "{data}/userdata/settings.ini" }],
+      "ensure": { "defaults": "7" }
+    }
+  ],
+  "settings": [
+    {
+      "id": "display", "label": "Display", "group": "Display",
+      "help": "A window, the whole screen, or a window without a frame.",
+      "choices": [
+        { "label": "Windowed", "set": { "fullscreen": "0" } },
+        { "label": "Fullscreen", "set": { "fullscreen": "1" } },
+        { "label": "Borderless", "set": { "fullscreen": "2" } }
+      ],
+      "defaults": { "fullscreen": "0" }
+    },
+    {
+      "id": "aspect", "label": "Aspect Ratio", "group": "Display",
+      "help": "The shape of the picture.",
+      "choices": [
+        { "label": "4:3", "set": { "aspect": "4:3" } },
+        { "label": "16:9", "set": { "aspect": "16:9" } },
+        { "label": "16:10", "set": { "aspect": "16:10" } },
+        { "label": "21:9", "set": { "aspect": "21:9" } },
+        { "label": "32:9", "set": { "aspect": "32:9" } }
+      ],
+      "defaults": { "aspect": "16:9" }
+    },
+    {
+      "id": "vsync", "label": "V-Sync", "group": "Display",
+      "help": "No tearing. Mailbox: least delay. FIFO: steadiest. Adaptive: a late frame goes at once.",
+      "choices": [
+        { "label": "Off", "set": { "vsync": "0" } },
+        { "label": "Mailbox", "set": { "vsync": "1" } },
+        { "label": "FIFO", "set": { "vsync": "3" } },
+        { "label": "Adaptive", "set": { "vsync": "2" } }
+      ],
+      "defaults": { "vsync": "0" }
+    },
+    {
+      "id": "framerate", "label": "Frame Rate", "group": "Display",
+      "help": "Experimental. The game logic stays at 60. 120 FPS needs 120 Hz or more, Variable 70 Hz or more.",
+      "choices": [
+        { "label": "60 FPS", "set": { "frame_rate": "0" } },
+        { "label": "120 FPS", "set": { "frame_rate": "1" } },
+        { "label": "Variable", "set": { "frame_rate": "2" } }
+      ],
+      "defaults": { "frame_rate": "0" }
+    },
+    {
+      "id": "showfps", "label": "FPS Counter", "group": "Display",
+      "help": "Frames per second, in the corner of the screen.",
+      "choices": [
+        { "label": "Off", "set": { "show_fps": "0" } },
+        { "label": "On", "set": { "show_fps": "1" } }
+      ],
+      "defaults": { "show_fps": "0" }
+    },
+    {
+      "id": "hudstyle", "label": "HUD Style", "group": "Display",
+      "help": "Compact: smaller and nearer the screen's corners.",
+      "choices": [
+        { "label": "Normal", "set": { "hud_style": "0" } },
+        { "label": "Compact", "set": { "hud_style": "1" } }
+      ],
+      "defaults": { "hud_style": "0" }
+    },
+    {
+      "id": "hudaspect", "label": "HUD Aspect", "group": "Display",
+      "help": "Corrected: the HUD in its own shape on a wide screen, not stretched across it.",
+      "choices": [
+        { "label": "Stretched", "set": { "hud_aspect": "0" } },
+        { "label": "Corrected", "set": { "hud_aspect": "1" } }
+      ],
+      "defaults": { "hud_aspect": "0" }
+    },
+    {
+      "id": "skipintro", "label": "Skip Intros", "group": "Display",
+      "help": "Starts at the title screen.",
+      "choices": [
+        { "label": "Off", "set": { "skip_intro": "0" } },
+        { "label": "On", "set": { "skip_intro": "1" } }
+      ],
+      "defaults": { "skip_intro": "0" }
+    },
+    {
+      "id": "resolution", "label": "Render Resolution", "group": "Graphics",
+      "help": "Draws the game at a multiple of the console's resolution.",
+      "slider": { "key": "render_scale", "min": 1, "max": 10, "step": 1, "format": "%.0f" },
+      "defaults": { "render_scale": "1" }
+    },
+    {
+      "id": "msaa", "label": "Anti-Aliasing (MSAA)", "group": "Graphics",
+      "help": "Smooths the edges of the 3D.",
+      "choices": [
+        { "label": "Off", "set": { "msaa": "1" } },
+        { "label": "2x", "set": { "msaa": "2" } },
+        { "label": "4x", "set": { "msaa": "4" } },
+        { "label": "8x", "set": { "msaa": "8" } }
+      ],
+      "defaults": { "msaa": "1" }
+    },
+    {
+      "id": "anisotropic", "label": "Anisotropic Filtering", "group": "Graphics",
+      "help": "Keeps textures sharp at an angle. Off: the console's filtering.",
+      "choices": [
+        { "label": "Off", "set": { "anisotropic_filtering": "0" } },
+        { "label": "2x", "set": { "anisotropic_filtering": "2" } },
+        { "label": "4x", "set": { "anisotropic_filtering": "4" } },
+        { "label": "8x", "set": { "anisotropic_filtering": "8" } },
+        { "label": "16x", "set": { "anisotropic_filtering": "16" } }
+      ],
+      "defaults": { "anisotropic_filtering": "16" }
+    },
+    {
+      "id": "shadows", "label": "Shadow Resolution", "group": "Graphics",
+      "help": "The detail of the characters' shadows. 1x is the console's.",
+      "choices": [
+        { "label": "1x", "set": { "shadow_resolution": "1" } },
+        { "label": "2x", "set": { "shadow_resolution": "2" } },
+        { "label": "4x", "set": { "shadow_resolution": "4" } },
+        { "label": "8x", "set": { "shadow_resolution": "8" } }
+      ],
+      "defaults": { "shadow_resolution": "1" }
+    },
+    {
+      "id": "interpolation", "label": "Frame Interpolation", "group": "Graphics",
+      "help": "Experimental, for displays of 120 Hz and up. Adds more delay than Frame Rate, and only one of the two can be on.",
+      "when": { "frame_rate": "0" },
+      "choices": [
+        { "label": "Off", "set": { "frame_interpolation": "0" } },
+        { "label": "Full Rate", "set": { "frame_interpolation": "1" } },
+        { "label": "Half Rate", "set": { "frame_interpolation": "2" } },
+        { "label": "2x", "set": { "frame_interpolation": "3" } }
+      ],
+      "defaults": { "frame_interpolation": "0", "frame_rate": "0" }
+    },
+    {
+      "id": "renderthread", "label": "Multithreaded Renderer", "group": "Graphics",
+      "help": "Drawing on a thread of its own, for slower CPUs.",
+      "choices": [
+        { "label": "Off", "set": { "render_thread": "0" } },
+        { "label": "On", "set": { "render_thread": "1" } }
+      ],
+      "defaults": { "render_thread": "0" }
+    },
+    {
+      "id": "texturepacks", "label": "Texture Packs", "group": "Graphics",
+      "help": "Uses custom textures from the textures folder.",
+      "choices": [
+        { "label": "Off", "set": { "texture_packs": "0" } },
+        { "label": "On", "set": { "texture_packs": "1" } }
+      ],
+      "defaults": { "texture_packs": "1" }
+    },
+    {
+      "id": "positional", "label": "Positional Audio", "group": "Sound",
+      "help": "Sounds placed around you. Console: as on the Xbox. Mixed: brighter. Clear: by level only.",
+      "choices": [
+        { "label": "Off", "set": { "positional_audio": "0" } },
+        { "label": "Console", "set": { "positional_audio": "1" } },
+        { "label": "Mixed", "set": { "positional_audio": "3" } },
+        { "label": "Clear", "set": { "positional_audio": "2" } }
+      ],
+      "defaults": { "positional_audio": "1" }
+    },
+    {
+      "id": "audio", "label": "Audio Output", "group": "Sound",
+      "help": "Auto: 5.1 when the output device has 5.1 or 7.1 channels, else stereo.",
+      "choices": [
+        { "label": "Auto", "set": { "audio_output": "0" } },
+        { "label": "Stereo", "set": { "audio_output": "1" } },
+        { "label": "5.1", "set": { "audio_output": "2" } }
+      ],
+      "defaults": { "audio_output": "0" }
+    },
+    {
+      "id": "language", "label": "Text Language", "group": "Gameplay",
+      "help": "The disc has English and Japanese text.",
+      "choices": [
+        { "label": "System's language", "set": { "text_language": "auto" } },
+        { "label": "English", "set": { "text_language": "english" } },
+        { "label": "Japanese", "set": { "text_language": "japanese" } }
+      ],
+      "defaults": { "text_language": "auto" }
+    },
+    {
+      "id": "skipcutscenes", "label": "Skip Any Cutscene", "group": "Gameplay",
+      "help": "Start skips any movie or in-game cutscene, watched before or not.",
+      "choices": [
+        { "label": "Off", "set": { "skip_any_cutscene": "0" } },
+        { "label": "On", "set": { "skip_any_cutscene": "1" } }
+      ],
+      "defaults": { "skip_any_cutscene": "0" }
+    },
+    {
+      "id": "responsive", "label": "Responsive Menus", "group": "Gameplay",
+      "help": "Start works at once at the title, in a cutscene's opening wait and in the pause menu after equipping.",
+      "choices": [
+        { "label": "Off", "set": { "responsive_menus": "0" } },
+        { "label": "On", "set": { "responsive_menus": "1" } }
+      ],
+      "defaults": { "responsive_menus": "0" }
+    }
+  ],
+  "saves": [
+    "{data}/userdata/UserData",
+    "{data}/userdata/TitleData",
+    "{data}/userdata/settings.ini",
+    "{data}/userdata/controls.ini"
+  ],
+  "folders": {
+    "game": [{ "path": "{data}/userdata/game" }],
+    "logs": [{ "path": "{data}/logs" }],
+    "mods": [{ "path": "{data}/userdata/mods" }],
+    "textures": [{ "path": "{data}/userdata/textures" }]
+  },
+  "actions": [
+    { "id": "mods", "label": "Open Mods Folder", "open": "mods" },
+    { "id": "textures", "label": "Open Textures Folder", "open": "textures" }
+  ],
+  "system": {
+    "windows": { "version": "10", "graphics": { "vulkan": "1.3" } },
+    "linux": { "glibc": "2.35", "graphics": { "vulkan": "1.3" } },
+    "minimum": {
+      "os": "Windows 10 or 11 (64-bit), or a 64-bit Linux with glibc 2.35 or newer",
+      "gpu": "A GPU with Vulkan 1.3 drivers (or older drivers that have its dynamic rendering and synchronization2 as extensions)"
+    }
+  }
+}

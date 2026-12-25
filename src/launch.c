@@ -64,7 +64,7 @@ void ngb_default_save_dir(char *out, size_t n)
 void ngb_launch_log_to_file(const char *save_dir, const char *name)
 {
     char log[4200];
-    snprintf(log, sizeof log, "%s/%s", save_dir, name);
+    ngb_log_path(log, sizeof log, save_dir, name);
 #if defined(_WIN32)
     if (AttachConsole(ATTACH_PARENT_PROCESS)) {
         freopen("CONOUT$", "w", stdout);

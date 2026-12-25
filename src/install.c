@@ -1021,6 +1021,7 @@ static int pick_disc(char *out, size_t n)
 #endif
 
 static int install_image(const char *src, const char *dest);
+static int s_copy_folder;   /* ngb_install_whole: a folder of extracted files is copied, not used in place */
 
 /* Install from src (an image, an archive, or a directory/default.xbe) into
  * dest: extracted beside it first and moved there whole, so an install cut
@@ -1033,7 +1034,7 @@ static int install_from(const char *src, const char *dest)
     int rc;
 
     if (!(dot && (!strcasecmp(dot, ".iso") || !strcasecmp(dot, ".xiso") ||
-                  !strcasecmp(dot, ".7z") || !strcasecmp(dot, ".zip"))) && !is_fd_image(src))
+                  !strcasecmp(dot, ".7z") || !strcasecmp(dot, ".zip"))) && !is_fd_image(src) && !s_copy_folder)
         return install_image(src, dest);
     if (!may_replace(dest)) {
         fail("%s is not empty and is not an earlier install of the game: choose an empty folder.", dest);
@@ -1069,6 +1070,89 @@ static int install_from(const char *src, const char *dest)
     return rc;
 }
 
+/* A folder of extracted files copied into dest: the game's own files and nothing else in it, each checked as
+ * one taken from a disc image is. */
+static int copy_folder(const char *src, const char *dest)
+{
+    static const char *const programs[] = { "default.xbe", "NinjaTrilogy.xbe", "NinjaTomoe.xbe" };
+    static unsigned char buf[1 << 20];
+    int any = getenv("NGB_ANY_XBE") != NULL;
+    uint64_t done = 0, total = 0;
+
+    if (!any && ngb_check_xbe(src) != 0) {
+        fail("This is not the retail USA Ninja Gaiden Black (NTSC) this build was made from.");
+        return -1;
+    }
+    for (int i = 0; i < NGB_MANIFEST_COUNT; i++)
+        total += s_game_manifest[i].size;
+    for (int i = 0; i < NGB_MANIFEST_COUNT + 3; i++) {
+        const NgbManifestFile *m = i < NGB_MANIFEST_COUNT ? &s_game_manifest[i] : NULL;
+        const char *rel = m ? m->path : programs[i - NGB_MANIFEST_COUNT];
+        char from[4096], to[4200];
+        XXH64_state_t xxh;
+        uint64_t size = 0;
+        size_t got;
+        FILE *in, *out;
+
+        snprintf(from, sizeof from, "%s/%s", src, rel);
+        snprintf(to, sizeof to, "%s/%s", dest, rel);
+        in = fopen(from, "rb");
+#if !defined(_WIN32)
+        if (!in && errno == ENOENT)
+            in = open_ci(src, rel);
+#endif
+        if (!in) {
+            if (!m)
+                continue;   /* (default.xbe was checked above; the arcade's are the player's to have) */
+            fail("The folder is incomplete: %s is missing. Extract it again from a clean dump of the retail "
+                 "USA disc.", rel);
+            return -1;
+        }
+        char *slash = strrchr(to, '/');
+        *slash = 0;
+        if (mkdirs(to) != 0) {
+            fclose(in);
+            fail_mkdirs(to);
+            return -1;
+        }
+        *slash = '/';
+        if (!(out = fopen(to, "wb"))) {
+            fclose(in);
+            fail("Cannot write %s: %s", to, strerror(errno));
+            return -1;
+        }
+        XXH64_reset(&xxh, 0);
+        while ((got = fread(buf, 1, sizeof buf, in)) > 0) {
+            if (s_cancel || fwrite(buf, 1, got, out) != got) {
+                if (s_cancel)
+                    fail("Cancelled.");
+                else
+                    fail("Cannot write %s: %s", to, strerror(errno));
+                fclose(in);
+                fclose(out);
+                return -1;
+            }
+            XXH64_update(&xxh, buf, got);
+            size += got;
+            if (m)
+                progress(done + size, total);
+        }
+        int bad = ferror(in);
+        fclose(in);
+        if (fclose(out) != 0) {
+            fail("Cannot write %s: %s", to, strerror(errno));
+            return -1;
+        }
+        if (bad || (m && !any && (size != m->size || XXH64_digest(&xxh) != m->xxh64))) {
+            fail("The folder's files appear damaged: %s failed its check. Extract it again from a clean dump of "
+                 "the retail USA disc.", rel);
+            return -1;
+        }
+        done += size;
+    }
+    return 0;
+}
+
 static int install_image(const char *src, const char *dest)
 {
     char dir[4096];
@@ -1076,13 +1160,13 @@ static int install_image(const char *src, const char *dest)
 
     /* A default.xbe or a folder of extracted files: run from there. */
     if (is_dir(src) && has_xbe(src))
-        return 1;
+        return s_copy_folder ? copy_folder(src, dest) : 1;
     snprintf(dir, sizeof dir, "%s", src);
     if (dot && !strcasecmp(dot, ".xbe")) {
         char *slash = strrchr(dir, '/');
         if (slash) *slash = 0;
         if (has_xbe(dir))
-            return 1;
+            return s_copy_folder ? copy_folder(dir, dest) : 1;
         fail("There is no default.xbe in %s.", dir);
         return -1;
     }
@@ -1107,6 +1191,33 @@ static int install_image(const char *src, const char *dest)
     }
     fail("%s is not a disc image, an archive or a game folder.", src);
     return -1;
+}
+
+int ngb_install_whole(const char *src, const char *installed)
+{
+    char part[4200], path[4096], detail[512];
+    int rc;
+
+    s_err[0] = 0;
+    /* What a run ended halfway left (the caller sees to it that none is still running) */
+    snprintf(part, sizeof part, "%s.partial.unpack", installed);
+    remove_tree(part);
+    snprintf(part, sizeof part, "%s.partial", installed);
+    remove_tree(part);
+    if (has_xbe(installed) && ngb_check_xbe(installed) == 0 && ngb_check_files(installed, detail, sizeof detail) == 0)
+        return 1;
+    if (!src || !*src) {
+        fail("The game is not installed yet: give your copy with --game=<disc image or folder>.");
+        return -1;
+    }
+    snprintf(path, sizeof path, "%s", src);
+#if defined(_WIN32)
+    to_slashes(path);
+#endif
+    s_copy_folder = 1;
+    rc = install_from(path, installed);
+    s_copy_folder = 0;
+    return rc == 0 ? 0 : -1;
 }
 
 int ngb_install(const char *src, const char *installed, char *out, size_t n)

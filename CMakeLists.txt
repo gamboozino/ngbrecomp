@@ -329,6 +329,7 @@ set(NGB_MAIN_SOURCES
     $<$<BOOL:${NGB_NV2A_VK}>:${CMAKE_CURRENT_SOURCE_DIR}/src/keyboard.c>
     $<$<BOOL:${NGB_NV2A_VK}>:${CMAKE_CURRENT_SOURCE_DIR}/src/bindings.c>
     src/install.c
+    src/prepare.c
     src/launch.c
     $<$<PLATFORM_ID:Android>:${CMAKE_CURRENT_SOURCE_DIR}/src/android_main.c>
     $<$<PLATFORM_ID:Android>:${CMAKE_CURRENT_SOURCE_DIR}/src/touch_pad.c>
@@ -350,6 +351,7 @@ if(NGB_COMPILE_CHECK)
         $<$<BOOL:${NGB_NV2A_VK}>:${CMAKE_CURRENT_SOURCE_DIR}/src/keyboard.c>
         $<$<BOOL:${NGB_NV2A_VK}>:${CMAKE_CURRENT_SOURCE_DIR}/src/bindings.c>
         src/install.c
+        src/prepare.c
         src/launch.c
     )
     add_library(ngb_main OBJECT ${NGB_MAIN_ONLY_SOURCES})

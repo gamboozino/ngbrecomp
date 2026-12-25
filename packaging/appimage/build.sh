@@ -122,6 +122,7 @@ cp "$toolkit/NOTICE" "$app/usr/share/licenses/NinjaGaidenBlack/NOTICE-xboxrecomp
 cp "$toolkit/LICENSES/LGPL-2.1.txt" "$app/usr/share/licenses/NinjaGaidenBlack/"
 cp "$here/ngb.png" "$app/ninja-gaiden-black.png"
 cp "$here/ngb.png" "$app/.DirIcon"
+cp "$repo/recomplauncher.json" "$app/"   # how RecompLauncher sets the game up: read from the AppImage's root
 cat > "$app/ninja-gaiden-black.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application

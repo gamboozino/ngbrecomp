@@ -159,6 +159,16 @@ static inline int ngb_mem_read(const void *addr, void *dst, size_t len)
 }
 #endif
 
+/* The log's path: name in the save folder, or in NGB_LOG_DIR (under a launcher, src/main.c) as a .log file */
+static inline void ngb_log_path(char *out, size_t n, const char *save_dir, const char *name)
+{
+    const char *dir = getenv("NGB_LOG_DIR"), *dot = strrchr(name, '.');
+    if (dir && *dir)
+        snprintf(out, n, "%s/%.*s.log", dir, (int)(dot ? (size_t)(dot - name) : strlen(name)), name);
+    else
+        snprintf(out, n, "%s/%s", save_dir, name);
+}
+
 /* The settings' folder, made if make: $XDG_CONFIG_HOME or ~/.config, on Windows %APPDATA%, then
  * NinjaGaidenBlack. */
 static inline void ngb_config_dir(char *out, size_t n, int make)
