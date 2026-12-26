@@ -857,7 +857,7 @@ loc_0020D3E8: ;
     MEM32(esp + 0x3C) = eax;
 
 loc_0020D3EC: ;
-    eax = pt_tabs() == 7 && edi == PT_TAB ? PT_SPRITE : MEM32(esp + (pt_tabs() == 7 && edi == 6 ? 5 : edi) * 4 + 0x98); /* Settings: */
+    eax = pt_tabs() == 7 && edi == PT_TAB ? PT_SPRITE : pt_tabs() == 7 && edi == 6 ? pt_exit_plate() : MEM32(esp + edi * 4 + 0x98); /* Settings: */
     ecx = MEM32(esp + 0x40);
     SET_LO16(edx, (uint16_t)pt_tab_x((int)edi, (int16_t)MEM16(ecx))); /* Settings: */
     _fb = (uint32_t)(MEM16(esp + 0x3C)) & 0xFFFFu; _fbs = (int32_t)(int16_t)(_fb); /* add source, before the write */
@@ -2539,6 +2539,8 @@ void sub_002216B0(void)
     if (!def && eax && ngb_menu_up()) {                /* a pause menu tab: where it is */
         static const uint16_t tab_id[7] = { 0x17B, 0x17A, 0x178, 0x17C, 0x179, PT_SPRITE, 0x177 };
         uint32_t id = MEM32(p) & 0xFFFF;
+        if (id == PT_EXIT)
+            id = tab_id[6];
         for (int t = 0; t < 7; t++)
             if (id == tab_id[t]) {
                 ngb_menu_add_item(MEMF(verts), MEMF(verts + 4), MEMF(verts + 7 * 4),

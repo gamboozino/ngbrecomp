@@ -775,7 +775,8 @@ larger ones. With High the pages are drawn at twice the size: the plates from th
 them, else the game's enlarged. The letters
 are the game's font or the pack's in both. The tile keeps a smaller copy with a mark in its first texel, and
 `ngb_texture_hd` (`src/d3d/vk/backend_textures.cpp`) draws the large picture for as long as the mark is there. RECOMP
-SETTINGS' Controls panel and the "Settings" tab's own plate stay as they were. `NGB_PAGE_LOG=1` logs how long each drawing
+SETTINGS' Controls panel and the "Settings" tab's own plate stay as they were (Exit's plate, made from the game's Item
+and Exit plates so that it fits beside it, #385, is made from the pack's when a pack is on). `NGB_PAGE_LOG=1` logs how long each drawing
 of a page took.
 
 ## Bring-up tools

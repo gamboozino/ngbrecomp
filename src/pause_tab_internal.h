@@ -43,7 +43,8 @@ void ngb_menu_mark(void);
 #define PT_TAB      5
 #define PT_SPRITE   0x7F00
 #define PT_TEX      0x516
-#define PT_N        3
+#define PT_N        4             /* the Settings plate, its glow, the page, Exit's plate as the seventh */
+#define PT_EXIT     (PT_SPRITE + 3)
 #define DLG_SPRITE  (PT_SPRITE + 8)
 #define DLG_TEX     (PT_TEX + 8)
 
@@ -194,6 +195,7 @@ static inline uint32_t pt_mix_impl(uint32_t c, uint32_t rgb, float a)
 extern uint32_t s_dlg_def, s_dlg_entry;
 extern uint32_t s_entries, s_defs;
 extern int s_ready;
+uint32_t pt_exit_plate(void);      /* Exit's plate: ours when it is the seventh tab, else the game's */
 extern int s_focus;
 extern int s_game_font;
 extern float s_cap_top, s_cap_h;

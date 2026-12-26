@@ -47,6 +47,7 @@ void nv2a_display_short_name(int i, char *out, size_t n);
 #define MENU_TABLES 0x42A280      /* the menu engine's pages, by menu */
 #define PAUSE_PAGES 0x428E78      /* the pause menu's */
 #define EXIT_PLATE  0x177         /* the Exit tab's plate sprite */
+#define ITEM_PLATE  0x178         /* the Item tab's */
 
 
 
@@ -2853,6 +2854,79 @@ uint32_t ngb_sprite_def(uint32_t id)
     return sprite_def(id);
 }
 
+/* Exit's plate as the seventh tab (#385). The game's plates are wide at the top and wide at the bottom in turn, each
+ * fitting the next; Exit's is the second kind, as is ours for Settings (made from it), so beside it Exit's is of the
+ * first: the rim and ends of the Item tab's plate, whose word is well clear of them, with the lettered middle of Exit's,
+ * one going over into the other on the bare metal between. Both pictures w x h, any size of the same shape (a texture
+ * pack's are larger); into item. */
+static void make_exit_plate(uint32_t *item, const uint32_t *exit, int w, int h)
+{
+    for (int y = 0; y < h; y++) {
+        const float v = (y + 0.5f) * 64 / h;               /* (in the game's own texels, 128 x 64) */
+        const float ty = fminf(fminf((v - 4.5f) / 1.5f, (45 - v) / 4), 1);
+        for (int x = 0; x < w && ty > 0; x++) {
+            const float u = (x + 0.5f) * 128 / w;
+            const float tx = fminf(fminf((u - 24) / 4, (103 - u) / 4), 1);
+            if (tx > 0)
+                item[y * w + x] = mix(item[y * w + x], exit[y * w + x] & 0xFFFFFF, tx * ty);
+        }
+    }
+}
+
+static int s_exit_made;            /* s_tex[3] is that plate */
+
+/* The pack's pictures of both plates when a texture pack is on and has them, drawn in place of the texture (the
+ * game's own Exit plate would have been the pack's); looked at again when the pack is turned on or off. */
+static void exit_plate_pack(void)
+{
+    extern uint32_t *ngb_texpack_picture(uint32_t hdr, uint32_t pal_hdr, int *w, int *h);
+    static int was = -1;
+    const int now = pgraph_vk_texpack_enabled();
+    const GuestTex *t = &s_tex[3];
+    if (now == was)
+        return;
+    was = now;
+    uint32_t *px[2] = { NULL, NULL };
+    int w[2] = { 0, 0 }, h[2] = { 0, 0 };
+    for (int i = 0; now && i < 2; i++) {
+        const uint32_t def = sprite_def(i ? EXIT_PLATE : ITEM_PLATE), idx = def ? MEM32(def + 0x10) : PT_TEX;
+        const uint32_t hdr = idx < PT_TEX ? MEM32(0x8DBB28 + idx * 8) : 0;
+        px[i] = hdr ? ngb_texpack_picture(hdr, MEM32(0x8DBB2C + idx * 8), &w[i], &h[i]) : NULL;
+    }
+    if (px[0] && px[1] && w[0] == w[1] && h[0] == h[1] && w[0] > t->w && w[0] * t->h == h[0] * t->w) {
+        make_exit_plate(px[0], px[1], w[0], h[0]);
+        ngb_texture_hd(t->data, MEM32(t->data) & 0xFFFFFF, px[0], w[0], h[0]);
+    } else {
+        ngb_texture_hd(t->data, 0, NULL, 0, 0);
+    }
+    free(px[0]);
+    free(px[1]);
+}
+
+uint32_t pt_exit_plate(void)
+{
+    if (pt_tabs() != 7 || s_ready != 1 || !s_exit_made)
+        return EXIT_PLATE;
+    exit_plate_pack();
+    return PT_EXIT;
+}
+
+/* The texture for it, from the game's two plates; without it (another size, no memory) Exit keeps the game's. */
+static void exit_plate_ready(const uint32_t *exit, int w, int h, uint32_t fmt_low)
+{
+    const uint32_t def = sprite_def(ITEM_PLATE), idx = def ? MEM32(def + 0x10) : PT_TEX;
+    const uint32_t hdr = idx < PT_TEX ? MEM32(0x8DBB28 + idx * 8) : 0;
+    int iw = 0, ih = 0;
+    uint32_t *item = hdr ? read_texture(hdr, MEM32(0x8DBB2C + idx * 8), &iw, &ih) : NULL;
+    if (item && iw == w && ih == h && make_texture(&s_tex[3], w, h, fmt_low)) {
+        make_exit_plate(item, exit, w, h);
+        item[0] = (item[0] & 0xFF000000u) | 0x385385;      /* (a corner, clear: the mark ngb_texture_hd goes by) */
+        upload(&s_tex[3], item);
+        s_exit_made = 1;
+    }
+    free(item);
+}
+
 /* Once the pause menu's sprites are loaded: our plate, glow and page. */
 static int pt_ready(void)
 {
@@ -2889,6 +2963,7 @@ static int pt_ready(void)
         free(plate);
         return 0;
     }
+    exit_plate_ready(plate, w, h, fmt_low);
     make_plate(plate, w, h);
     upload(&s_tex[0], plate);
     memset(plate, 0, sizeof *plate * w * h);
@@ -2904,8 +2979,8 @@ static int pt_ready(void)
         MEM32(e + 4) = pal;           /* unused by A8R8G8B8, but never null */
         MEMF(d) = 0; MEMF(d + 4) = 0; MEMF(d + 8) = 1; MEMF(d + 12) = 1;
         MEM32(d + 0x10) = PT_TEX + i;
-        MEM16(d + 0x14) = (uint16_t)(i < 2 ? w : PAGE_W);
-        MEM16(d + 0x16) = (uint16_t)(i < 2 ? h : PAGE_H);
+        MEM16(d + 0x14) = (uint16_t)(i != 2 ? w : PAGE_W);
+        MEM16(d + 0x16) = (uint16_t)(i != 2 ? h : PAGE_H);
     }
     s_ready = 1;
     fprintf(stderr, "[SETTINGS] pause menu tab ready (textures at %08X %08X %08X)\n",
