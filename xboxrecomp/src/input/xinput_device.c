@@ -624,9 +624,9 @@ static int pad_button_held(void)
 {
     if (__atomic_load_n(&g_kbm_active, __ATOMIC_ACQUIRE) != 0)
         return 0;
-    if (__atomic_load_n(&g_pad_kept, __ATOMIC_ACQUIRE))
-        return 1;
     int id = g_pad_id[0];
+    if (id >= 0 && __atomic_load_n(&g_pad_kept, __ATOMIC_ACQUIRE))   /* (not one unplugged since) */
+        return 1;
     for (int i = 0; i < XBOX_MAX_CONTROLLERS; i++)
         if (id >= 0 && g_held[i].id == id)
             return g_held[i].held != 0;

@@ -2884,12 +2884,14 @@ static void make_exit_plate(uint32_t *item, const uint32_t *exit, int w, int h)
 }
 
 static int s_exit_made;            /* s_tex[3] is that plate */
+static uint32_t s_exit_mark = 0x385385;   /* its first texel's colour (a corner, clear): what ngb_texture_hd goes by */
 
 /* The pack's pictures of both plates when a texture pack is on and has them, drawn in place of the texture (the
  * game's own Exit plate would have been the pack's); looked at again when the pack is turned on or off. */
 static void exit_plate_pack(void)
 {
     extern uint32_t *ngb_texpack_picture(uint32_t hdr, uint32_t pal_hdr, int *w, int *h);
+    extern void (*xbox_GuestDmaWriteHook)(void *host, size_t len);   /* xboxrecomp kernel_file.c */
     static int was = -1;
     const int now = pgraph_vk_texpack_enabled();
     const GuestTex *t = &s_tex[3];
@@ -2898,6 +2900,7 @@ static void exit_plate_pack(void)
     was = now;
     uint32_t *px[2] = { NULL, NULL };
     int w[2] = { 0, 0 }, h[2] = { 0, 0 };
+    s_exit_mark = (s_exit_mark + 1) & 0xFFFFFF;        /* (a new one each time, as upload_page's) */
     for (int i = 0; now && i < 2; i++) {
         const uint32_t def = sprite_def(i ? EXIT_PLATE : ITEM_PLATE), idx = def ? MEM32(def + 0x10) : PT_TEX;
         const uint32_t hdr = idx < PT_TEX ? MEM32(0x8DBB28 + idx * 8) : 0;
@@ -2905,10 +2908,14 @@ static void exit_plate_pack(void)
     }
     if (px[0] && px[1] && w[0] == w[1] && h[0] == h[1] && w[0] > t->w && w[0] * t->h == h[0] * t->w) {
         make_exit_plate(px[0], px[1], w[0], h[0]);
-        ngb_texture_hd(t->data, MEM32(t->data) & 0xFFFFFF, px[0], w[0], h[0]);
+        ngb_texture_hd(t->data, s_exit_mark, px[0], w[0], h[0]);
     } else {
         ngb_texture_hd(t->data, 0, NULL, 0, 0);
     }
+    /* (and into the texture: the renderer keeps the picture it has of one until its texels change) */
+    if (xbox_GuestDmaWriteHook)
+        xbox_GuestDmaWriteHook((void *)XBOX_PTR(t->data), 4);
+    MEM32(t->data) = (MEM32(t->data) & 0xFF000000u) | s_exit_mark;
     free(px[0]);
     free(px[1]);
 }
@@ -2930,7 +2937,7 @@ static void exit_plate_ready(const uint32_t *exit, int w, int h, uint32_t fmt_lo
     uint32_t *item = hdr ? read_texture(hdr, MEM32(0x8DBB2C + idx * 8), &iw, &ih) : NULL;
     if (item && iw == w && ih == h && make_texture(&s_tex[3], w, h, fmt_low)) {
         make_exit_plate(item, exit, w, h);
-        item[0] = (item[0] & 0xFF000000u) | 0x385385;      /* (a corner, clear: the mark ngb_texture_hd goes by) */
+        item[0] = (item[0] & 0xFF000000u) | s_exit_mark;
         upload(&s_tex[3], item);
         s_exit_made = 1;
     }

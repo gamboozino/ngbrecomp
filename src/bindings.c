@@ -939,6 +939,8 @@ static void apply_invert(XBOX_INPUT_STATE *st)
     }
 }
 
+static _Thread_local int s_looking;   /* in ngb_look_now's reading */
+
 /* The right stick as it is this moment, as the game would read it (src/native_fps.c, for a picture between two of the
  * game's readings): no buttons, so the pairs' timing (xbox_pad_remap) is not read twice. 0 if it is not the camera's. */
 int ngb_look_now(short *x, short *y)
@@ -948,7 +950,10 @@ int ngb_look_now(short *x, short *y)
     if (usb_gamepad_block || ngb_quick_frozen() || ngb_menu_up_controls() || ut_camera_wanted())
         return 0;
     if (xbox_InputKeyboardActive()) {
-        if (xbox_InputGetState(0, &st) != 0)    /* (keys and mouse: nothing kept from one reading to the next) */
+        s_looking = 1;                          /* (keys and mouse: Aim Bow's steps are the game's readings only) */
+        const DWORD none = xbox_InputGetState(0, &st);
+        s_looking = 0;
+        if (none != 0)
             return 0;
     } else {
         if (xbox_InputGetStateRaw(0, &st) != 0)
@@ -1168,6 +1173,7 @@ enum { AIM_OFF, AIM_DRAW, AIM_UP, AIM_LEAVE };
 static struct {
     int state, was_key, was_shot;
     Uint64 at, seen, shot;       /* the state's start; the aim last up; the last shot */
+    Uint64 read;                 /* last gone through */
 } s_aim[AIM_KEYS + 1];
 void xbox_InputHoldPad(int on);  /* xboxrecomp's xinput_device.c */
 int ngb_bow_ready(void);         /* src/camera.c */
@@ -1191,17 +1197,34 @@ static void aim_state(int who, int state, Uint64 now)
 static void bow_aim_key_wait(int who)
 {
     if (s_aim[who].state != AIM_OFF)
-        s_aim[who].at = s_aim[who].seen = SDL_GetTicks64();
+        s_aim[who].at = s_aim[who].seen = s_aim[who].read = SDL_GetTicks64();
+}
+
+/* The action can no longer be pressed here (unbound): no aim of it left on. */
+static void bow_aim_key_off(int who)
+{
+    s_aim[who].was_key = 0;
+    if (s_aim[who].state != AIM_OFF)
+        aim_state(who, AIM_OFF, SDL_GetTicks64());
 }
 
 static void bow_aim_key(XBOX_INPUT_STATE *st, int who, int key)
 {
+    if (s_looking)
+        return;
     BYTE *an = st->Gamepad.bAnalogButtons;
     const int press = key && !s_aim[who].was_key;
     s_aim[who].was_key = key;
     if (s_aim[who].state == AIM_OFF && !press)
         return;
     const Uint64 now = SDL_GetTicks64();
+    /* not read for a while (the other device in use, the pad unplugged) and the aim gone meanwhile: nothing to leave */
+    if (s_aim[who].state != AIM_OFF && now - s_aim[who].read > 500 && !ngb_bow_aim_up()) {
+        aim_state(who, AIM_OFF, now);
+        if (!press)
+            return;
+    }
+    s_aim[who].read = now;
     const int shoot = ngb_game_button_for(4), guard = ngb_game_button_for(7);   /* Projectile Weapon, Guard */
     if (shoot < 0 || guard < 0) {
         if (s_aim[who].state != AIM_OFF)
@@ -1308,6 +1331,7 @@ void xbox_pad_remap(XBOX_INPUT_STATE *st, DWORD port)
     /* The controller as it is when nothing is rebound -- here or in the game's own Button Settings. */
     if (!quick && ((s_pad_identity && game_buttons_default()) || getenv("NGB_NO_PAD_REMAP"))) {
         hold_back_reset(port);
+        bow_aim_key_off(port < 5 ? (int)port : 4);
         s_menu_held[port < 5 ? port : 4] = 0;   /* (as it is: the same button in play, nothing to hold back) */
         bow_aim_entry(st);
         return;

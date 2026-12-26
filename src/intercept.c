@@ -47,8 +47,8 @@ static int intercept_kind(uint32_t d)
     if (MEM32(d) != 0x5F726863u || MEM32(d + 4) != 0x32746164u)   /* "chr_dat2" */
         return -1;
     uint32_t end = d + MEM32(d + 0xC), list = MEM32(d + 0x30);
-    if (list < d || list + 4 * 9 > end || MEM32(list) < d || move_record(d, 3) + 12 > end ||
-        MEM32(list + 4 * 8) < d || kind_byte(d, 4) >= end)   /* its list not made addresses yet, or not as Ryu's */
+    if (list < d || list >= end || list + 4 * 9 > end || MEM32(list) < d || MEM32(list) >= end ||
+        move_record(d, 3) + 12 > end || MEM32(list + 4 * 8) < d || MEM32(list + 4 * 8) >= end || kind_byte(d, 4) >= end)   /* its list not made addresses yet, or not as Ryu's */
         return -1;
     for (int k = 0; k < 2; k++) {
         int ok = 1;
