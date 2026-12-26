@@ -12,6 +12,7 @@ extern "C" {
 
 enum {
     A_ATTACK, A_SPECIAL, A_JUMP, A_PROJECTILE, A_NINPO, A_WINDRUN, A_GUARD, A_CAMERA,
+    A_AIM_BOW,                   /* Aim Bow: straight to a bow's first-person aim (#384), nothing bound by default */
     A_MAP, A_KARMA, A_PAUSE, A_BACK, A_LSTICK, A_RSTICK,
     A_MOVE_UP, A_MOVE_DOWN, A_MOVE_LEFT, A_MOVE_RIGHT,
     A_CAM_UP, A_CAM_DOWN, A_CAM_LEFT, A_CAM_RIGHT,

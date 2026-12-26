@@ -77,7 +77,9 @@ typedef enum NgbSettingId {
     NGB_SET_VFRLIMIT        = 66,
     NGB_SET_MENURES         = 67,
     NGB_SET_BUTTONRES       = 68,
-    NGB_SET_COUNT           = 69
+    NGB_SET_AIM_TOGGLE      = 69,
+    NGB_SET_AIR_CENTER      = 70,
+    NGB_SET_COUNT           = 71
 } NgbSettingId;
 
 /*

@@ -105,6 +105,8 @@ DWORD xbox_InputSetState(DWORD dwPort, const XBOX_VIBRATION *pVibration);
 int xbox_InputControllerPresent(void);
 /* The keyboard and mouse are the device in use (last touched), not a pad. */
 int xbox_InputKeyboardActive(void);
+/* The pads stay the device in use while the mouse moves, as with a button held */
+void xbox_InputHoldPad(int on);
 /* The pad in use is a PlayStation one (its button prompts). */
 int xbox_InputPadPlayStation(void);
 /* The pad in use is a Nintendo one; its face buttons by label (1, SDL's default) or by place (0). */

@@ -39,9 +39,16 @@ int ngb_camera_first_person(void)
 /* Right Stick Aims the Bow, getting to the aim (src/bindings.c): a bow equipped and its first-person view not up
  * yet. The game goes to that view when the left stick is pushed with the bow drawn; there the right stick's push
  * is handed on as the left one's. */
+int ngb_bow_ready(void);
 int ngb_bow_aim_wanted(void)
 {
-    if (!ngb_pc_setting(59) || s_frame - s_fp_seen <= 1 || MEM8(0x4B7640) >= 0x20)
+    return ngb_pc_setting(59) && s_frame - s_fp_seen > 1 && ngb_bow_ready();
+}
+
+/* A bow equipped (Aim Bow, src/bindings.c). */
+int ngb_bow_ready(void)
+{
+    if (MEM8(0x4B7640) >= 0x20)
         return 0;
     switch (MEM16(0x58A572 + MEM8(0x4B7640) * 0x210u)) {
     case 0xF8: case 0x27: case 0x29: case 0x8D: case 0xE2:
@@ -83,6 +90,12 @@ static unsigned s_aim_frame = ~0u - 8;   /* the last frame that view was the aim
 int ngb_mouse_aims_now(void)
 {
     return ngb_pc_setting(56) && s_frame - s_aim_frame <= 1;
+}
+
+/* That aim up, whatever turns it (Aim Bow) */
+int ngb_bow_aim_up(void)
+{
+    return s_frame - s_aim_frame <= 1;
 }
 
 static void mouse_aim(uint32_t view)
@@ -2704,3 +2717,858 @@ loc_0004890C: ;
     #undef fp_st1
 }
 
+/* Center Camera in the Air (Controls, setting 70, #383). What Ryu does about the camera each tick: the function gives 1
+ * for a turn behind him while Center Camera is held, but not in a jump (his way of moving, +0x2799 of the player: 0 on
+ * the ground, 1 in the air). With the option on a jump is taken as the ground is. The camera goes to its place by where
+ * he is then, so it stayed as high as the jump and looked down on him once he landed: it is centered again as he lands,
+ * unless the right stick turned it in between. The function is the lifted one with only those two changes. */
+static int s_air_centered;
+
+static uint32_t air_center(uint32_t way)
+{
+    if (way != 1 || !ngb_pc_setting(70))
+        return way;
+    s_air_centered = 1;
+    return 0;
+}
+
+static int air_center_landed(uint32_t player)
+{
+    if (!s_air_centered)
+        return 0;
+    const uint32_t axis = MEM8(0xDB932E) * 0x3Cu;
+    const uint8_t way = MEM8(player + 0x2799);
+    if (abs(SMEM16(axis * 2 + 0xD219CC)) > 8000 || abs(SMEM16(axis * 2 + 0xD219CE)) > 8000 || way > 1)
+        s_air_centered = 0;
+    if (!s_air_centered || way == 1)
+        return 0;
+    s_air_centered = 0;
+    return 1;
+}
+
+/**
+ * sub_00033160
+ * Original: 0x00033160 - 0x000336F1 (1425 bytes, 358 insns)
+ * Category: game_vtable
+ * CC: cdecl, 0 params, returns int_or_void
+ * Frame: fpo_leaf
+ */
+void sub_00033160(void)
+{
+    RECOMP_ENTRY(0x00033160u);
+    uint32_t ebp = 0;
+    ebp = g_ebp;  /* frameless: caller's frame */
+    int _flags = 0; /* fallback flag var */
+    uint32_t _fa = 0, _fb = 0;
+    int32_t _fas = 0, _fbs = 0;
+    (void)_fa; (void)_fb; (void)_fas; (void)_fbs;
+    ebp = g_seh_ebp; /* fpo_leaf: inherit caller's frame */
+
+loc_00033160: ;
+    _fb = (uint32_t)(0xC) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* sub source, before the write */
+    esp = esp - 0xC;
+    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* sub result */
+    _fa = (uint32_t)(MEM8(0xDB9894)) & 0xFFu; _fb = (uint32_t)(2) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp MEM8(0xDB9894), 2 (8-bit) */
+    PUSH32(esp, ebx);
+    PUSH32(esp, ebp);
+    ebp = MEM32(esp + 0x1C);
+    PUSH32(esp, esi);
+    esi = MEM32(0xDB9CA0);
+    PUSH32(esp, edi);
+    MEM32(esp + 0x14) = 0;
+    if (CMP_EQ(_fa, _fb)) goto loc_000336E7; /* je: equal / zero */
+
+loc_00033186: ;
+    edi = ZX8(MEM8(ebp + 0x27F0));
+    { int64_t _r = (int64_t)(int32_t)(edi) * (int64_t)(int32_t)(0xDD0);
+      edi = (uint32_t)_r;
+      _fa = (uint32_t)_r & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); _fb = (_r != (int64_t)(int32_t)_r); } /* imul */
+    _fb = (uint32_t)(0x4968B0) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
+    edi = edi + 0x4968B0;
+    _fa = (uint32_t)(edi) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
+    _fa = (uint32_t)(ebp) & 0xFFFFFFFFu; _fb = (uint32_t)(0x4B4E50) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ebp, 0x4B4E50 (32-bit) */
+    MEM32(esp + 0x18) = edi;
+    if (CMP_NE(_fa, _fb)) goto loc_000331B2; /* jne: not equal / not zero */
+
+loc_000331A5: ;
+    SET_LO8(eax, MEM8(0xD6A10A));
+    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(0) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 0 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336E7; /* je: equal / zero */
+
+loc_000331B2: ;
+    eax = ZX8(MEM8(ebp + 0x27F0));
+    { int64_t _r = (int64_t)(int32_t)(eax) * (int64_t)(int32_t)(0xDD0);
+      eax = (uint32_t)_r;
+      _fa = (uint32_t)_r & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); _fb = (_r != (int64_t)(int32_t)_r); } /* imul */
+    SET_LO8(ecx, MEM8(eax + 0x4968B1));
+    _fa = (uint32_t)(LO8(ecx)) & 0xFFu; _fb = (uint32_t)(0) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(ecx), 0 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336E7; /* je: equal / zero */
+
+loc_000331CD: ;
+    SET_LO8(eax, MEM8(edi));
+    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(4) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 4 (8-bit) */
+    if (CMP_AE(_fa, _fb)) goto loc_000336E7; /* jae: above or equal (unsigned >=) */
+
+loc_000331D7: ;
+    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fb = (uint32_t)(2) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp esi, 2 (32-bit) */
+    ebx = 1;
+    if (CMP_EQ(_fa, _fb)) goto loc_000332CD; /* je: equal / zero */
+
+loc_000331E5: ;
+    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fb = (uint32_t)(3) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp esi, 3 (32-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000332CD; /* je: equal / zero */
+
+loc_000331EE: ;
+    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fb = (uint32_t)(4) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp esi, 4 (32-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000332CD; /* je: equal / zero */
+
+loc_000331F7: ;
+    _fa = (uint32_t)(MEM8(0xDB9C6A)) & 0xFFu; _fb = (uint32_t)(8) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp MEM8(0xDB9C6A), 8 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_00033347; /* je: equal / zero */
+
+loc_00033204: ;
+    _fa = (uint32_t)(MEM8(edi + 3)) & 0xFFu; _fb = (uint32_t)(LO8(ebx)) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp MEM8(edi + 3), LO8(ebx) (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_00033347; /* je: equal / zero */
+
+loc_0003320D: ;
+    SET_LO8(ecx, MEM8(0xDB9ACC));
+    _fa = (uint32_t)(LO8(ecx)) & 0xFFu; _fb = (uint32_t)(0) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(ecx), 0 (8-bit) */
+    eax = ZX8(LO8(eax));
+    if (CMP_NE(_fa, _fb)) goto loc_00033293; /* jne: not equal / not zero */
+
+loc_0003321A: ;
+    ecx = eax;
+    { int64_t _r = (int64_t)(int32_t)(ecx) * (int64_t)(int32_t)(0x1C8);
+      ecx = (uint32_t)_r;
+      _fa = (uint32_t)_r & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); _fb = (_r != (int64_t)(int32_t)_r); } /* imul */
+    ecx = MEM32(ecx + 0xDB9EB0);
+    edx = eax + eax * 2;
+    edx = edx << 5;
+    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* shift result */
+    _fa = (uint32_t)(MEM32(edx + 0xDB9D34)) & 0xFFFFFFFFu; _fb = (uint32_t)(ecx) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* test MEM32(edx + 0xDB9D34), ecx (32-bit) */
+    if (TEST_Z(_fa, _fb)) goto loc_00033252; /* je: equal / zero */
+
+loc_00033236: ;
+    PUSH32(esp, ebx);
+    PUSH32(esp, 0);
+    PUSH32(esp, ebp);
+    PUSH32(esp, 0xFD);
+    MEM8(0xDB9ACC) = LO8(ebx);
+    PUSH32(esp, 0x0003324Au); RECOMP_ABI_CALL(0x000E8390u, sub_000E8390); /* call 0x000E8390 */
+
+loc_0003324A: ;
+    _fb = (uint32_t)(0x10) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
+    esp = esp + 0x10;
+    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
+    goto loc_00033347;
+
+loc_00033252: ;
+    { int64_t _r = (int64_t)(int32_t)(eax) * (int64_t)(int32_t)(0x78);
+      eax = (uint32_t)_r;
+      _fa = (uint32_t)_r & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); _fb = (_r != (int64_t)(int32_t)_r); } /* imul */
+    _fa = (uint32_t)(MEM16(eax + 0xD219CE)) & 0xFFFFu; _fb = (uint32_t)(0) & 0xFFFFu;
+    _fas = (int32_t)(int16_t)(_fa); _fbs = (int32_t)(int16_t)(_fb); /* cmp MEM16(eax + 0xD219CE), 0 (16-bit) */
+    if (CMP_NE(_fa, _fb)) goto loc_0003326D; /* jne: not equal / not zero */
+
+loc_0003325F: ;
+    _fa = (uint32_t)(MEM16(eax + 0xD219CC)) & 0xFFFFu; _fb = (uint32_t)(0) & 0xFFFFu;
+    _fas = (int32_t)(int16_t)(_fa); _fbs = (int32_t)(int16_t)(_fb); /* cmp MEM16(eax + 0xD219CC), 0 (16-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_00033347; /* je: equal / zero */
+
+loc_0003326D: ;
+    _fa = (uint32_t)(MEM16(eax + 0xD219D6)) & 0xFFFFu; _fb = (uint32_t)(0) & 0xFFFFu;
+    _fas = (int32_t)(int16_t)(_fa); _fbs = (int32_t)(int16_t)(_fb); /* cmp MEM16(eax + 0xD219D6), 0 (16-bit) */
+    if (CMP_NE(_fa, _fb)) goto loc_00033347; /* jne: not equal / not zero */
+
+loc_0003327B: ;
+    _fa = (uint32_t)(MEM16(eax + 0xD219D4)) & 0xFFFFu; _fb = (uint32_t)(0) & 0xFFFFu;
+    _fas = (int32_t)(int16_t)(_fa); _fbs = (int32_t)(int16_t)(_fb); /* cmp MEM16(eax + 0xD219D4), 0 (16-bit) */
+    if (CMP_NE(_fa, _fb)) goto loc_00033347; /* jne: not equal / not zero */
+
+loc_00033289: ;
+    esi = 2;
+    goto loc_00033347;
+
+loc_00033293: ;
+    edx = eax;
+    { int64_t _r = (int64_t)(int32_t)(edx) * (int64_t)(int32_t)(0x1C8);
+      edx = (uint32_t)_r;
+      _fa = (uint32_t)_r & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); _fb = (_r != (int64_t)(int32_t)_r); } /* imul */
+    ecx = MEM32(edx + 0xDB9EB0);
+    eax = eax + eax * 2;
+    eax = eax << 5;
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* shift result */
+    _fa = (uint32_t)(MEM32(eax + 0xDB9D34)) & 0xFFFFFFFFu; _fb = (uint32_t)(ecx) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* test MEM32(eax + 0xDB9D34), ecx (32-bit) */
+    if (TEST_Z(_fa, _fb)) goto loc_00033347; /* je: equal / zero */
+
+loc_000332B3: ;
+    PUSH32(esp, ebx);
+    PUSH32(esp, 0);
+    PUSH32(esp, ebp);
+    PUSH32(esp, 0xFC);
+    MEM8(0xDB9ACC) = 0;
+    PUSH32(esp, 0x000332C8u); RECOMP_ABI_CALL(0x000E8390u, sub_000E8390); /* call 0x000E8390 */
+
+loc_000332C8: ;
+    _fb = (uint32_t)(0x10) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
+    esp = esp + 0x10;
+    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
+    goto loc_00033347;
+
+loc_000332CD: ;
+    ecx = ZX8(LO8(eax));
+    edx = ecx;
+    { int64_t _r = (int64_t)(int32_t)(edx) * (int64_t)(int32_t)(0x1C8);
+      edx = (uint32_t)_r;
+      _fa = (uint32_t)_r & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); _fb = (_r != (int64_t)(int32_t)_r); } /* imul */
+    edx = MEM32(edx + 0xDB9EB0);
+    eax = ecx + ecx * 2;
+    eax = eax << 5;
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* shift result */
+    _fa = (uint32_t)(MEM32(eax + 0xDB9D34)) & 0xFFFFFFFFu; _fb = (uint32_t)(edx) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* test MEM32(eax + 0xDB9D34), edx (32-bit) */
+    if (TEST_Z(_fa, _fb)) goto loc_00033306; /* je: equal / zero */
+
+loc_000332EC: ;
+    PUSH32(esp, ebx);
+    esi = 0; /* xor self */
+    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
+    PUSH32(esp, esi);
+    PUSH32(esp, ebp);
+    PUSH32(esp, 0xFD);
+    MEM8(0xDB9ACC) = LO8(ebx);
+    PUSH32(esp, 0x00033301u); RECOMP_ABI_CALL(0x000E8390u, sub_000E8390); /* call 0x000E8390 */
+
+loc_00033301: ;
+    _fb = (uint32_t)(0x10) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
+    esp = esp + 0x10;
+    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
+    goto loc_00033347;
+
+loc_00033306: ;
+    _fa = (uint32_t)(MEM8(0xDB9C6A)) & 0xFFu; _fb = (uint32_t)(8) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp MEM8(0xDB9C6A), 8 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_00033345; /* je: equal / zero */
+
+loc_0003330F: ;
+    eax = ecx;
+    { int64_t _r = (int64_t)(int32_t)(eax) * (int64_t)(int32_t)(0x78);
+      eax = (uint32_t)_r;
+      _fa = (uint32_t)_r & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); _fb = (_r != (int64_t)(int32_t)_r); } /* imul */
+    _fa = (uint32_t)(MEM16(eax + 0xD219CA)) & 0xFFFFu; _fb = (uint32_t)(0) & 0xFFFFu;
+    _fas = (int32_t)(int16_t)(_fa); _fbs = (int32_t)(int16_t)(_fb); /* cmp MEM16(eax + 0xD219CA), 0 (16-bit) */
+    if (CMP_NE(_fa, _fb)) goto loc_00033328; /* jne: not equal / not zero */
+
+loc_0003331E: ;
+    _fa = (uint32_t)(MEM16(eax + 0xD219C8)) & 0xFFFFu; _fb = (uint32_t)(0) & 0xFFFFu;
+    _fas = (int32_t)(int16_t)(_fa); _fbs = (int32_t)(int16_t)(_fb); /* cmp MEM16(eax + 0xD219C8), 0 (16-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_0003333C; /* je: equal / zero */
+
+loc_00033328: ;
+    _fa = (uint32_t)(MEM16(eax + 0xD219D2)) & 0xFFFFu; _fb = (uint32_t)(0) & 0xFFFFu;
+    _fas = (int32_t)(int16_t)(_fa); _fbs = (int32_t)(int16_t)(_fb); /* cmp MEM16(eax + 0xD219D2), 0 (16-bit) */
+    if (CMP_NE(_fa, _fb)) goto loc_0003333C; /* jne: not equal / not zero */
+
+loc_00033332: ;
+    _fa = (uint32_t)(MEM16(eax + 0xD219D0)) & 0xFFFFu; _fb = (uint32_t)(0) & 0xFFFFu;
+    _fas = (int32_t)(int16_t)(_fa); _fbs = (int32_t)(int16_t)(_fb); /* cmp MEM16(eax + 0xD219D0), 0 (16-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_00033345; /* je: equal / zero */
+
+loc_0003333C: ;
+    PUSH32(esp, 0x00033341u); RECOMP_ABI_CALL(0x000339F0u, sub_000339F0); /* call 0x000339F0 */
+
+loc_00033341: ;
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0 (32-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_00033347; /* je: equal / zero */
+
+loc_00033345: ;
+    esi = 0; /* xor self */
+    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
+
+loc_00033347: ;
+    SET_LO8(edx, MEM8(edi + 4));
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x73) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x73 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336B2; /* je: equal / zero */
+
+loc_00033353: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x74) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x74 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336B2; /* je: equal / zero */
+
+loc_0003335C: ;
+    ecx = 2;
+    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fb = (uint32_t)(ecx) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp esi, ecx (32-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_00033373; /* je: equal / zero */
+
+loc_00033365: ;
+    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fb = (uint32_t)(3) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp esi, 3 (32-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_00033373; /* je: equal / zero */
+
+loc_0003336A: ;
+    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fb = (uint32_t)(4) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp esi, 4 (32-bit) */
+    if (CMP_NE(_fa, _fb)) goto loc_000334C2; /* jne: not equal / not zero */
+
+loc_00033373: ;
+    SET_LO8(eax, MEM8(ebp + 0x279C));
+    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(0) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 0 (8-bit) */
+    if (CMP_NE(_fa, _fb)) goto loc_000334C2; /* jne: not equal / not zero */
+
+loc_00033381: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0xFF) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0xFF (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000334C2; /* je: equal / zero */
+
+loc_0003338A: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(LO8(ebx)) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), LO8(ebx) (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000334C2; /* je: equal / zero */
+
+loc_00033392: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x46) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x46 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000334C2; /* je: equal / zero */
+
+loc_0003339B: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x47) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x47 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000334C2; /* je: equal / zero */
+
+loc_000333A4: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0xBE) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0xBE (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000334C2; /* je: equal / zero */
+
+loc_000333AD: ;
+    eax = ZX8(MEM8(ebp + 0x2799));
+    _fb = (uint32_t)(0) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* sub source, before the write */
+    eax = eax - 0;
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* sub result */
+    if ((_fa == 0)) goto loc_000333E0; /* je: equal / zero */
+
+loc_000333B9: ;
+    _fb = (uint32_t)(4) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* sub source, before the write */
+    eax = eax - 4;
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* sub result */
+    if ((_fa == 0)) goto loc_000333D7; /* je: equal / zero */
+
+loc_000333BE: ;
+    eax--;
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x7FFFFFFFu); /* dec result/SF/OF; CF unchanged */
+    if ((_fa != 0)) goto loc_000336BA; /* jne: not equal / not zero */
+
+loc_000333C5: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000333D7; /* je: equal / zero */
+
+loc_000333C9: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0xA7) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0xA7 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000333D7; /* je: equal / zero */
+
+loc_000333CE: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0xB1) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0xB1 (8-bit) */
+    if (CMP_NE(_fa, _fb)) goto loc_000336BA; /* jne: not equal / not zero */
+
+loc_000333D7: ;
+    MEM32(esp + 0x14) = ecx;
+    goto loc_000336BA;
+
+loc_000333E0: ;
+    _fa = (uint32_t)(MEM8(edi + 5)) & 0xFFu; _fb = (uint32_t)(0x22) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp MEM8(edi + 5), 0x22 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_000333EA: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0xF) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0xF (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_000333F3: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x10) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x10 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_000333FC: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x27) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x27 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033405: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x29) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x29 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_0003340E: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x2B) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x2B (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033417: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x2C) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x2C (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033420: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x31) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x31 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033429: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x33) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x33 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033432: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x3A) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x3A (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_0003343B: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x3B) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x3B (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033444: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x5F) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x5F (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_0003344D: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x60) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x60 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033456: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x61) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x61 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_0003345F: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x69) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x69 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033468: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x7D) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x7D (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033471: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x7E) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x7E (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_0003347A: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x80) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x80 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033483: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x8C) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x8C (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_0003348C: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0xA0) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0xA0 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033495: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0xA1) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0xA1 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_0003349E: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0xA2) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0xA2 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_000334A7: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x63) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x63 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_000334B0: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x64) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x64 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_000334B9: ;
+    MEM32(esp + 0x14) = ecx;
+    goto loc_000336BA;
+
+loc_000334C2: ;
+    eax = MEM32(esp + 0x18);
+    esi = ZX8(MEM8(eax));
+    edi = esi + esi * 2;
+    edi = edi << 5;
+    _fa = (uint32_t)(edi) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* shift result */
+    SET_LO8(eax, MEM8(edi + 0xDB9CEF));
+    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(0) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 0 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_00033601; /* je: equal / zero */
+
+loc_000334DD: ;
+    ecx = esi;
+    { int64_t _r = (int64_t)(int32_t)(ecx) * (int64_t)(int32_t)(0x1C8);
+      ecx = (uint32_t)_r;
+      _fa = (uint32_t)_r & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); _fb = (_r != (int64_t)(int32_t)_r); } /* imul */
+    eax = MEM32(ecx + 0xDB9EA8);
+    _fa = (uint32_t)(MEM32(edi + 0xDB9D38)) & 0xFFFFFFFFu; _fb = (uint32_t)(eax) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* test MEM32(edi + 0xDB9D38), eax (32-bit) */
+    if (TEST_Z(_fa, _fb) && !air_center_landed(ebp)) goto loc_00033601; /* je: equal / zero */
+
+loc_000334F7: ;
+    PUSH32(esp, 0x000334FCu); RECOMP_ABI_CALL(0x002EB430u, sub_002EB430); /* call 0x002EB430 */
+
+loc_000334FC: ;
+    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(0) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 0 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_00033601; /* je: equal / zero */
+
+loc_00033504: ;
+    eax = ZX8(MEM8(ebp + 0x2799));
+    eax = air_center(eax);   /* Center Camera in the Air */
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(5) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 5 (32-bit) */
+    if (CMP_A(_fa, _fb)) goto loc_000336BA; /* ja: above (unsigned >) */
+
+loc_00033514: ;
+    { uint32_t _jt = MEM32(eax * 4 + 0x336F4); /* switch: 6 entries, 3 targets */
+    if (_jt == 0x0003351Bu) goto loc_0003351B;
+    if (_jt == 0x000335F8u) goto loc_000335F8;
+    if (_jt == 0x000336BAu) goto loc_000336BA;
+    g_seh_ebp = ebp; RECOMP_ITAIL(_jt); return; }
+
+loc_0003351B: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0xF) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0xF (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033524: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x10) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x10 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_0003352D: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x27) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x27 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033536: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x29) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x29 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_0003353F: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x2B) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x2B (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033548: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x2C) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x2C (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033551: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x31) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x31 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_0003355A: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x33) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x33 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033563: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x3A) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x3A (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_0003356C: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x3B) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x3B (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033575: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x5F) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x5F (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_0003357E: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x60) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x60 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033587: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x61) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x61 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033590: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x69) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x69 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033599: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x7D) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x7D (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_000335A2: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x7E) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x7E (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_000335AB: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x80) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x80 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_000335B4: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x8C) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x8C (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_000335BD: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0xA0) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0xA0 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_000335C6: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0xA1) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0xA1 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_000335CF: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0xA2) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0xA2 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_000335D8: ;
+    ecx = MEM32(esp + 0x20);
+    PUSH32(esp, 0x000335E1u); RECOMP_ABI_CALL(0x0003E3B0u, sub_0003E3B0); /* call 0x0003E3B0 */
+
+loc_000335E1: ;
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0 (32-bit) */
+    if (CMP_NE(_fa, _fb)) goto loc_000336BA; /* jne: not equal / not zero */
+
+loc_000335E9: ;
+    eax = ebp;
+    PUSH32(esp, 0x000335F0u); RECOMP_ABI_CALL(0x0003D2C0u, sub_0003D2C0); /* call 0x0003D2C0 */
+
+loc_000335F0: ;
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0 (32-bit) */
+    if (CMP_NE(_fa, _fb)) goto loc_000336BA; /* jne: not equal / not zero */
+
+loc_000335F8: ;
+    MEM32(esp + 0x14) = ebx;
+    goto loc_000336BA;
+
+loc_00033601: ;
+    eax = MEM32(edi + 0xDB9D3C);
+    { int64_t _r = (int64_t)(int32_t)(esi) * (int64_t)(int32_t)(0x1C8);
+      esi = (uint32_t)_r;
+      _fa = (uint32_t)_r & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); _fb = (_r != (int64_t)(int32_t)_r); } /* imul */
+    ecx = MEM32(esi + 0xDB9EA8);
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(ecx) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* test eax, ecx (32-bit) */
+    if (TEST_Z(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_0003361B: ;
+    SET_LO8(eax, MEM8(ebp + 0x2799));
+    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(0) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 0 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_0003363F; /* je: equal / zero */
+
+loc_00033625: ;
+    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(3) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 3 (8-bit) */
+    if (CMP_BE(_fa, _fb)) goto loc_000336BA; /* jbe: below or equal (unsigned <=) */
+
+loc_0003362D: ;
+    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(5) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 5 (8-bit) */
+    if (CMP_A(_fa, _fb)) goto loc_000336BA; /* ja: above (unsigned >) */
+
+loc_00033635: ;
+    MEM32(esp + 0x14) = 5;
+    goto loc_000336BA;
+
+loc_0003363F: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0xF) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0xF (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033644: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x10) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x10 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033649: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x27) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x27 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_0003364E: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x29) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x29 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033653: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x2B) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x2B (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033658: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x2C) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x2C (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_0003365D: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x31) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x31 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033662: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x33) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x33 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033667: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x3A) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x3A (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_0003366C: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x3B) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x3B (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033671: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x5F) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x5F (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033676: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x60) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x60 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_0003367B: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x61) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x61 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033680: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x69) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x69 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033685: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x7D) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x7D (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_0003368A: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x7E) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x7E (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_0003368F: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x80) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x80 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033694: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0x8C) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0x8C (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_00033699: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0xA0) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0xA0 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_0003369E: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0xA1) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0xA1 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_000336A3: ;
+    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0xA2) & 0xFFu;
+    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0xA2 (8-bit) */
+    if (CMP_EQ(_fa, _fb)) goto loc_000336BA; /* je: equal / zero */
+
+loc_000336A8: ;
+    MEM32(esp + 0x14) = 5;
+    goto loc_000336BA;
+
+loc_000336B2: ;
+    MEM32(esp + 0x14) = 6;
+
+loc_000336BA: ;
+    ecx = 8;
+    PUSH32(esp, 0x000336C4u); RECOMP_ABI_CALL(0x000324C0u, sub_000324C0); /* call 0x000324C0 */
+
+loc_000336C4: ;
+    edx = MEM32(esp + 0x18);
+    ecx = ZX8(MEM8(edx));
+    { int64_t _r = (int64_t)(int32_t)(ecx) * (int64_t)(int32_t)(0x78);
+      ecx = (uint32_t)_r;
+      _fa = (uint32_t)_r & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); _fb = (_r != (int64_t)(int32_t)_r); } /* imul */
+    _fa = (uint32_t)(MEM32(ecx + 0xD219A8)) & 0xFFFFFFFFu; _fb = (uint32_t)(eax) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* test MEM32(ecx + 0xD219A8), eax (32-bit) */
+    if (TEST_Z(_fa, _fb)) goto loc_000336DB; /* je: equal / zero */
+
+loc_000336D6: ;
+    PUSH32(esp, 0x000336DBu); RECOMP_ABI_CALL(0x000409C0u, sub_000409C0); /* call 0x000409C0 */
+
+loc_000336DB: ;
+    eax = MEM32(esp + 0x14);
+    POP32(esp, edi);
+    POP32(esp, esi);
+    POP32(esp, ebp);
+    POP32(esp, ebx);
+    _fb = (uint32_t)(0xC) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
+    esp = esp + 0xC;
+    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
+    esp += 4; return; /* ret */
+
+loc_000336E7: ;
+    POP32(esp, edi);
+    POP32(esp, esi);
+    POP32(esp, ebp);
+    eax = 0; /* xor self */
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
+    POP32(esp, ebx);
+    _fb = (uint32_t)(0xC) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
+    esp = esp + 0xC;
+    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
+    esp += 4; return; /* ret */
+
+}

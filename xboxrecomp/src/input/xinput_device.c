@@ -614,10 +614,18 @@ static void note_held(int id, unsigned bit, int down)
 /* A button or a trigger held on the first port's pad while the pads are the device in use: the mouse moving takes
  * nothing from it. Moved with a bow drawn (a hand on the mouse, or a gyro mapped to it), it made the keyboard and mouse
  * the device in use, the pad's buttons read as let go and the arrow flew (#375). A key or a mouse button still does. */
+static int g_pad_kept;   /* the title says as much without a button held (an aim a press turned on: #384) */
+void xbox_InputHoldPad(int on)
+{
+    __atomic_store_n(&g_pad_kept, on, __ATOMIC_RELEASE);
+}
+
 static int pad_button_held(void)
 {
     if (__atomic_load_n(&g_kbm_active, __ATOMIC_ACQUIRE) != 0)
         return 0;
+    if (__atomic_load_n(&g_pad_kept, __ATOMIC_ACQUIRE))
+        return 1;
     int id = g_pad_id[0];
     for (int i = 0; i < XBOX_MAX_CONTROLLERS; i++)
         if (id >= 0 && g_held[i].id == id)

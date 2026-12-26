@@ -178,6 +178,8 @@ static int setting_of(const NgbSettings *s, int which)
     case NGB_SET_MOUSE_BOW_AIM:  return s->mouse_bow_aim;
     case NGB_SET_KEEP60:         return s->keep_60fps;
     case NGB_SET_RSTICK_BOW_AIM: return s->right_stick_bow_aim;
+    case NGB_SET_AIM_TOGGLE:     return s->aim_bow_toggle;
+    case NGB_SET_AIR_CENTER:     return s->air_center;
     case NGB_SET_TOUCH_OPACITY:  return ngb_touch_opacity_value(s->touch_opacity);
     case NGB_SET_TOUCH_AUTOHIDE: return s->touch_autohide;
     case NGB_SET_LOADDETAIL:     return s->detail_under_load;
@@ -346,6 +348,8 @@ void ngb_pc_set_setting(int which, int value)
     case NGB_SET_MOUSE_BOW_AIM: s_running.mouse_bow_aim = !!value; break;
     case NGB_SET_KEEP60: s_running.keep_60fps = !!value; break;   /* at the next frame (src/keep_60fps.c) */
     case NGB_SET_RSTICK_BOW_AIM: s_running.right_stick_bow_aim = !!value; break;
+    case NGB_SET_AIM_TOGGLE:     s_running.aim_bow_toggle = !!value; break;
+    case NGB_SET_AIR_CENTER:     s_running.air_center = !!value; break;
     case NGB_SET_TOUCH_OPACITY: s_running.touch_opacity = ngb_touch_opacity_value(value); break;   /* (src/touch_pad.c, at once) */
     case NGB_SET_TOUCH_AUTOHIDE: s_running.touch_autohide = value == 1; break;   /* (src/touch_pad.c's hide button) */
     case NGB_SET_LOADDETAIL: s_running.detail_under_load = !!value; break;

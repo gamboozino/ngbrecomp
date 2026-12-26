@@ -30,7 +30,7 @@ int ngb_menu_up_controls(void);
 int ngb_ut_charging(void);       /* src/ut_charge.c: Ryu's charging action now */
 
 /* What an action presses on the game's pad. */
-enum { T_BTN, T_AN, T_AN2, T_AXIS, T_HOST };
+enum { T_BTN, T_AN, T_AN2, T_AXIS, T_HOST, T_AIM };
 typedef struct {
     const char *name, *ini, *help;
     int key0, key1, pad;
@@ -53,6 +53,8 @@ static const Action s_act[A_COUNT] = {
       T_AN, XBOX_BUTTON_LTRIGGER, 0 },
     { "Center Camera", "center_camera", "Turns the camera behind Ryu.", SDL_SCANCODE_Q, M(2), P(P_RT), T_AN,
       XBOX_BUTTON_RTRIGGER, 0 },
+    { "Aim Bow", "aim_bow", "Aims a bow in first person at once; Projectile Weapon shoots. Not bound unless chosen.", 0, 0, 0,
+      T_AIM, 0, 0 },
     { "Display Map", "map", "Shows the map.", SDL_SCANCODE_TAB, 0, P(P_BLACK), T_AN, XBOX_BUTTON_BLACK, 0 },
     { "Karma Window On/Off", "karma_window", "Shows or hides the karma window.", SDL_SCANCODE_R, 0, P(P_WHITE), T_AN,
       XBOX_BUTTON_WHITE, 0 },
@@ -958,14 +960,20 @@ int ngb_look_now(short *x, short *y)
     return 1;
 }
 
+#define AIM_KEYS 5               /* (Aim Bow, below: the keyboard and mouse, after the ports) */
+static void bow_aim_key(XBOX_INPUT_STATE *st, int who, int key);
+static void bow_aim_key_wait(int who);
+
 /* The keyboard and mouse in play (src/keyboard.c): the pad as their bindings press it. */
 void ngb_bind_play_state(const Uint8 *k, Uint32 mouse, XBOX_INPUT_STATE *st, int look_x, int look_y)
 {
     ensure();
     if (ngb_quick_mutes_pad()) {
         memset(&st->Gamepad, 0, sizeof st->Gamepad);
+        bow_aim_key_wait(AIM_KEYS);
         return;
     }
+    int aim = 0;
     int axes[4] = { 0, 0, look_x, look_y };
     st->Gamepad.wButtons = 0;
     memset(st->Gamepad.bAnalogButtons, 0, sizeof st->Gamepad.bAnalogButtons);
@@ -982,7 +990,10 @@ void ngb_bind_play_state(const Uint8 *k, Uint32 mouse, XBOX_INPUT_STATE *st, int
         }
         if (((!quick || !quick_input(s_bind[a][0])) && input_down(s_bind[a][0], k, mouse)) ||
             ((!quick || !quick_input(s_bind[a][1])) && input_down(s_bind[a][1], k, mouse)))
+        {
             press(st, &s_act[a], 255, axes);
+            aim |= a == A_AIM_BOW;
+        }
     }
     if (utcam) {
         for (int a = A_DPAD_UP; a <= A_DPAD_RIGHT; a++)
@@ -998,6 +1009,7 @@ void ngb_bind_play_state(const Uint8 *k, Uint32 mouse, XBOX_INPUT_STATE *st, int
     st->Gamepad.sThumbRX = clamp_axis(axes[2]);
     st->Gamepad.sThumbRY = clamp_axis(axes[3]);
     apply_invert(st);
+    bow_aim_key(st, AIM_KEYS, aim);
 }
 
 /* A controller's state, each input 0-255 (P_*). */
@@ -1143,9 +1155,113 @@ static void bow_aim_entry(XBOX_INPUT_STATE *st)
     st->Gamepad.sThumbRX = st->Gamepad.sThumbRY = 0;
 }
 
+/* Aim Bow (Controls, #384): one button straight to a bow's first-person aim, by the game's own moves. Projectile
+ * Weapon is held to draw, then the left stick pushed until the aim is up (what the game asks of the player), and it
+ * stays held, the arrow drawn. The player's own press of it lets it go a moment -- the shot -- and draws the next.
+ * Leaving is Guard, which puts the arrow back unshot. Held (the action let go leaves) or, with Toggle Aim Bow (setting
+ * 69), a press to aim and another to leave. `who` is the port, or AIM_KEYS the keyboard and mouse; `key` the action. */
+enum { AIM_OFF, AIM_DRAW, AIM_UP, AIM_LEAVE };
+#define AIM_DRAW_MS 200          /* the bow drawn before the stick is pushed (as bow_aim_entry) */
+#define AIM_GIVE_UP_MS 2000      /* no aim by then (in the air, hit, talking): left */
+#define AIM_SHOT_MS 100          /* Projectile Weapon let go for a shot: a few frames */
+#define AIM_GUARD_MS 120         /* leaving: Guard with it still held, then Guard alone for half as long */
+static struct {
+    int state, was_key, was_shot;
+    Uint64 at, seen, shot;       /* the state's start; the aim last up; the last shot */
+} s_aim[AIM_KEYS + 1];
+void xbox_InputHoldPad(int on);  /* xboxrecomp's xinput_device.c */
+int ngb_bow_ready(void);         /* src/camera.c */
+int ngb_pc_setting(int which);
+int ngb_bow_aim_up(void);
+
+static void aim_state(int who, int state, Uint64 now)
+{
+    static const char *log = (const char *)1;   /* NGB_BIND_LOG=1 */
+    if (log == (const char *)1)
+        log = getenv("NGB_BIND_LOG");
+    if (log)
+        fprintf(stderr, "[AIM] %d: %d -> %d at %llu ms\n", who, s_aim[who].state, state, (unsigned long long)now);
+    s_aim[who].state = state;
+    s_aim[who].at = s_aim[who].seen = now;
+    if (who == 0)                               /* (the mouse, turning the aim, does not take over from the pad) */
+        xbox_InputHoldPad(state != AIM_OFF);
+}
+
+/* The pad not read as play's now (a menu, the quick menu): the aim is kept as it is until it is again. */
+static void bow_aim_key_wait(int who)
+{
+    if (s_aim[who].state != AIM_OFF)
+        s_aim[who].at = s_aim[who].seen = SDL_GetTicks64();
+}
+
+static void bow_aim_key(XBOX_INPUT_STATE *st, int who, int key)
+{
+    BYTE *an = st->Gamepad.bAnalogButtons;
+    const int press = key && !s_aim[who].was_key;
+    s_aim[who].was_key = key;
+    if (s_aim[who].state == AIM_OFF && !press)
+        return;
+    const Uint64 now = SDL_GetTicks64();
+    const int shoot = ngb_game_button_for(4), guard = ngb_game_button_for(7);   /* Projectile Weapon, Guard */
+    if (shoot < 0 || guard < 0) {
+        if (s_aim[who].state != AIM_OFF)
+            aim_state(who, AIM_OFF, now);
+        return;
+    }
+    const int shot = an[shoot] > 40;
+    if (s_aim[who].state == AIM_OFF) {
+        if (!ngb_bow_ready())
+            return;
+        aim_state(who, ngb_bow_aim_up() ? AIM_UP : AIM_DRAW, now);
+        s_aim[who].was_shot = 1;                /* (one held already is not a shot) */
+        s_aim[who].shot = 0;
+    } else if (s_aim[who].state != AIM_LEAVE && (ngb_pc_setting(69) ? press : !key)) {
+        aim_state(who, AIM_LEAVE, now);
+    }
+    if (s_aim[who].state == AIM_DRAW) {
+        if (ngb_bow_aim_up())
+            aim_state(who, AIM_UP, now);
+        else if (now - s_aim[who].at > AIM_GIVE_UP_MS)
+            aim_state(who, AIM_LEAVE, now);
+    } else if (s_aim[who].state == AIM_UP) {
+        if (ngb_bow_aim_up())
+            s_aim[who].seen = now;
+        else if (now - s_aim[who].seen > 150) {   /* left already: Guard, a hit, a scene */
+            aim_state(who, AIM_OFF, now);
+            return;
+        }
+        if (shot && !s_aim[who].was_shot)
+            s_aim[who].shot = now;
+    } else if (now - s_aim[who].at > AIM_GUARD_MS * 3 / 2) {
+        aim_state(who, AIM_OFF, now);
+        return;
+    }
+    s_aim[who].was_shot = shot;
+    const Uint64 in = now - s_aim[who].at;
+    for (int i = 0; i < 4; i++)                 /* (A, B, X, Y: with the bow's button held they would be other moves) */
+        an[i] = 0;
+    an[shoot] = 255;
+    switch (s_aim[who].state) {
+    case AIM_DRAW:                              /* (Ryu stands to draw it, whatever the stick does) */
+        st->Gamepad.sThumbLX = 0;
+        st->Gamepad.sThumbLY = in < AIM_DRAW_MS ? 0 : 32767;
+        break;
+    case AIM_UP:
+        if (now - s_aim[who].shot < AIM_SHOT_MS)
+            an[shoot] = 0;
+        break;
+    default:
+        an[guard] = 255;
+        if (in > AIM_GUARD_MS)
+            an[shoot] = 0;
+        st->Gamepad.sThumbLX = st->Gamepad.sThumbLY = 0;   /* (Guard and a direction rolls) */
+    }
+}
+
 void xbox_pad_remap(XBOX_INPUT_STATE *st, DWORD port)
 {
     if (ngb_quick_mutes_pad()) {
+        bow_aim_key_wait(port < 5 ? (int)port : 4);
         memset(&st->Gamepad, 0, sizeof st->Gamepad);
         hold_back_reset(port);
         return;
@@ -1164,6 +1280,7 @@ void xbox_pad_remap(XBOX_INPUT_STATE *st, DWORD port)
     }
     if (menu) {
         hold_back_reset(port);
+        bow_aim_key_wait(port < 5 ? (int)port : 4);
         menu_held_note(st, port);
         return;
     }
@@ -1196,6 +1313,7 @@ void xbox_pad_remap(XBOX_INPUT_STATE *st, DWORD port)
         return;
     }
     menu_held_drop(st, port);
+    int aim = 0;
     int v[P_COUNT], axes[4] = { 0 };
     pad_inputs(st, v);
     if (quick)
@@ -1251,8 +1369,11 @@ void xbox_pad_remap(XBOX_INPUT_STATE *st, DWORD port)
             v[p] = 255;
     for (int a = 0; a < A_COUNT; a++) {
         int in = s_bind[a][2];
-        if ((in & BIND_PAD) && BIND_PAD_SECOND(in) < 0 && (in & 0xFF) < P_COUNT && v[in & 0xFF])
+        if ((in & BIND_PAD) && BIND_PAD_SECOND(in) < 0 && (in & 0xFF) < P_COUNT && v[in & 0xFF]) {
             press(st, &s_act[a], v[in & 0xFF], axes);
+            if (a == A_AIM_BOW)
+                aim = v[in & 0xFF] > 40;
+        }
     }
     /* A two-button move bound elsewhere: the game's own pair (Y + B for Ninpo) made by two other actions held
      * together (within 100 ms of each other, as a pair is pressed) would still be it: the one of the two that went
@@ -1288,6 +1409,7 @@ void xbox_pad_remap(XBOX_INPUT_STATE *st, DWORD port)
         if (held_back[i])
             an[i] = 0;
     bow_aim_entry(st);
+    bow_aim_key(st, port < 5 ? (int)port : 4, aim);
 }
 
 /* ---------- waiting for an input ---------- */

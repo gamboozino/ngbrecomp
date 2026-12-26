@@ -176,27 +176,31 @@ static signed char s_cat_rows[CATS][CAT_ROWS] = {   /* (GPU Driver taken out whe
  * X and Y (the third-person camera, #26), Invert First-Person X (#33, #63; its up/down is the game's own 1st
  * Person Camera Control), Start in Third Person (#23), D-Pad Camera While Charging (#150), then Camera
  * Sensitivity -- the camera's together --, Mouse Aims the Bow (On/Off, setting 56: the mouse's, after its speed),
- * Right Stick Aims the Bow (On/Off, setting 59, #140);
+ * Right Stick Aims the Bow (On/Off, setting 59, #140), Toggle Aim Bow (On/Off, setting 69, #384),
+ * Center Camera in the Air (On/Off, setting 70, #383);
  * Start+Back Reset (On/Off too), Button Prompts and Button Resolution; then the actions, from CTL_BIND0 (action = row -
  * CTL_BIND0); then Default Controls */
 #define CTL_INVX 0
 #define CTL_MOUSE 5               /* Camera Sensitivity: a value, Left / Right (#67); 4 is D-Pad Camera While Charging (#150) */
 #define CTL_BOWAIM 6              /* Mouse Aims the Bow (#218): an On/Off row, settings.ini's (src/camera.c) */
 #define CTL_STICKAIM 7            /* Right Stick Aims the Bow (#140): an On/Off row, settings.ini's (src/camera.c) */
-#define CTL_RESET 8               /* Start+Back Reset (#195): an On/Off row after the camera's */
-#define CTL_PROMPTS 9             /* Button Prompts: Auto, Xbox, PlayStation, Nintendo, PC (#113, #170) */
-#define CTL_RES 10                /* Button Resolution: Original, High (src/bindings.c) */
-#define CTL_BIND0 11              /* the first action's row */
+#define CTL_AIMTOGGLE 8           /* Toggle Aim Bow (#384): an On/Off row, settings.ini's (src/bindings.c) */
+#define CTL_AIRCENTER 9           /* Center Camera in the Air (#383): an On/Off row, settings.ini's (src/camera.c) */
+#define CTL_RESET 10              /* Start+Back Reset (#195): an On/Off row after the camera's */
+#define CTL_PROMPTS 11            /* Button Prompts: Auto, Xbox, PlayStation, Nintendo, PC (#113, #170) */
+#define CTL_RES 12                /* Button Resolution: Original, High (src/bindings.c) */
+#define CTL_BIND0 13              /* the first action's row */
 #define CTL_DEF  (CTL_BIND0 + A_COUNT)
 #define CTL_ROWS (CTL_DEF + 1)
 #define CTL_IS_BIND(r) ((r) >= CTL_BIND0 && (r) < CTL_DEF)
-#define CTL_TOGGLE(r) (((r) >= CTL_INVX && (r) <= CTL_INVX + 4) || (r) == CTL_RESET || (r) == CTL_BOWAIM || (r) == CTL_STICKAIM)
-#define CTL_TOGGLE_K(r) ((r) == CTL_RESET ? 5 : (r) == CTL_BOWAIM ? 6 : (r) == CTL_STICKAIM ? 7 : (r) - CTL_INVX)   /* (its place in the two lists below) */
-static const char *const s_ctl_toggle_name[8] = {
+#define CTL_TOGGLE(r) (((r) >= CTL_INVX && (r) <= CTL_INVX + 4) || (r) == CTL_RESET || (r) == CTL_BOWAIM || (r) == CTL_STICKAIM || (r) == CTL_AIMTOGGLE || (r) == CTL_AIRCENTER)
+#define CTL_TOGGLE_K(r) ((r) == CTL_RESET ? 5 : (r) == CTL_BOWAIM ? 6 : (r) == CTL_STICKAIM ? 7 : (r) == CTL_AIMTOGGLE ? 8 : (r) == CTL_AIRCENTER ? 9 : (r) - CTL_INVX)   /* (its place in the two lists below) */
+static const char *const s_ctl_toggle_name[10] = {
     "Invert Camera X", "Invert Camera Y", "Invert First-Person X", "Start in Third Person",
     "D-Pad Camera While Charging", "Start+Back Reset", "Mouse Aims the Bow", "Right Stick Aims the Bow",
+    "Toggle Aim Bow", "Center Camera in the Air",
 };
-static const char *const s_ctl_toggle_help[8] = {
+static const char *const s_ctl_toggle_help[10] = {
     "Turns the third-person camera the other way left and right (play only).",
     "Turns the third-person camera the other way up and down (play only).",
     "Turns the first-person view the other way left and right (play only).",
@@ -205,17 +209,23 @@ static const char *const s_ctl_toggle_help[8] = {
     "Holding Start and Back (Select) goes back to the title screen. Off: the game ignores it.",
     "Aiming a bow in first person, the mouse turns the aim directly, at Camera Sensitivity. Off: only the keys aim.",
     "Aiming a bow in first person, the right stick aims too. Off: only the left stick aims.",
+    "A press of Aim Bow aims and another stops. Off: aims while it is held.",
+    "Center Camera works in a jump too. Off: only on the ground, as in the original.",
 };
 static int ctl_toggle_get(int r)
 {
     int k = CTL_TOGGLE_K(r);
-    return k == 7 ? ngb_pc_setting(59) : k == 6 ? ngb_pc_setting(56) : k == 5 ? ngb_bind_soft_reset() : k == 4 ? ngb_bind_dpad_camera() : k == 3 ? ngb_bind_third_person_start()
+    return k == 9 ? ngb_pc_setting(70) : k == 8 ? ngb_pc_setting(69) : k == 7 ? ngb_pc_setting(59) : k == 6 ? ngb_pc_setting(56) : k == 5 ? ngb_bind_soft_reset() : k == 4 ? ngb_bind_dpad_camera() : k == 3 ? ngb_bind_third_person_start()
          : k == 2 ? ngb_bind_invert(1, 0) : ngb_bind_invert(0, k);
 }
 static void ctl_toggle_flip(int r)
 {
     int k = CTL_TOGGLE_K(r);
-    if (k == 7)
+    if (k == 9)
+        ngb_pc_set_setting(70, !ngb_pc_setting(70));
+    else if (k == 8)
+        ngb_pc_set_setting(69, !ngb_pc_setting(69));
+    else if (k == 7)
         ngb_pc_set_setting(59, !ngb_pc_setting(59));
     else if (k == 6)
         ngb_pc_set_setting(56, !ngb_pc_setting(56));
@@ -3404,6 +3414,8 @@ static int ctl_keys(int key, int *row, int strip)
             ngb_bind_defaults();
             ngb_pc_set_setting(56, ngb_pc_setting_default(56));   /* (Mouse Aims the Bow: settings.ini's, not the bindings') */
             ngb_pc_set_setting(59, ngb_pc_setting_default(59));   /* (Right Stick Aims the Bow, the same) */
+            ngb_pc_set_setting(69, ngb_pc_setting_default(69));
+            ngb_pc_set_setting(70, ngb_pc_setting_default(70));
             ngb_bind_set(0, 0, ngb_bind_get(0, 0));   /* saved */
             play_sound(6);
         } else if (CTL_IS_BIND(*row) && !(s_ctl_col == 2 && ngb_bind_pad_fixed(*row - CTL_BIND0))) {
@@ -4315,8 +4327,16 @@ void ngb_controls_panel_tick(int want)
     }
     int shown = ((s_ov_row + 1) & 0xFF) << 20 | (s_ctl_col & 3) << 18 | (s_ctl_top & 0x3F) << 12;   /* as the tab's */
     shown ^= (int)(pic_gen() & 0x7FF) << 1 ^ ngb_bind_capturing() ^ ngb_pad_set_pad() << 25;
-    /* and the two rows that are settings.ini's, not the bindings' (they flipped with the row still reading as before) */
-    shown ^= (int)((unsigned)(ngb_pc_setting(56) != 0) << 29 | (unsigned)(ngb_pc_setting(59) != 0) << 30);
+    /* and the rows that are settings.ini's, not the bindings' (they flipped with the row still reading as before) */
+    static const int ini_rows[4] = { 56, 59, 69, 70 };
+    static int ini_was;
+    int ini = 0;
+    for (int i = 0; i < 4; i++)
+        ini |= (ngb_pc_setting(ini_rows[i]) != 0) << i;
+    if (ini != ini_was) {
+        ini_was = ini;
+        s_ov_drawn = -1;
+    }
     if (shown != s_ov_drawn) {
         ov_draw();
         s_ov_drawn = shown;

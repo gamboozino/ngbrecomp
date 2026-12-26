@@ -508,7 +508,16 @@ comes with Invert First-Person X and Camera Sensitivity already applied, as when
 keyboard and mouse, whose right stick is the mouse). The game goes to that aim only when the left stick is pushed
 with the bow drawn, so with the option on the bindings hand the right stick's push on as the left one's
 (`bow_aim_entry`, src/bindings.c) while Projectile Weapon has been held alone for 0.2 s with a bow equipped, the
-left stick idle and the aim not up yet. The pointer is shown only in the
+left stick idle and the aim not up yet. Aim Bow (an action, nothing bound by default, #384; `bow_aim_key`,
+src/bindings.c) gets to that aim with one button by the same moves: Projectile Weapon held 0.2 s, the left stick
+pushed until the first-person routine runs in its aiming mode, then Projectile Weapon kept held, the arrow drawn. A
+press of the player's lets it go for 0.1 s, the shot; leaving is Guard with it still held, which puts the arrow back.
+Held, or with Toggle Aim Bow (setting 69, `aim_bow_toggle`) a press to aim and another to leave; meanwhile the mouse
+moving does not take over from the controller (`xbox_InputHoldPad`). `NGB_BIND_LOG=1` logs its steps. Center Camera
+in the Air (setting 70, `center_camera_in_air`, off by default, #383): sub_00033160 answers 1, a turn behind Ryu, for
+Center Camera held on the ground (his way of moving, player `+0x2799`, 0) and refuses it in a jump (1); on, a jump is
+taken as the ground, and the camera is centered once more as he lands, as it had gone to the jump's height
+(src/camera.c). The pointer is shown only in the
 menus while the keyboard and mouse are in use. While the keyboard is in use the
 game's button prompts are keys and mouse buttons instead -- keycaps made at run time from the game's own
 button art and menu font (`src/game_prompts.c`: the L / R plate wiped, the key's legend in the game's letters;
