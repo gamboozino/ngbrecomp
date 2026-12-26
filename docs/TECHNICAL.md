@@ -223,15 +223,16 @@ reads (four lifted functions in `src/main_menu.c`) see bit 0 set; nothing writte
 
 Intercept (Gameplay; `src/intercept.c`, #109): Hurricane Pack 1's guard counter. Black kept its
 Technique scroll (item 0x26), Ryu's move and its karma, and removed one instruction: in sub_0001ACD0
-(Ryu's next action from his guard, `bl`), a guard raised under 6 ticks before an attack lands, with guard
-pressed this tick and not in the 14 before, set the action to 0x0D; the code still branches around where it
-was. The option puts it back, and lets Ryu do it without the scroll. Black uses Black's own move for it
-(state 0x8EC); Hurricane switches four of Ryu's move records and five bytes of his loaded character data
-(chr_dat2, at *0x4B7528) to the Hurricane Pack's move (0x99), once a frame and only while they hold one
-kind's values. While it is on, the Intercept karma (1000 each, at most 50 a battle, in battles
-with a countdown: sub_002EBB00) is paid on every difficulty, not only Very Hard and Master Ninja, and the
-battle's results show the "Intercept" line again (sub_00208120, from the counts Black still keeps at
-0x8DB734; Black only stopped drawing it).
+(Ryu's action when a hit reaches him, `bl`), a guard whose button had been held for 1 to 13 ticks when
+the hit landed set the action to 0x0D; the code still branches around where it was. Letting go starts
+the count again, and pressing over and over is not penalized. The option puts it back, and lets Ryu do
+it without the scroll. Black uses Black's own move for it (state 0x8EC); Hurricane switches four of
+Ryu's move records and five bytes of his loaded character data (chr_dat2, at *0x4B7528) to the Hurricane
+Pack's move (0x99), once a frame and only while they hold one kind's values; they are found by the
+file's own list of tables, as a mod's can be in another order. While it is on, the Intercept karma (1000
+each, at most 50 a battle, in battles with a countdown: sub_002EBB00) is paid on every difficulty, not
+only Very Hard and Master Ninja, and the battle's results show the "Intercept" line again (sub_00208120,
+from the counts Black still keeps at 0x8DB734; Black only stopped drawing it).
 
 Auto Guard (Cheats; `src/auto_guard.c`, #142): the hit's reaction is picked in sub_0001ACD0 -- guarding
 (states 3, 12, 13 of the player block's +6) blocks, and from most other states so does Block pressed that tick
